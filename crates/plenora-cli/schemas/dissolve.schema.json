@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plenora.dev/data-dissolve.schema.json",
+  "title": "Config geo.dissolve per data.run",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "group_by": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "aggregations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/aggregation"
+      }
+    }
+  },
+  "$defs": {
+    "aggregation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "column"
+      ],
+      "properties": {
+        "column": {
+          "type": "string",
+          "minLength": 1
+        },
+        "function": {
+          "enum": [
+            "count",
+            "sum",
+            "avg",
+            "mean",
+            "min",
+            "max",
+            "first",
+            "last",
+            "concat",
+            "nunique",
+            "variance",
+            "stddev",
+            "quantile"
+          ]
+        },
+        "alias": {
+          "type": "string"
+        },
+        "separator": {
+          "type": "string"
+        },
+        "distinct": {
+          "type": "boolean"
+        },
+        "skip_null": {
+          "type": "boolean"
+        },
+        "quantile": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ddof": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "separator"
+            ]
+          },
+          "then": {
+            "required": [
+              "function"
+            ],
+            "properties": {
+              "function": {
+                "enum": [
+                  "concat"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "distinct"
+            ]
+          },
+          "then": {
+            "required": [
+              "function"
+            ],
+            "properties": {
+              "function": {
+                "enum": [
+                  "sum",
+                  "avg",
+                  "mean",
+                  "min",
+                  "max",
+                  "concat",
+                  "variance",
+                  "stddev",
+                  "quantile"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "skip_null"
+            ]
+          },
+          "then": {
+            "required": [
+              "function"
+            ],
+            "properties": {
+              "function": {
+                "enum": [
+                  "sum",
+                  "avg",
+                  "mean",
+                  "min",
+                  "max",
+                  "concat",
+                  "nunique",
+                  "variance",
+                  "stddev",
+                  "quantile"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ddof"
+            ]
+          },
+          "then": {
+            "required": [
+              "function"
+            ],
+            "properties": {
+              "function": {
+                "enum": [
+                  "variance",
+                  "stddev"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "quantile"
+            ]
+          },
+          "then": {
+            "required": [
+              "function"
+            ],
+            "properties": {
+              "function": {
+                "enum": [
+                  "quantile"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "function"
+            ],
+            "properties": {
+              "function": {
+                "const": "quantile"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "quantile"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

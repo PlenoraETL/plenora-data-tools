@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plenora.dev/data-sjoin.schema.json",
+  "title": "Config geo.sjoin per data.run",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "predicate"
+  ],
+  "properties": {
+    "predicate": {
+      "enum": [
+        "intersects",
+        "contains",
+        "within",
+        "touches",
+        "overlaps",
+        "crosses",
+        "dwithin"
+      ]
+    },
+    "distance": {
+      "type": "number",
+      "minimum": 0
+    },
+    "join_type": {
+      "enum": [
+        "inner",
+        "left"
+      ]
+    },
+    "duplicates": {
+      "enum": [
+        "first",
+        "all"
+      ]
+    },
+    "include_right": {
+      "type": "boolean"
+    },
+    "right_prefix": {
+      "type": "string"
+    },
+    "right_suffix": {
+      "type": "string"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "predicate": {
+            "const": "dwithin"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "distance"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "distance"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          {
+            "required": [
+              "right_prefix"
+            ]
+          },
+          {
+            "required": [
+              "right_suffix"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "required": [
+          "include_right"
+        ],
+        "properties": {
+          "include_right": {
+            "const": true
+          }
+        }
+      }
+    }
+  ]
+}

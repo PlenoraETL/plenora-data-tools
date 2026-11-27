@@ -556,6 +556,23 @@ impl PipelineValidata {
         tables: Vec<(String, RecordBatch)>,
         interruzione: &Interruzione,
     ) -> Result<Esito> {
+        self.run_con_avanzamento(tables, interruzione, None)
+    }
+
+    /// Esegue il piano con notifiche sincrone delle scansioni strumentate.
+    /// Le visite alle righe sono cumulative per passo (indice da zero).
+    /// Non costituiscono una percentuale: uno stesso passo puo' leggere piu' volte.
+    /// I kernel collettivi non strumentati restano interrompibili ai confini.
+    ///
+    /// # Errors
+    /// Quelli di [`Self::run_interrompibile`].
+    #[allow(clippy::too_many_lines, clippy::needless_pass_by_value)] // Il runner possiede la callback per tutta l'esecuzione.
+    pub fn run_con_avanzamento(
+        self,
+        tables: Vec<(String, RecordBatch)>,
+        interruzione: &Interruzione,
+        osservatore: Option<plenora_core::avanzamento::Osservatore>,
+    ) -> Result<Esito> {
         for (_, batch_arrow) in &tables {
             plenora_core::valida_arrow::batch(batch_arrow)?;
         }
@@ -693,20 +710,26 @@ impl PipelineValidata {
             };
 
             let (uscita, effetti, parti_scartate_make_valid) =
-                esegui_kernel(passo, &ingressi, &limiti_kernel, contratto)
-                    .map_err(|errore| diagnostica_nella_base(errore, passo))
-                    .and_then(|(uscita, effetti, perse)| {
-                        validate_batch(&uscita, &self.limiti_kernel)?;
-                        let righe_out = righe(&uscita)?;
-                        // Come a `190c493` (`blocking.rs`), l'arco d'uscita del
-                        // piano ha solo `max_output_rows`, controllato alla fine.
-                        if !self.outputs.contains(&passo.out) {
-                            check_edge_counts(&self.limiti, righe_out)?;
-                        }
-                        check_expansion(passo, &self.limiti, &righe_in, righe_out)?;
-                        conforma(&uscita, contratto).map(|uscita| (uscita, effetti, perse))
-                    })
-                    .map_err(nel)?;
+                plenora_core::avanzamento::nel_passo(
+                    indice,
+                    interruzione.scadenza,
+                    interruzione.annullamento.clone(),
+                    osservatore.clone(),
+                    || esegui_kernel(passo, &ingressi, &limiti_kernel, contratto),
+                )
+                .map_err(|errore| diagnostica_nella_base(errore, passo))
+                .and_then(|(uscita, effetti, perse)| {
+                    validate_batch(&uscita, &self.limiti_kernel)?;
+                    let righe_out = righe(&uscita)?;
+                    // Come a `190c493` (`blocking.rs`), l'arco d'uscita del
+                    // piano ha solo `max_output_rows`, controllato alla fine.
+                    if !self.outputs.contains(&passo.out) {
+                        check_edge_counts(&self.limiti, righe_out)?;
+                    }
+                    check_expansion(passo, &self.limiti, &righe_in, righe_out)?;
+                    conforma(&uscita, contratto).map(|uscita| (uscita, effetti, perse))
+                })
+                .map_err(nel)?;
             let righe_out = righe(&uscita)?;
 
             let con_uscita = byte_vivi(vivi.values().chain(std::iter::once(&uscita)))?;

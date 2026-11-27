@@ -37,6 +37,7 @@ pub mod coordinate_usng;
 pub mod coordinate_utm;
 pub mod crs;
 pub mod decoded_size;
+pub mod dissolve;
 pub mod equality;
 pub mod extended;
 pub mod extended_algorithms;
@@ -60,6 +61,7 @@ pub mod preserve_shape_measure;
 pub mod reshape;
 pub mod riproiezione;
 pub mod rust_backend;
+pub mod sjoin;
 pub mod spatial_join;
 #[deny(clippy::disallowed_methods)]
 #[cfg(test)]

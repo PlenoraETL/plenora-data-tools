@@ -358,14 +358,81 @@ pub struct SplitConfig {
     pub tolerance: Option<f64>,
 }
 
+/// `geo.dissolve`: unione poligonale per chiavi, con aggregazioni tabellari.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DissolveConfig {
+    #[serde(default)]
+    pub group_by: Vec<String>,
+    /// Funzioni e parametri di table.aggregate; lista vuota: soli geometria e chiavi.
+    #[serde(default)]
+    pub aggregations: Vec<plenora_kernels_table::aggregation::Aggregation>,
+}
+
 /// `geo.sjoin`: join spaziale (kernel `spatial_join::spatial_join_nullable`).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SJoinConfig {
     /// Il predicato che una coppia (sinistra, destra) deve soddisfare;
     /// obbligatorio: `intersects`, `contains`, `within`, `crosses`,
-    /// `overlaps`, `touches` ([`JoinPredicate`]).
-    pub predicate: JoinPredicate,
+    /// `overlaps`, `touches` ([`JoinPredicate`]) oppure `dwithin` con distanza.
+    /// La distanza e' planare nelle unita' del CRS, non geodetica.
+    #[serde(deserialize_with = "sjoin_predicate")]
+    pub predicate: SJoinPredicate,
+    #[serde(default)]
+    pub join_type: SpatialJoinType,
+    #[serde(default)]
+    pub duplicates: SpatialDuplicates,
+    #[serde(default, deserialize_with = "plenora_core::json::mai_null")]
+    pub distance: Option<f64>,
+    #[serde(default)]
+    pub include_right: bool,
+    #[serde(default, deserialize_with = "plenora_core::json::mai_null")]
+    pub right_prefix: Option<String>,
+    #[serde(default, deserialize_with = "plenora_core::json::mai_null")]
+    pub right_suffix: Option<String>,
+}
+
+fn sjoin_predicate<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<SJoinPredicate, D::Error> {
+    let name = String::deserialize(deserializer)?;
+    if name == "dwithin" {
+        Ok(SJoinPredicate::Distance(DistancePredicate::DWithin))
+    } else {
+        JoinPredicate::deserialize(serde::de::value::StringDeserializer::new(name))
+            .map(SJoinPredicate::Topological)
+    }
+}
+
+/// Predicati legacy oppure distanza planare inclusiva.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum SJoinPredicate {
+    Topological(JoinPredicate),
+    Distance(DistancePredicate),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum DistancePredicate {
+    #[serde(rename = "dwithin")]
+    DWithin,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SpatialJoinType {
+    #[default]
+    Inner,
+    Left,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SpatialDuplicates {
+    First,
+    #[default]
+    All,
 }
 
 /// `geo.nearest`: vicino piu' prossimo (kernel
@@ -653,6 +720,7 @@ mod tests {
         let (difetti, provati) = config_geo!(
             EmptyConfig,
             MakeValidConfig,
+            DissolveConfig,
             OutputColumnConfig,
             BufferConfig,
             SimplifyConfig,

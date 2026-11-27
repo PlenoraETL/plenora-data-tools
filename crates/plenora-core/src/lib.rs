@@ -51,6 +51,7 @@ pub mod memoria;
 // default restano in [`limits`], perché toglierli dalla facciata dopo
 // sarebbe una rottura.
 pub use limits::DEFAULT_MAX_GOVERNED_MEMORY_BYTES;
+pub mod avanzamento;
 pub mod panic_policy;
 pub mod tempo;
 pub mod tipo_arrow;

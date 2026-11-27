@@ -37,6 +37,40 @@ la cui versione non ha qui una voce datata.
   contratti adottati del repository; nessuna migrazione di `make_valid`
   sul noder, solo filtro successivo alla riparazione attuale.
 
+- L-D1 (parziale): `PipelineValidata::run_con_avanzamento` espone callback
+  con indice del passo e visite cumulative alle righe. Le scansioni WKB
+  condivise, inclusa la riparazione `make_valid`, controllano scadenza e
+  annullamento ogni 4.096 celle; il filtro dimensionale controlla ogni riga.
+  Le visite contano anche scansioni ripetute; non sono una percentuale.
+  I kernel tabellari e le fasi collettive senza checkpoint restano
+  interrompibili ai confini: nessuna garanzia temporale sulla singola geometria.
+
+- L-D2: `geo.dissolve` accetta `group_by` e `aggregations`, con le funzioni
+  di `table.aggregate`. Chiavi in ordine naturale; un solo gruppo senza
+  chiavi, anche sul vuoto (geometria null, conteggi zero, concat vuota,
+  altri aggregati null). Le geometrie null non partecipano all'unione ma
+  gli attributi delle loro righe partecipano agli aggregati. La precisione
+  resta quella del CRS, a 1 cm; i limiti delle stringhe valgono anche per
+  gli aggregati. API Rust `dissolve_by_fields`, piano JSON, CLI e percorso
+  condiviso dell'SDK; schema locale `schemas/dissolve.schema.json` della CLI.
+  Il resoconto conserva i conteggi di righe in ingresso e in uscita.
+
+- L-D3: `geo.sjoin` estende i sei predicati esistenti con `dwithin` e
+  `distance` finita non negativa, inclusiva e nelle unita' planari del CRS.
+  Il confronto usa interi esatti per binary64, senza arrotondare la soglia.
+  `join_type` ammette `inner` (default) e `left`; `duplicates` ammette `all`
+  (default) e `first`, che sceglie il minimo indice destro. I null non fanno
+  match; il left join mantiene le righe senza match con indice destro null.
+  `include_right: true` aggiunge gli attributi destri (non le geometrie);
+  sugli omonimi applica `right_prefix` e `right_suffix` (default `_right`),
+  rifiutando collisioni residue. La config legacy conserva il proprio schema.
+  Kernel Rust `spatial_join_complete`, JSON, CLI e percorso condiviso SDK;
+  schema locale `schemas/sjoin.schema.json` della CLI.
+  Limiti espliciti: dwithin fino a 4.096 coordinate/segmenti per geometria,
+  un milione di visite di coppie e confronti di distanza, oltre ai limiti
+  autonomi del kernel DE-9IM per ciascuna coppia; first topologico fino a
+  un milione di candidati. Superamenti rifiutati, senza risultati parziali.
+
 ## [6.2.0] - non rilasciata
 
 ### Miglioramenti

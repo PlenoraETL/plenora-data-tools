@@ -41,9 +41,8 @@ use plenora_kernels_geo::arrow_adapter::encode_geometry;
 use plenora_kernels_geo::decoded_size::decoded_size_xy;
 use plenora_kernels_geo::margine::{byte_heap_geometria, MargineMemoria};
 use plenora_kernels_geo::rust_backend::precision::Precision;
-use plenora_kernels_geo::spatial_join::JoinPredicate;
 use plenora_kernels_geo::topology::{BooleanOperation, OverlayMode};
-use plenora_kernels_geo::{analysis, spatial_join, topology};
+use plenora_kernels_geo::{analysis, topology};
 use serde_json::Value;
 
 use super::collettivi::decodifica;
@@ -53,7 +52,7 @@ use super::{binaria, config, sostituisci, Lato};
 /// Il kernel di un'operazione binaria, con la config letta.
 #[derive(Debug)]
 pub(super) enum KernelBinario {
-    Unione(JoinPredicate),
+    Unione(SJoinConfig),
     PiuVicino {
         distanza: Option<f64>,
         confronti: u64,
@@ -81,7 +80,7 @@ impl KernelBinario {
         Ok(Some(match op {
             "geo.sjoin" => {
                 let letta: SJoinConfig = config(op, valore)?;
-                Self::Unione(letta.predicate)
+                Self::Unione(letta)
             }
             "geo.nearest" => {
                 let letta: NearestConfig = config(op, valore)?;
@@ -165,20 +164,34 @@ impl KernelBinario {
         let margine = margine.con_byte(margine.byte_disponibili() - decodificate);
         let righe_sx = sinistra.num_rows();
         match self {
-            Self::Unione(predicato) => {
-                let coppie = spatial_join::spatial_join_nullable_validated_con_margine(
+            Self::Unione(config) => {
+                let selected = plenora_kernels_geo::sjoin::right_fields(
+                    &sinistra.schema(),
+                    &destra.schema(),
+                    config,
+                )?;
+                let row_bytes = riga_sinistra
+                    .saturating_add(if config.include_right {
+                        byte_riga_massima(destra)
+                    } else {
+                        0
+                    })
+                    .saturating_add(32);
+                let coppie = plenora_kernels_geo::sjoin::spatial_join_complete(
                     &geometrie_sx,
                     &geometrie_dx,
-                    *predicato,
+                    config,
                     righe_massime,
-                    margine.con_uscita_per_risultato(riga_sinistra.saturating_add(16)),
-                )
-                .map_err(|e| del_kernel(op, &e))?;
+                    margine.con_uscita_per_risultato(row_bytes),
+                )?;
                 let indici = UInt64Array::from_iter_values(coppie.iter().map(|c| c.left));
+                let right_indices =
+                    UInt64Array::from(coppie.iter().map(|c| c.right).collect::<Vec<_>>());
                 let mut colonne = righe_di(sinistra, &indici)?;
-                colonne.push(Arc::new(UInt64Array::from_iter_values(
-                    coppie.iter().map(|c| c.right),
-                )));
+                colonne.push(Arc::new(right_indices.clone()));
+                for (index, _) in selected {
+                    colonne.push(take(destra.column(index).as_ref(), &right_indices, None)?);
+                }
                 Ok((colonne, indici.len()))
             }
             Self::PiuVicino {

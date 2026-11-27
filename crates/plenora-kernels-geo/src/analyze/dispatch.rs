@@ -475,7 +475,11 @@ fn analyze_unary_shape(
             )?;
             with_nullable_geometry(&typed, geometry, fields)
         }
-        "geo.dissolve" | "geo.line_builder" | "geo.polygon_builder" | "geo.line_merge" => {
+        "geo.dissolve" => {
+            validate_requirement(requirement, &[require_resolved_crs(op, geometry)?])?;
+            super::producers::analyze_dissolve(op, input, geometry, config, fields)
+        }
+        "geo.line_builder" | "geo.polygon_builder" | "geo.line_merge" => {
             let _: EmptyConfig = parse_config(op, config)?;
             validate_requirement(requirement, &[require_resolved_crs(op, geometry)?])?;
             // `line_merge` emette una riga per linea fusa, mai null; le altre
@@ -688,13 +692,28 @@ pub(in crate::analyze) fn analyze_binary(
         // `__right_index`.
         "geo.sjoin" => {
             let parsed: SJoinConfig = parse_config(op, config)?;
-            let _ = &parsed.predicate;
+            crate::sjoin::validate_config(&parsed)?;
             let mut fields = output_fields(left);
             ensure_name_free(op, &fields, RIGHT_INDEX_COLUMN)?;
-            fields.push(Field::new(RIGHT_INDEX_COLUMN, DataType::UInt64, false));
-            // Una riga per coppia: una geometria sinistra null non ha coppie.
+            let is_left = parsed.join_type == super::config::SpatialJoinType::Left;
+            fields.push(Field::new(RIGHT_INDEX_COLUMN, DataType::UInt64, is_left));
+            for (index, name) in crate::sjoin::right_fields(&left.schema, &right.schema, &parsed)? {
+                let source = right.schema.field(index);
+                fields.push(
+                    source
+                        .as_ref()
+                        .clone()
+                        .with_name(name)
+                        .with_nullable(is_left || source.is_nullable()),
+                );
+            }
             let output = rebuild(left, fields, ContractProperties::default(), allocator)?;
-            with_geometry_nullability(&output, left_geometry, false, allocator)
+            with_geometry_nullability(
+                &output,
+                left_geometry,
+                is_left && left_geometry.nullable,
+                allocator,
+            )
         }
         "geo.nearest" => {
             let parsed: NearestConfig = parse_config(op, config)?;

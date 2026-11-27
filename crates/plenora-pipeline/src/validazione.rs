@@ -254,7 +254,7 @@ pub fn geometria_large_binary(campo: &plenora_core::arrow::schema::Field) -> boo
 /// `max_input_rows`; `max_columns` e `max_split_columns` sono limiti interni
 /// dei kernel, non del piano. Le conversioni verso `usize` sono fail-closed:
 /// un limite non rappresentabile si rifiuta, non si allarga.
-fn limiti_dei_kernel_tabellari(limiti: &Limits) -> Result<plenora_kernels_table::Limits> {
+pub fn limiti_dei_kernel_tabellari(limiti: &Limits) -> Result<plenora_kernels_table::Limits> {
     let stretto = |valore: u64, nome: &str| -> Result<usize> {
         usize::try_from(valore).map_err(|_| {
             PlenoraError::ResourceLimit(format!(

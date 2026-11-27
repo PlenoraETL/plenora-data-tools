@@ -42,6 +42,205 @@ fn centimetro() -> Precision {
     Precision::from_crs(&resolve_crs(UTM, "crs").expect("crs")).expect("precisione")
 }
 
+#[test]
+fn dissolve_per_campi_e_aggregazioni() {
+    for n in [0, 1, 8] {
+        let forme: Vec<_> = (0..n)
+            .map(|i| Some(Geometry::Polygon(quadrato(X0 + f64::from(i), Y0, 2.0))))
+            .collect();
+        let input = tabella(UTM, &forme);
+        for chiavi in [json!([]), json!(["label"]), json!(["label", "id"])] {
+            let config = json!({"group_by": chiavi, "aggregations": [
+                {"column":"id", "function":"sum", "alias":"totale"},
+                {"column":"id", "function":"count", "alias":"numero"}
+            ]});
+            let p = piano(
+                &["t"],
+                vec![passo("o", "geo.dissolve", &["t"], config)],
+                &["o"],
+            );
+            let output = esegui(&p, &[("t", input.clone())])
+                .expect("dissolve")
+                .outputs
+                .remove(0)
+                .1;
+            let attese = match chiavi.as_array().expect("chiavi").len() {
+                0 => 1,
+                1 => usize::try_from(n.min(2)).expect("righe"),
+                _ => usize::try_from(n).expect("righe"),
+            };
+            assert_eq!(output.num_rows(), attese);
+            let counts = colonna(&output, "numero")
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .expect("conteggi");
+            assert_eq!(counts.values().iter().sum::<i64>(), i64::from(n));
+            let sums = colonna(&output, "totale")
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .expect("somme");
+            assert_eq!(
+                sums.iter().flatten().sum::<i64>(),
+                i64::from(n * (n - 1) / 2)
+            );
+            let mut gruppi = std::collections::BTreeMap::<(String, i32), Vec<Geometry<f64>>>::new();
+            let num_chiavi = chiavi.as_array().expect("chiavi").len();
+            if num_chiavi == 0 {
+                gruppi.insert((String::new(), 0), Vec::new());
+            }
+            for (i, forma) in forme.iter().enumerate() {
+                let label = if num_chiavi == 0 {
+                    ""
+                } else if i % 2 == 0 {
+                    "pari"
+                } else {
+                    "dispari"
+                };
+                let id = if num_chiavi == 2 {
+                    i32::try_from(i).expect("indice")
+                } else {
+                    0
+                };
+                gruppi
+                    .entry((label.into(), id))
+                    .or_default()
+                    .push(forma.clone().expect("forma"));
+            }
+            let oracolo: Vec<_> = gruppi
+                .values()
+                .map(|forme| {
+                    if forme.is_empty() {
+                        None
+                    } else {
+                        Some(topology::dissolve(forme, centimetro()).expect("unione diretta"))
+                    }
+                })
+                .collect();
+            assert_eq!(geometrie(&output, "geometry"), oracolo);
+            if n == 0 && attese == 1 {
+                assert!(celle(&output).is_null(0));
+            }
+        }
+    }
+}
+
+#[test]
+fn dissolve_aggregati_vuoti_e_limite_stringhe() {
+    let input = tabella(UTM, &[]);
+    for function in [
+        "count", "nunique", "sum", "mean", "min", "max", "first", "last", "variance", "stddev",
+        "quantile", "concat",
+    ] {
+        let mut aggregation = json!({"column": if function == "concat" {"label"} else {"id"}, "function":function,"alias":"a"});
+        if function == "quantile" {
+            aggregation["quantile"] = json!(0.5);
+        }
+        let p = piano(
+            &["t"],
+            vec![passo(
+                "o",
+                "geo.dissolve",
+                &["t"],
+                json!({"aggregations":[aggregation]}),
+            )],
+            &["o"],
+        );
+        let output = esegui(&p, &[("t", input.clone())])
+            .expect("vuoto")
+            .outputs
+            .remove(0)
+            .1;
+        assert_eq!(output.num_rows(), 1);
+        let value = colonna(&output, "a");
+        if matches!(function, "count" | "nunique") {
+            assert_eq!(
+                value
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .expect("conteggio")
+                    .value(0),
+                0
+            );
+        } else if function == "concat" {
+            assert_eq!(
+                value
+                    .as_any()
+                    .downcast_ref::<StringArray>()
+                    .expect("concat")
+                    .value(0),
+                ""
+            );
+        } else {
+            assert!(value.is_null(0));
+        }
+    }
+    let input = tabella(UTM, &[None, None]);
+    for (function, column) in [("count", "id"), ("concat", "label")] {
+        let mut p = piano(
+            &["t"],
+            vec![passo(
+                "o",
+                "geo.dissolve",
+                &["t"],
+                json!({"aggregations":[{"column":column,"function":function,"alias":"a"}]}),
+            )],
+            &["o"],
+        );
+        p.limits = Some(plenora_pipeline::LimitiParziali {
+            max_string_bytes: Some(if function == "count" { 1 } else { 3 }),
+            ..Default::default()
+        });
+        let result = esegui(&p, &[("t", input.clone())]);
+        if function == "count" {
+            assert_eq!(result.expect("conteggio").outputs[0].1.num_rows(), 1);
+        } else {
+            assert_eq!(
+                result.expect_err("limite stringa").category(),
+                ErrorCategory::ResourceLimit
+            );
+        }
+    }
+}
+
+#[test]
+fn make_valid_avanza_e_si_annulla_durante_un_solo_passo() {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    let geometria = Some(Geometry::Polygon(quadrato(X0, Y0, 10.0)));
+    let ingresso = tabella(UTM, &vec![geometria; 8_200]);
+    let pipeline = plenora_pipeline::Pipeline::from_json(
+        r#"{"version":1,"inputs":["t"],"steps":[{"out":"o","op":"geo.make_valid","in":["t"],"config":{}}],"outputs":["o"]}"#,
+    ).expect("piano");
+    let token = Arc::new(AtomicBool::new(false));
+    let cancellazione = token.clone();
+    let ultima = Arc::new(AtomicU64::new(0));
+    let ricevuta = ultima.clone();
+    let risultato = pipeline
+        .validate(&[("t", ingresso.schema())])
+        .expect("validazione")
+        .run_con_avanzamento(
+            vec![("t".into(), ingresso)],
+            &plenora_pipeline::Interruzione {
+                scadenza: None,
+                annullamento: Some(token),
+            },
+            Some(Arc::new(move |evento| {
+                assert_eq!(evento.passo, 0);
+                assert!(
+                    evento.righe_elaborate
+                        > ricevuta.swap(evento.righe_elaborate, Ordering::Relaxed)
+                );
+                if evento.righe_elaborate >= 4_096 {
+                    cancellazione.store(true, Ordering::Release);
+                }
+            })),
+        );
+    assert_eq!(
+        risultato.expect_err("annullata").category(),
+        ErrorCategory::Cancelled
+    );
+    assert_eq!(ultima.load(Ordering::Relaxed), 4_096);
+}
+
 fn colonna<'a>(tabella: &'a RecordBatch, nome: &str) -> &'a ArrayRef {
     tabella
         .column_by_name(nome)

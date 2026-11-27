@@ -338,7 +338,9 @@ impl PassoGeo {
             KernelUnario::prepara(op, valore, &lati, ingressi, uscita, righe)?
         {
             Kernel::Unario(Box::new(unario))
-        } else if let Some(collettivo) = KernelCollettivo::prepara(op, valore, &lati, ingressi)? {
+        } else if let Some(collettivo) =
+            KernelCollettivo::prepara(op, valore, &lati, ingressi, limiti)?
+        {
             Kernel::Collettivo(Box::new(collettivo), righe)
         } else if let Some(binario) = KernelBinario::prepara(op, valore, &lati, limiti)? {
             Kernel::Binario(Box::new(binario), righe)

@@ -507,6 +507,83 @@ pub(in crate::analyze) fn analyze_collect(
     analyze_geometry_only(input, geometry, &extra, geometry.nullable, allocator)
 }
 
+/// Il raggruppamento mantiene le chiavi; le aggregazioni usano l'analisi tabellare.
+pub(in crate::analyze) fn analyze_dissolve(
+    op: &str,
+    input: &DataContract,
+    geometry: &GeometryColumnContract,
+    config: &Value,
+    allocator: &mut FieldAllocator,
+) -> Result<DataContract> {
+    let parsed: super::config::DissolveConfig = parse_config(op, config)?;
+    crate::dissolve::valida_config(
+        &input.schema,
+        &parsed,
+        &plenora_kernels_table::Limits::default(),
+    )?;
+    let grouped = if parsed.group_by.is_empty() {
+        analyze_geometry_only(input, geometry, &[], true, allocator)?
+    } else {
+        analyze_collect(
+            op,
+            input,
+            geometry,
+            &serde_json::json!({"group_by": parsed.group_by}),
+            allocator,
+        )?
+    };
+    if parsed.aggregations.is_empty() {
+        return Ok(grouped);
+    }
+    if parsed
+        .aggregations
+        .iter()
+        .any(|agg| input.geometries.iter().any(|g| g.name == agg.column))
+    {
+        return Err(invalid_param(
+            op,
+            "aggregations",
+            "non ammette colonne geometriche",
+        ));
+    }
+    let synthetic = crate::dissolve::nome_gruppo(&input.schema, &parsed.aggregations);
+    let mut fields: Vec<Field> = output_fields(input)
+        .into_iter()
+        .filter(|field| !input.geometries.iter().any(|g| &g.name == field.name()))
+        .collect();
+    fields.push(Field::new(&synthetic, DataType::UInt64, false));
+    let keys = vec![synthetic];
+    // Analisi degli attributi senza geometrie: la geometria dissolta e' inferita sopra.
+    let schema = Arc::new(Schema::new(fields));
+    let tabular = DataContract::tabular(schema);
+    let analyzed = plenora_kernels_table::analyze::analyze_table_contract(
+        "table.aggregate",
+        &[tabular],
+        &serde_json::json!({"group_by": keys, "aggregations": config["aggregations"]}),
+        allocator,
+        &plenora_kernels_table::Limits::default(),
+    )?;
+    let mut extra: Vec<_> = grouped
+        .schema
+        .fields()
+        .iter()
+        .skip(1)
+        .zip(grouped.field_origins().iter().skip(1))
+        .map(|(field, origin)| (field.as_ref().clone(), *origin))
+        .collect();
+    for field in analyzed.schema.fields().iter().skip(keys.len()) {
+        if field.name() == &geometry.name || parsed.group_by.contains(field.name()) {
+            return Err(invalid_param(
+                op,
+                "aggregations",
+                "nome di uscita duplicato",
+            ));
+        }
+        extra.push((field.as_ref().clone(), FieldOrigin::New));
+    }
+    analyze_geometry_only(input, geometry, &extra, true, allocator)
+}
+
 /// `generate_grid` (generativa): input usato solo come trigger; lo
 /// schema di output e' nuovo (geometria nuovo `FieldId` non null +
 /// `cell_i`/`cell_j`, piu' centroidi opzionali) e il numero di celle,

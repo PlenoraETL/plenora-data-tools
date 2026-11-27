@@ -137,6 +137,7 @@ pub fn make_valid_batches_con_mantieni(
         let celle = batch_geometry_cells(repaired, index, geometry_column)?;
         let mut filtrate = BinaryBuilder::new();
         for (originale, riparata) in originali.iter().zip(celle.iter()) {
+            plenora_core::avanzamento::checkpoint(0)?;
             if let (Some(originale), Some(riparata)) = (originale, riparata) {
                 let ingresso = crate::wkb_decoder::decode_validated(originale)?;
                 let esito = crate::wkb_decoder::decode_validated(riparata)?;
@@ -152,6 +153,7 @@ pub fn make_valid_batches_con_mantieni(
                 ));
             }
         }
+        plenora_core::avanzamento::checkpoint(celle.len())?;
         let mut columns = repaired.columns().to_vec();
         columns[index] = Arc::new(filtrate.finish());
         *repaired = plenora_core::batch_with_rows(repaired.schema(), columns, repaired.num_rows())?;

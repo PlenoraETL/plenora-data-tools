@@ -28,6 +28,65 @@ fn centimetro() -> Precision {
     Precision::from_crs(&resolve_crs(UTM, "crs").expect("crs")).expect("precisione")
 }
 
+#[test]
+fn join_completo_null_duplicati_e_campi_destra() {
+    let point = Some(Geometry::Point(geo::Point::new(X0, Y0)));
+    let left = tabella(
+        UTM,
+        &[
+            point.clone(),
+            Some(Geometry::Point(geo::Point::new(X0 + 20., Y0))),
+            None,
+        ],
+    );
+    let right = tabella(UTM, &[point.clone(), point]);
+    for predicate in ["intersects", "dwithin"] {
+        for kind in ["inner", "left"] {
+            for duplicates in ["first", "all"] {
+                let mut config = json!({"predicate":predicate,"join_type":kind,"duplicates":duplicates,"include_right":true,"right_prefix":"r_","right_suffix":""});
+                if predicate == "dwithin" {
+                    config["distance"] = json!(1.0);
+                }
+                // Il verificatore legacy inferisce soltanto l'uscita storica: qui si verifica lo schema esteso.
+                let p = comune_geo::piano(
+                    &["l", "r"],
+                    vec![comune_geo::passo("o", "geo.sjoin", &["l", "r"], config)],
+                    &["o"],
+                );
+                let output = comune_geo::esegui(&p, &[("l", left.clone()), ("r", right.clone())])
+                    .expect("join")
+                    .outputs
+                    .remove(0)
+                    .1;
+                let matched = if duplicates == "first" { 1 } else { 2 };
+                assert_eq!(
+                    output.num_rows(),
+                    matched + if kind == "left" { 2 } else { 0 }
+                );
+                let right_index = colonna(&output, "__right_index")
+                    .as_any()
+                    .downcast_ref::<UInt64Array>()
+                    .expect("indice");
+                assert_eq!(right_index.value(0), 0);
+                let right_id = colonna(&output, "r_id")
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .expect("id destro");
+                assert_eq!(right_id.value(0), 0);
+                assert!(output.column_by_name("r_label").is_some());
+                if kind == "left" {
+                    assert_eq!(right_index.null_count(), 2);
+                    assert_eq!(right_id.null_count(), 2);
+                    assert!(geometrie(&output, "geometry")
+                        .last()
+                        .expect("ultima")
+                        .is_none());
+                }
+            }
+        }
+    }
+}
+
 fn righe_massime() -> u64 {
     plenora_core::limits::Limits::default().rows.max_output_rows
 }

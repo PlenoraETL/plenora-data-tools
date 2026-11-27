@@ -19,9 +19,8 @@ use std::sync::Arc;
 
 use geo::{Geometry, GeometryCollection};
 use plenora_core::arrow::array::{
-    Array, ArrayRef, BinaryArray, Float64Array, RecordBatch, StringArray, UInt64Array,
+    ArrayRef, BinaryArray, Float64Array, RecordBatch, StringArray, UInt64Array,
 };
-use plenora_core::arrow::schema::{DataType, Field, Schema};
 use plenora_core::arrow::select::take::take;
 use plenora_core::contract::arrow_metadata::MAX_CELL_COORDINATES;
 use plenora_core::contract::DataContract;
@@ -90,7 +89,11 @@ pub(super) enum KernelCollettivo {
         plenora_kernels_geo::rust_backend::mantieni::Mantieni,
     ),
     /// Una riga con l'aggregato di tutte le geometrie.
-    Dissolvi(Precision),
+    Dissolvi(
+        Precision,
+        plenora_kernels_geo::analyze::config::DissolveConfig,
+        plenora_kernels_table::Limits,
+    ),
     Linea,
     Poligono,
     /// Una riga per linea fusa.
@@ -149,6 +152,7 @@ impl KernelCollettivo {
         valore: &Value,
         lati: &[Option<Lato>],
         ingressi: &[DataContract],
+        limiti: &plenora_core::limits::Limits,
     ) -> Result<Option<Self>> {
         let [contratto] = ingressi else {
             return Ok(None);
@@ -201,7 +205,12 @@ impl KernelCollettivo {
                     config(op, valore)?;
                 Self::Ripara(geometria.precisione()?, letta.mantieni.unwrap_or_default())
             }
-            "geo.dissolve" => Self::Dissolvi(geometria.precisione()?),
+            "geo.dissolve" => {
+                let parsed = config(op, valore)?;
+                let limits = crate::validazione::limiti_dei_kernel_tabellari(limiti)?;
+                plenora_kernels_geo::dissolve::valida_config(&contratto.schema, &parsed, &limits)?;
+                Self::Dissolvi(geometria.precisione()?, parsed, limits)
+            }
             "geo.line_builder" => Self::Linea,
             "geo.polygon_builder" => Self::Poligono,
             "geo.line_merge" => Self::FondiLinee,
@@ -343,18 +352,18 @@ impl KernelCollettivo {
                 sostituisci(op, &mut colonne, lato.indice, vec![riparate])?;
                 Ok((colonne, righe))
             }
-            Self::Dissolvi(precisione) => {
-                let poligoni: Vec<Geometry<f64>> =
-                    decodifica(celle)?.into_iter().flatten().collect();
-                let unione = if poligoni.is_empty() {
-                    None
-                } else {
-                    Some(
-                        topology::dissolve_validated(&poligoni, *precisione)
-                            .map_err(|e| del_kernel(op, &e))?,
-                    )
-                };
-                una_geometria(unione.as_ref())
+            Self::Dissolvi(precisione, config, limiti) => {
+                plenora_kernels_geo::dissolve::dissolve_by_fields(
+                    batch,
+                    lato.indice,
+                    config,
+                    *precisione,
+                    &plenora_kernels_table::Limits {
+                        max_governed_memory_bytes: usize::try_from(margine.byte_disponibili())
+                            .unwrap_or(usize::MAX),
+                        ..limiti.clone()
+                    },
+                )
             }
             Self::Linea => {
                 let linea = construction::line_from_ordered_points(&decodifica(celle)?)
@@ -652,7 +661,7 @@ fn raccogli(
     chiavi: &[usize],
 ) -> Result<(Vec<ArrayRef>, usize)> {
     let geometrie = decodifica(celle)?;
-    let gruppi = gruppi_in_ordine(op, batch, chiavi)?;
+    let gruppi = plenora_kernels_geo::dissolve::gruppi_in_ordine(op, batch, chiavi)?;
     let mut raccolte: Vec<Option<Vec<u8>>> = Vec::with_capacity(gruppi.len());
     let mut rappresentanti: Vec<u64> = Vec::with_capacity(gruppi.len());
     for righe in &gruppi {
@@ -681,69 +690,6 @@ fn raccogli(
         colonne.push(take(colonna.as_ref(), &indici, None)?);
     }
     Ok((colonne, indici.len()))
-}
-
-/// I gruppi di `collect` in ordine naturale delle chiavi, ognuno con le sue
-/// righe in ordine d'ingresso.
-fn gruppi_in_ordine(op: &str, batch: &RecordBatch, chiavi: &[usize]) -> Result<Vec<Vec<usize>>> {
-    const INDICE: &str = "__plenora_riga";
-    let mut campi = Vec::with_capacity(chiavi.len() + 1);
-    let mut colonne: Vec<ArrayRef> = Vec::with_capacity(chiavi.len() + 1);
-    let mut nomi = Vec::with_capacity(chiavi.len());
-    for (posizione, &indice) in chiavi.iter().enumerate() {
-        let colonna = batch.columns().get(indice).ok_or_else(|| {
-            PlenoraError::Internal(format!("{op}: colonna chiave oltre lo schema"))
-        })?;
-        // Nomi posizionali: nessuna collisione con l'indice ne' fra chiavi.
-        let nome = format!("k{posizione}");
-        campi.push(Field::new(&nome, colonna.data_type().clone(), true));
-        colonne.push(Arc::clone(colonna));
-        nomi.push(nome);
-    }
-    let righe = u64::try_from(batch.num_rows())
-        .map_err(|_| PlenoraError::Internal(format!("{op}: righe non rappresentabili")))?;
-    campi.push(Field::new(INDICE, DataType::UInt64, false));
-    colonne.push(Arc::new(UInt64Array::from_iter_values(0..righe)));
-    let chiavi_e_indice =
-        plenora_core::batch_with_rows(Arc::new(Schema::new(campi)), colonne, batch.num_rows())?;
-    let ordinata = plenora_kernels_table::aggregation::sort(
-        &chiavi_e_indice,
-        &plenora_kernels_table::aggregation::Sort {
-            columns: nomi,
-            ascending: true,
-        },
-    )?;
-    let indici = ordinata
-        .column(chiavi.len())
-        .as_any()
-        .downcast_ref::<UInt64Array>()
-        .ok_or_else(|| PlenoraError::Internal(format!("{op}: indice di riga non UInt64")))?;
-    let mut gruppi: Vec<Vec<usize>> = Vec::new();
-    for posizione in 0..ordinata.num_rows() {
-        let riga = usize::try_from(indici.value(posizione))
-            .map_err(|_| PlenoraError::Internal(format!("{op}: riga non rappresentabile")))?;
-        let stesso_gruppo = match posizione.checked_sub(1) {
-            None => false,
-            Some(precedente) => {
-                let mut uguali = true;
-                for colonna in &ordinata.columns()[..chiavi.len()] {
-                    if plenora_kernels_table::aggregation::compare_cells_typed(
-                        colonna, precedente, colonna, posizione,
-                    )? != std::cmp::Ordering::Equal
-                    {
-                        uguali = false;
-                        break;
-                    }
-                }
-                uguali
-            }
-        };
-        match gruppi.last_mut() {
-            Some(gruppo) if stesso_gruppo => gruppo.push(riga),
-            _ => gruppi.push(vec![riga]),
-        }
-    }
-    Ok(gruppi)
 }
 
 /// `generate_grid`: geometria, `cell_i`, `cell_j` e, se chiesti, i

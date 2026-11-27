@@ -145,20 +145,123 @@ pub fn map_nullable<T: Send>(
     // riga e il collect sequenziale seleziona il primo errore in ordine di
     // riga: l'identita' dell'errore e' output. Si parallelizza sugli indici
     // per non materializzare un `Vec` di tutte le celle.
-    let results: Vec<Result<Option<T>, PlenoraError>> = (0..cells.len())
-        .into_par_iter()
-        .map(|row| {
-            if cells.is_null(row) {
-                return Ok(None);
-            }
-            let payload = cells.value(row);
-            if payload.len() as u64 > MAX_CELL_BYTES {
-                return Err(cell_too_large(payload.len() as u64));
-            }
-            f(payload)
-        })
-        .collect();
-    results.into_iter().collect()
+    let mut output = Vec::with_capacity(cells.len());
+    for start in (0..cells.len()).step_by(plenora_core::avanzamento::GRANULARITA) {
+        plenora_core::avanzamento::checkpoint(0)?;
+        let end = (start + plenora_core::avanzamento::GRANULARITA).min(cells.len());
+        let results: Vec<Result<Option<T>, PlenoraError>> = (start..end)
+            .into_par_iter()
+            .map(|row| {
+                if cells.is_null(row) {
+                    return Ok(None);
+                }
+                let payload = cells.value(row);
+                if payload.len() as u64 > MAX_CELL_BYTES {
+                    return Err(cell_too_large(payload.len() as u64));
+                }
+                f(payload)
+            })
+            .collect();
+        for result in results {
+            output.push(result?);
+        }
+        plenora_core::avanzamento::checkpoint(end - start)?;
+    }
+    Ok(output)
+}
+
+#[cfg(test)]
+#[deny(clippy::disallowed_methods)]
+mod avanzamento_tests {
+    use super::*;
+    use std::sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, Mutex,
+    };
+
+    #[test]
+    fn checkpoint_annulla_a_confini_misurabili() {
+        use plenora_core::avanzamento::{nel_passo, GRANULARITA};
+        for stop in [0, 1, GRANULARITA, GRANULARITA + 1, 2 * GRANULARITA] {
+            let token = Arc::new(AtomicBool::new(stop == 0));
+            let token_callback = token.clone();
+            let eventi = Arc::new(Mutex::new(Vec::new()));
+            let ricevuti = eventi.clone();
+            let chiamate = AtomicUsize::new(0);
+            let celle = BinaryArray::from_iter_values((0..3 * GRANULARITA).map(|_| b"x"));
+            let risultato = nel_passo(
+                7,
+                None,
+                Some(token),
+                Some(Arc::new(move |evento| {
+                    ricevuti.lock().expect("eventi").push(evento);
+                    if evento.righe_elaborate >= stop as u64 {
+                        token_callback.store(true, Ordering::Release);
+                    }
+                })),
+                || {
+                    map_nullable(&celle, |_| {
+                        chiamate.fetch_add(1, Ordering::Relaxed);
+                        Ok(Some(1))
+                    })
+                },
+            );
+            assert_eq!(
+                risultato.expect_err("annullata").category(),
+                plenora_core::ErrorCategory::Cancelled
+            );
+            let eseguite = chiamate.load(Ordering::Relaxed);
+            assert!(eseguite >= stop && eseguite < stop + GRANULARITA);
+            let eventi = eventi.lock().expect("eventi");
+            assert!(eventi.iter().all(|evento| evento.passo == 7));
+            assert!(eventi
+                .windows(2)
+                .all(|coppia| coppia[0].righe_elaborate < coppia[1].righe_elaborate));
+            drop(eventi);
+            // Il contesto cancellato non sopravvive all'esecuzione.
+            assert_eq!(
+                map_nullable(&celle.slice(0, 1), |_| Ok(Some(1))).expect("contesto ripristinato"),
+                vec![Some(1)]
+            );
+        }
+    }
+
+    #[test]
+    fn sottoblocchi_equivalenti_alla_mappa_sequenziale() {
+        let celle: BinaryArray = (0..8_211)
+            .map(|i| (i % 3 != 0).then_some(b"xy".as_slice()))
+            .collect();
+        let attesi: Vec<_> = celle.iter().map(|cella| cella.map(<[u8]>::len)).collect();
+        assert_eq!(
+            map_nullable(&celle, |cella| Ok(Some(cella.len()))).expect("mappa"),
+            attesi
+        );
+    }
+
+    #[test]
+    fn annullamento_durante_un_sottoblocco_parallelo() {
+        use plenora_core::avanzamento::{nel_passo, GRANULARITA};
+        for stop in [1, 17, GRANULARITA, GRANULARITA + 17] {
+            let token = Arc::new(AtomicBool::new(false));
+            let worker_token = token.clone();
+            let completed = AtomicUsize::new(0);
+            let cells = BinaryArray::from_iter_values((0..3 * GRANULARITA).map(|_| b"x"));
+            let result = nel_passo(0, None, Some(token), None, || {
+                map_nullable(&cells, |_| {
+                    if completed.fetch_add(1, Ordering::Relaxed) + 1 == stop {
+                        worker_token.store(true, Ordering::Release);
+                    }
+                    Ok(Some(1))
+                })
+            });
+            assert_eq!(
+                result.expect_err("annullamento dal lavoratore").category(),
+                plenora_core::ErrorCategory::Cancelled
+            );
+            let actual = completed.load(Ordering::Relaxed);
+            assert!(actual >= stop && actual - stop < GRANULARITA);
+        }
+    }
 }
 
 /// STIMA dei byte nativi delle geometrie decodificate di una colonna

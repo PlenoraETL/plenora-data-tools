@@ -37,6 +37,159 @@ fn plan(config: &Value) -> Value {
 }
 
 #[test]
+fn sjoin_manifesto_schema_e_cli() {
+    let schema: Value = serde_json::from_str(include_str!("../schemas/sjoin.schema.json")).unwrap();
+    let registro = comune::Registro::locale(schema);
+    let input = fixture::batch(true, "geometry", "EPSG:32632");
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("input.arrow");
+    let target = dir.path().join("output.arrow");
+    let file = dir.path().join("plan.json");
+    plenora_io::ipc::scrivi(&input, std::fs::File::create(&source).unwrap()).unwrap();
+    for predicate in [
+        "intersects",
+        "contains",
+        "within",
+        "touches",
+        "overlaps",
+        "crosses",
+        "dwithin",
+    ] {
+        let mut config = json!({"predicate":predicate,"join_type":"left","duplicates":"first","include_right":true});
+        if predicate == "dwithin" {
+            config["distance"] = json!(0.0);
+        }
+        registro.valida("data-sjoin.schema.json", &config).unwrap();
+        let plan = json!({"version":1,"inputs":["t"],"steps":[{"out":"o","op":"geo.sjoin","in":["t","t"],"config":config}],"outputs":["o"]});
+        let (report, outputs) = plenora_cli::api::esegui_in_memoria(
+            &Pipeline::from_json(&plan.to_string()).unwrap(),
+            vec![Ingresso::Tabella {
+                nome: "t".into(),
+                tabella: input.clone(),
+            }],
+            &Interruzione::default(),
+        )
+        .unwrap();
+        assert_eq!(outputs[0].1.num_rows(), 3);
+        assert!(outputs[0].1.column_by_name("id_right").is_some());
+        std::fs::write(&file, plan.to_string()).unwrap();
+        let run = std::process::Command::new(env!("CARGO_BIN_EXE_plenora-data"))
+            .arg("run")
+            .arg("--plan")
+            .arg(&file)
+            .arg("--input")
+            .arg(format!("t={}", source.display()))
+            .arg("--output")
+            .arg(format!("o={}", target.display()))
+            .args(["--format", "json"])
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stdout)
+        );
+        let wire: Value = serde_json::from_slice(&run.stdout).unwrap();
+        assert_eq!(wire["result"]["steps"], report["steps"]);
+        assert_eq!(
+            plenora_io::leggi_tabella(&target, None, u64::MAX).unwrap(),
+            outputs[0].1
+        );
+        std::fs::remove_file(&target).unwrap();
+    }
+    for config in [
+        json!({"predicate":"dwithin"}),
+        json!({"predicate":"intersects","distance":1}),
+        json!({"predicate":"dwithin","distance":-1}),
+        json!({"predicate":"within","join_type":"outer"}),
+        json!({"predicate":"within","duplicates":"any"}),
+        json!({"predicate":"within","right_suffix":"x"}),
+    ] {
+        let error = registro
+            .valida("data-sjoin.schema.json", &config)
+            .expect_err("config rifiutata");
+        assert!(!error.starts_with("schema:"), "{error}");
+        let p = json!({"version":1,"inputs":["t"],"steps":[{"out":"o","op":"geo.sjoin","in":["t","t"],"config":config}],"outputs":["o"]});
+        let error = Pipeline::from_json(&p.to_string())
+            .unwrap()
+            .validate(&[("t", input.schema())])
+            .expect_err("validazione rifiutata");
+        assert_eq!(error.category(), plenora_core::ErrorCategory::InvalidPlan);
+    }
+}
+
+#[test]
+fn dissolve_manifesto_schema_e_cli() {
+    let schema: Value =
+        serde_json::from_str(include_str!("../schemas/dissolve.schema.json")).unwrap();
+    let registro = comune::Registro::locale(schema);
+    let input = fixture::batch(true, "geometry", "EPSG:32632");
+    for keys in [json!([]), json!(["id"])] {
+        let config = json!({"group_by":keys,"aggregations":[{"column":"id","function":"sum","alias":"somma"}]});
+        registro
+            .valida("data-dissolve.schema.json", &config)
+            .unwrap();
+        let mut plan = plan(&config);
+        plan["steps"][0]["op"] = json!("geo.dissolve");
+        let (report, outputs) = plenora_cli::api::esegui_in_memoria(
+            &Pipeline::from_json(&plan.to_string()).unwrap(),
+            vec![Ingresso::Tabella {
+                nome: "t".into(),
+                tabella: input.clone(),
+            }],
+            &Interruzione::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            outputs[0].1.num_rows(),
+            if keys.as_array().unwrap().is_empty() {
+                1
+            } else {
+                3
+            }
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("input.arrow");
+        let target = dir.path().join("output.arrow");
+        let file = dir.path().join("plan.json");
+        plenora_io::ipc::scrivi(&input, std::fs::File::create(&source).unwrap()).unwrap();
+        std::fs::write(&file, plan.to_string()).unwrap();
+        let run = std::process::Command::new(env!("CARGO_BIN_EXE_plenora-data"))
+            .arg("run")
+            .arg("--plan")
+            .arg(file)
+            .arg("--input")
+            .arg(format!("t={}", source.display()))
+            .arg("--output")
+            .arg(format!("o={}", target.display()))
+            .args(["--format", "json"])
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stdout)
+        );
+        let wire: Value = serde_json::from_slice(&run.stdout).unwrap();
+        assert_eq!(wire["result"]["steps"], report["steps"]);
+        assert_eq!(
+            plenora_io::leggi_tabella(&target, None, u64::MAX).unwrap(),
+            outputs[0].1
+        );
+    }
+    for config in [
+        json!({"group_by":["id","id"]}),
+        json!({"group_by":null}),
+        json!({"aggregations":[{"column":"id","function":"unknown"}]}),
+    ] {
+        let error = registro
+            .valida("data-dissolve.schema.json", &config)
+            .expect_err("config rifiutata");
+        assert!(!error.starts_with("schema:"), "{error}");
+    }
+}
+
+#[test]
 #[allow(clippy::too_many_lines)] // Matrice condivisa tra config, API, CLI e schema.
 fn mantieni_json_cli_resoconto_e_schema() {
     let schema: Value =
