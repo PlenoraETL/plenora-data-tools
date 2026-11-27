@@ -70,10 +70,13 @@ pub fn dissolve_by_fields(
     let mut representatives = Vec::with_capacity(groups.len());
     for rows in &groups {
         plenora_core::avanzamento::checkpoint(0)?;
-        let geometries: Vec<Geometry<f64>> = rows
-            .iter()
-            .filter_map(|&row| decoded[row].clone())
-            .collect();
+        let mut geometries: Vec<Geometry<f64>> = Vec::new();
+        for &row in rows {
+            plenora_core::avanzamento::checkpoint(1)?;
+            if let Some(geometry) = &decoded[row] {
+                geometries.push(geometry.clone());
+            }
+        }
         let dissolved = if geometries.is_empty() {
             None
         } else {
@@ -96,7 +99,7 @@ pub fn dissolve_by_fields(
                     PlenoraError::ResourceLimit("indice dissolve non rappresentabile".into())
                 })?,
         );
-        plenora_core::avanzamento::checkpoint(rows.len())?;
+        plenora_core::avanzamento::checkpoint(0)?;
     }
     let indices = UInt64Array::from(representatives);
     let mut columns: Vec<ArrayRef> = vec![Arc::new(
@@ -121,6 +124,7 @@ pub fn dissolve_by_fields(
             let id = u64::try_from(index)
                 .map_err(|_| PlenoraError::ResourceLimit("gruppi non rappresentabili".into()))?;
             for &row in rows {
+                plenora_core::avanzamento::checkpoint(1)?;
                 ids[row] = id;
             }
         }
@@ -226,6 +230,7 @@ pub fn gruppi_in_ordine(
         .ok_or_else(|| PlenoraError::Internal(format!("{op}: indice di riga non UInt64")))?;
     let mut gruppi: Vec<Vec<usize>> = Vec::new();
     for posizione in 0..ordinata.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let riga = usize::try_from(indici.value(posizione))
             .map_err(|_| PlenoraError::Internal(format!("{op}: riga non rappresentabile")))?;
         let stesso_gruppo = match posizione.checked_sub(1) {

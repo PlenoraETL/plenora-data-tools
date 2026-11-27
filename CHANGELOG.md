@@ -41,7 +41,13 @@ la cui versione non ha qui una voce datata.
   con indice del passo e visite cumulative alle righe. Le scansioni WKB
   condivise, inclusa la riparazione `make_valid`, controllano scadenza e
   annullamento ogni 4.096 celle; il filtro dimensionale controlla ogni riga.
-  Le visite contano anche scansioni ripetute; non sono una percentuale.
+  Checkpoint anche nella preparazione dei gruppi di dissolve/collect,
+  nell'allineamento e nell'espansione delle righe collettive, nella
+  validazione di sjoin (null inclusi), nella ricerca `first` e `dwithin`
+  e nelle due scansioni dei duplicati di una stessa riga sinistra.
+  Queste scansioni controllano ogni visita; candidati e componenti di
+  dwithin contribuiscono all'avanzamento. Le visite contano anche scansioni
+  ripetute; non sono righe uniche ne' una percentuale.
   I kernel tabellari e le fasi collettive senza checkpoint restano
   interrompibili ai confini: nessuna garanzia temporale sulla singola geometria.
 

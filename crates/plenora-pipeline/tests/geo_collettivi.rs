@@ -202,6 +202,52 @@ fn dissolve_aggregati_vuoti_e_limite_stringhe() {
     }
 }
 
+/// L'annullamento arriva dopo l'intera scansione WKB, durante la
+/// preparazione del gruppo o la materializzazione delle parti.
+#[test]
+#[deny(clippy::disallowed_methods)]
+fn collettivi_avanzano_dopo_la_scansione_wkb() {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    for op in ["geo.dissolve", "geo.explode"] {
+        let geometria = Some(Geometry::Polygon(quadrato(X0, Y0, 10.0)));
+        let ingresso = tabella(UTM, &vec![geometria; 8_200]);
+        let piano = json!({"version":1,"inputs":["t"],"steps":[
+            {"out":"o","op":op,"in":["t"],"config":{}}
+        ],"outputs":["o"]});
+        let pipeline = plenora_pipeline::Pipeline::from_json(&piano.to_string()).expect("piano");
+        let token = Arc::new(AtomicBool::new(false));
+        let cancellazione = token.clone();
+        let ultima = Arc::new(AtomicU64::new(0));
+        let ricevuta = ultima.clone();
+        let risultato = pipeline
+            .validate(&[("t", ingresso.schema())])
+            .expect("validazione")
+            .run_con_avanzamento(
+                vec![("t".into(), ingresso)],
+                &plenora_pipeline::Interruzione {
+                    scadenza: None,
+                    annullamento: Some(token),
+                },
+                Some(Arc::new(move |evento| {
+                    assert_eq!(evento.passo, 0);
+                    assert!(
+                        evento.righe_elaborate
+                            > ricevuta.swap(evento.righe_elaborate, Ordering::Relaxed)
+                    );
+                    if evento.righe_elaborate >= 20_497 {
+                        cancellazione.store(true, Ordering::Release);
+                    }
+                })),
+            );
+        assert_eq!(
+            risultato.expect_err("annullata").category(),
+            ErrorCategory::Cancelled,
+            "{op}"
+        );
+        assert_eq!(ultima.load(Ordering::Relaxed), 20_497, "{op}");
+    }
+}
+
 #[test]
 fn make_valid_avanza_e_si_annulla_durante_un_solo_passo() {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

@@ -566,11 +566,13 @@ fn espandi(
     let mut madri: Vec<u64> = Vec::new();
     let mut celle: Vec<Option<Vec<u8>>> = Vec::new();
     for (riga, parti) in parti.into_iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let madre = u64::try_from(riga)
             .map_err(|_| PlenoraError::Internal(format!("{op}: riga non rappresentabile")))?;
         match parti {
             Some(parti) => {
                 for parte in parti {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     madri.push(madre);
                     celle.push(Some(parte));
                 }
@@ -616,6 +618,7 @@ fn allineate_alle_righe(
     let mut posizioni = Vec::new();
     let mut presenti = Vec::new();
     for (riga, geometria) in tutte.into_iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if let Some(geometria) = geometria {
             posizioni.push(riga);
             presenti.push(geometria);
@@ -629,6 +632,7 @@ fn allineate_alle_righe(
     }
     let mut celle: Vec<Option<Vec<u8>>> = vec![None; batch.num_rows()];
     for (riga, risultato) in posizioni.into_iter().zip(risultati) {
+        plenora_core::avanzamento::checkpoint(1)?;
         let cella = celle
             .get_mut(riga)
             .ok_or_else(|| PlenoraError::Internal(format!("{op}: posizione oltre le righe")))?;
@@ -665,10 +669,12 @@ fn raccogli(
     let mut raccolte: Vec<Option<Vec<u8>>> = Vec::with_capacity(gruppi.len());
     let mut rappresentanti: Vec<u64> = Vec::with_capacity(gruppi.len());
     for righe in &gruppi {
-        let gruppo: Vec<Option<Geometry<f64>>> = righe
-            .iter()
-            .map(|&riga| geometrie.get(riga).cloned().flatten())
-            .collect();
+        plenora_core::avanzamento::checkpoint(1)?;
+        let mut gruppo = Vec::with_capacity(righe.len());
+        for &riga in righe {
+            plenora_core::avanzamento::checkpoint(1)?;
+            gruppo.push(geometrie.get(riga).cloned().flatten());
+        }
         let raccolta = extensions::collect_geometries(&gruppo).map_err(|e| del_kernel(op, &e))?;
         raccolte.push(raccolta.as_ref().map(encode_geometry).transpose()?);
         let prima = righe

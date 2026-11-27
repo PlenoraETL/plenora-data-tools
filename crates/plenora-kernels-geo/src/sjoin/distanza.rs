@@ -13,7 +13,7 @@ const MAX_WORK: usize = 1_000_000;
 const MAX_COORDS: usize = 4_096;
 
 fn step(work: &mut usize) -> Result<()> {
-    plenora_core::avanzamento::checkpoint(0)?;
+    plenora_core::avanzamento::checkpoint(1)?;
     if *work >= MAX_WORK {
         return Err(PlenoraError::ResourceLimit(
             "geo.sjoin dwithin: limite di lavoro superato".into(),
@@ -74,6 +74,7 @@ fn components(geometry: &Geometry<f64>) -> Result<Components> {
     let mut pending = vec![geometry];
     let mut visited = 0;
     while let Some(geometry) = pending.pop() {
+        plenora_core::avanzamento::checkpoint(1)?;
         visited += 1;
         if visited > MAX_COORDS || pending.len() > MAX_COORDS {
             return Err(PlenoraError::ResourceLimit(
@@ -106,6 +107,7 @@ fn components(geometry: &Geometry<f64>) -> Result<Components> {
     }
     // Include i quattro vertici dei Rect, anche se CoordsIter ne espone solo due.
     for line in &lines {
+        plenora_core::avanzamento::checkpoint(1)?;
         points.extend([line.start, line.end]);
     }
     Ok((points, lines))

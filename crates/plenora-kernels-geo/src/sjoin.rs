@@ -94,8 +94,11 @@ pub fn spatial_join_complete(
     if max_rows == 0 {
         return Err(PlenoraError::InvalidPlan("geo.sjoin: limite nullo".into()));
     }
-    for geometry in left.iter().chain(right).flatten() {
-        crate::valida_ogc(geometry)?;
+    for geometry in left.iter().chain(right) {
+        plenora_core::avanzamento::checkpoint(1)?;
+        if let Some(geometry) = geometry {
+            crate::valida_ogc(geometry)?;
+        }
     }
     let pair_limit = max_rows;
     let pairs = match config.predicate {
@@ -150,6 +153,7 @@ fn complete_pairs(
         })?;
         let start = cursor;
         while cursor < pairs.len() && pairs[cursor].left == left {
+            plenora_core::avanzamento::checkpoint(1)?;
             cursor += 1;
         }
         let end = if config.duplicates == SpatialDuplicates::First {
@@ -185,6 +189,7 @@ fn complete_pairs(
             output.push(SpatialMatch { left, right: None });
         }
         for pair in &pairs[start..end] {
+            plenora_core::avanzamento::checkpoint(1)?;
             output.push(SpatialMatch {
                 left,
                 right: Some(pair.right),
@@ -221,11 +226,12 @@ fn first_topological(
     let mut output = Vec::new();
     let mut work = 0_usize;
     for (i, lhs) in left.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if lhs.is_none() {
             continue;
         }
         for (j, rhs) in right.iter().enumerate() {
-            plenora_core::avanzamento::checkpoint(0)?;
+            plenora_core::avanzamento::checkpoint(1)?;
             if work >= 1_000_000 {
                 return Err(PlenoraError::ResourceLimit(
                     "geo.sjoin first: limite candidati superato".into(),
@@ -281,6 +287,107 @@ mod tests {
         GeometryCollection, LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon,
     };
     use serde_json::json;
+
+    // Si entra direttamente nella fase: la validazione iniziale non puo'
+    // mascherare un checkpoint mancante nella ricerca o materializzazione.
+    fn annulla_durante<T>(stop: u64, esegui: impl FnOnce() -> Result<T>) {
+        use plenora_core::avanzamento::nel_passo;
+        use std::sync::{
+            atomic::{AtomicBool, AtomicU64, Ordering},
+            Arc,
+        };
+        let token = Arc::new(AtomicBool::new(false));
+        let cancel = token.clone();
+        let ultimo = Arc::new(AtomicU64::new(0));
+        let ricevuto = ultimo.clone();
+        let result = nel_passo(
+            7,
+            None,
+            Some(token),
+            Some(Arc::new(move |evento| {
+                assert_eq!(evento.passo, 7);
+                assert!(
+                    evento.righe_elaborate
+                        > ricevuto.swap(evento.righe_elaborate, Ordering::SeqCst)
+                );
+                if evento.righe_elaborate >= stop {
+                    cancel.store(true, Ordering::SeqCst);
+                }
+            })),
+            esegui,
+        );
+        assert!(matches!(result, Err(PlenoraError::Cancelled(_))));
+        assert_eq!(ultimo.load(Ordering::SeqCst), stop);
+    }
+
+    #[test]
+    fn checkpoint_validazione_include_i_null() {
+        let config = serde_json::from_value(json!({"predicate":"intersects"})).expect("config");
+        let rows = vec![None; 8_200];
+        for stop in [1, 4_096, 4_097, 8_199] {
+            annulla_durante(stop, || {
+                spatial_join_complete(&rows, &[], &config, 10_000, MargineMemoria::byte(u64::MAX))
+            });
+        }
+    }
+
+    #[test]
+    fn checkpoint_first_dentro_una_sola_riga_sinistra() {
+        let left = [Some(Geometry::Point(Point::new(0., 0.)))];
+        let right = vec![None; 8_200];
+        for stop in [1, 4_096, 4_097, 8_199] {
+            annulla_durante(stop, || {
+                first_topological(
+                    &left,
+                    &right,
+                    crate::spatial_join::JoinPredicate::Intersects,
+                    10_000,
+                    MargineMemoria::byte(u64::MAX),
+                )
+            });
+        }
+        annulla_durante(4_097, || {
+            first_topological(
+                &right,
+                &[],
+                crate::spatial_join::JoinPredicate::Intersects,
+                10_000,
+                MargineMemoria::byte(u64::MAX),
+            )
+        });
+    }
+
+    #[test]
+    fn checkpoint_dwithin_dentro_una_sola_riga_sinistra() {
+        let left = [Some(Geometry::Point(Point::new(0., 0.)))];
+        let right = vec![None; 8_200];
+        for stop in [1, 4_096, 4_097, 8_199] {
+            annulla_durante(stop, || {
+                distanza::pairs(
+                    &left,
+                    &right,
+                    0.,
+                    10_000,
+                    MargineMemoria::byte(u64::MAX),
+                    false,
+                )
+            });
+        }
+    }
+
+    #[test]
+    fn checkpoint_duplicati_dentro_una_sola_riga_sinistra() {
+        let config = serde_json::from_value(json!({"predicate":"intersects"})).expect("config");
+        let pairs: Vec<_> = (0..8_200)
+            .map(|right| JoinPair { left: 0, right })
+            .collect();
+        // Prima scansione degli indici, poi materializzazione dei duplicati.
+        for stop in [4_096, 8_200, 8_201, 12_297] {
+            annulla_durante(stop, || {
+                complete_pairs(1, &pairs, &config, 10_000, MargineMemoria::byte(u64::MAX))
+            });
+        }
+    }
 
     #[test]
     fn first_non_materializza_i_duplicati_e_conta_le_capacita() {
