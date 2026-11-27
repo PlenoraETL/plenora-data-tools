@@ -87,6 +87,7 @@ impl GridExtent {
             ("extent.xmax", xmax),
             ("extent.ymax", ymax),
         ] {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             if !value.is_finite() {
                 return Err(invalid_parameter(name, "deve essere finito"));
             }
@@ -220,6 +221,7 @@ fn hex_centers(
     }
     let mut centers = Vec::new();
     for cell_i in 0..columns {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         // cell_i < columns <= MAX_GRID_CELLS (verificato sopra): ben sotto
         // 2^52, la conversione in f64 e' esatta. Forma non fusa come sopra.
         #[allow(clippy::cast_precision_loss, clippy::suboptimal_flops)]
@@ -237,6 +239,7 @@ fn hex_centers(
         // mai dalla sola aritmetica float.
         #[allow(clippy::while_float)]
         while cy + vertical_step / 2.0 <= extent.ymax {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             centers.push((cell_i, cell_j, cx, cy));
             if u64_len(centers.len())? > MAX_GRID_CELLS {
                 return Err(ExtensionError::CellLimit {
@@ -350,7 +353,9 @@ pub fn generate_grid(
             let cell_count = (columns * rows) as usize;
             let mut cells = Vec::with_capacity(cell_count);
             for cell_j in 0..rows {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 for cell_i in 0..columns {
+                    plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                     cells.push(square_cell(extent, cell_size, cell_i, cell_j));
                 }
             }
@@ -398,18 +403,19 @@ pub fn generate_grid_rows(
     shape: GridShape,
 ) -> Result<Vec<GridRow>, PlenoraError> {
     let cells = generate_grid(extent, cell_size, shape).map_err(|error| grid_error(&error))?;
-    cells
-        .iter()
-        .map(|cell| {
-            Ok(GridRow {
-                cell_i: cell.cell_i,
-                cell_j: cell.cell_j,
-                wkb: encode_geometry(&cell.geometry)?,
-                centroid_x: cell.centroid_x,
-                centroid_y: cell.centroid_y,
+    plenora_core::avanzamento::con_iter(cells.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|cell| {
+                Ok(GridRow {
+                    cell_i: cell.cell_i,
+                    cell_j: cell.cell_j,
+                    wkb: encode_geometry(&cell.geometry)?,
+                    centroid_x: cell.centroid_x,
+                    centroid_y: cell.centroid_y,
+                })
             })
-        })
-        .collect()
+            .collect()
+    })?
 }
 
 // ---------------------------------------------------------------------------
@@ -508,9 +514,11 @@ fn subdivide_polygon(
     griglia::controlla_overlay_in_catena(Some(rect), precision, MAX_SUBDIVIDE_DEPTH)?;
     let pezzo = MultiPolygon::new(vec![polygon.clone()]);
     for half in halves {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let meta = MultiPolygon::new(vec![half.to_polygon()]);
         let intersection = protetto(|| pezzo.intersection(&meta))?;
         for part in intersection.0 {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             // Scarti di area nulla lungo la linea di taglio.
             if part.coords_count() == 0 || protetto(|| part.unsigned_area())? == 0.0 {
                 continue;
@@ -539,6 +547,7 @@ fn subdivide_validated(
         Geometry::LineString(line) => parts = chunk_line_string(line, max_vertices),
         Geometry::MultiLineString(lines) => {
             for line in &lines.0 {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 if line.0.len() <= max_vertices {
                     parts.push(Geometry::LineString(line.clone()));
                 } else {
@@ -548,6 +557,7 @@ fn subdivide_validated(
         }
         Geometry::MultiPoint(points) => {
             for chunk in points.0.chunks(max_vertices) {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 parts.push(Geometry::MultiPoint(MultiPoint::new(chunk.to_vec())));
             }
         }
@@ -556,11 +566,13 @@ fn subdivide_validated(
         }
         Geometry::MultiPolygon(polygons) => {
             for polygon in &polygons.0 {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 subdivide_polygon_root(polygon, max_vertices, precision, &mut parts)?;
             }
         }
         Geometry::GeometryCollection(collection) => {
             for child in &collection.0 {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 parts.extend(subdivide_validated(child, max_vertices, precision)?);
             }
         }
@@ -572,6 +584,7 @@ fn subdivide_validated(
         }
     }
     for part in &parts {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         part.validazione_protetta().map_err(|esito| {
             esito.separa(
                 |ragione| ExtensionError::InvalidOutput(ragione.to_string()),
@@ -645,7 +658,9 @@ pub fn subdivide_wkb(
     let geometry = decode_geometry_cell(payload)?;
     let parts = subdivide_validated(&geometry, max_vertices, precision)
         .map_err(|error| subdivide_error(&error))?;
-    parts.iter().map(encode_geometry).collect()
+    plenora_core::avanzamento::con_iter(parts.iter(), |visite_controllate| {
+        visite_controllate.map(encode_geometry).collect()
+    })?
 }
 
 // ---------------------------------------------------------------------------

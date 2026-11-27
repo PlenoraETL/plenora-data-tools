@@ -263,6 +263,7 @@ pub fn verifica_letterali(
             else_value,
         } => {
             for branch in branches {
+                plenora_core::avanzamento::checkpoint(1)?;
                 verifica_letterali(op, &branch.when, lookup)?;
                 verifica_letterali(op, &branch.then, lookup)?;
             }
@@ -270,6 +271,7 @@ pub fn verifica_letterali(
         }
         Expression::Function { name, args } => {
             for arg in args {
+                plenora_core::avanzamento::checkpoint(1)?;
                 verifica_letterali(op, arg, lookup)?;
             }
             verifica_letterali_della_funzione(op, *name, args, lookup)
@@ -313,7 +315,9 @@ fn verifica_letterali_della_funzione(
             // `start` si guarda con il valore non nullo, `len` con valore e
             // `start` non nulli.
             for (indice, contesto) in [(1, "substring: start"), (2, "substring: len")] {
+                plenora_core::avanzamento::checkpoint(1)?;
                 for prima in 0..indice {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     if solo_null(prima)? {
                         return Ok(());
                     }
@@ -374,6 +378,7 @@ pub fn verifica_domini_temporali(
         std::collections::BTreeMap::new();
     let mut da_visitare = vec![expression];
     while let Some(nodo) = da_visitare.pop() {
+        plenora_core::avanzamento::checkpoint(1)?;
         match nodo {
             Expression::Column { name } => {
                 if let Some(dominio) = lookup(name).ok().as_ref().and_then(dominio_temporale) {
@@ -480,6 +485,7 @@ pub fn infer(
             // quindi i tipi si ACCUMULANO.
             let mut possibili = infer(op, else_value, lookup)?;
             for branch in branches {
+                plenora_core::avanzamento::checkpoint(1)?;
                 // `interpreter::evaluate` valuta la condizione con
                 // `boolean(..., "case when")`, che non converte.
                 let when = infer(op, &branch.when, lookup)?;
@@ -523,6 +529,7 @@ fn infer_function(
         Function::NullIf => accumula_comparabile(&types),
         Function::Lower | Function::Upper | Function::Trim => {
             for item in &types {
+                plenora_core::avanzamento::checkpoint(1)?;
                 require_kind(op, *item, Kind::Text, "funzione testuale")?;
             }
             Ok(TypeSet::of(Kind::Text))
@@ -531,24 +538,28 @@ fn infer_function(
             // `interpreter::function` chiama `text()` su OGNI argomento, e
             // `text()` non converte: un numero e' un errore, non una stringa.
             for item in &types {
+                plenora_core::avanzamento::checkpoint(1)?;
                 require_kind(op, *item, Kind::Text, "concat")?;
             }
             Ok(TypeSet::of(Kind::Text))
         }
         Function::Length => {
             for item in &types {
+                plenora_core::avanzamento::checkpoint(1)?;
                 require_kind(op, *item, Kind::Text, "length")?;
             }
             Ok(TypeSet::of(Kind::Number))
         }
         Function::Contains | Function::StartsWith | Function::EndsWith => {
             for item in &types {
+                plenora_core::avanzamento::checkpoint(1)?;
                 require_kind(op, *item, Kind::Text, "predicato testuale")?;
             }
             Ok(TypeSet::of(Kind::Boolean))
         }
         Function::Abs | Function::Round => {
             for item in &types {
+                plenora_core::avanzamento::checkpoint(1)?;
                 require_kind(op, *item, Kind::Number, "funzione numerica")?;
             }
             Ok(TypeSet::of(Kind::Number))
@@ -558,6 +569,7 @@ fn infer_function(
         // parsing come `%Y-%m-%d`.
         Function::Year => {
             for item in &types {
+                plenora_core::avanzamento::checkpoint(1)?;
                 require_kind(op, *item, Kind::Text, "year")?;
             }
             Ok(TypeSet::of(Kind::Number))
@@ -567,6 +579,7 @@ fn infer_function(
             if let Some((first, rest)) = types.split_first() {
                 require_kind(op, *first, Kind::Text, "substring")?;
                 for item in rest {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     require_kind(op, *item, Kind::Number, "substring")?;
                 }
             }
@@ -574,6 +587,7 @@ fn infer_function(
         }
         Function::RegexReplace => {
             for item in &types {
+                plenora_core::avanzamento::checkpoint(1)?;
                 require_kind(op, *item, Kind::Text, "regex_replace")?;
             }
             Ok(TypeSet::of(Kind::Text))
@@ -586,6 +600,7 @@ fn infer_function(
         Function::Greatest | Function::Least => accumula_comparabile(&types),
         Function::Floor | Function::Ceil | Function::Power => {
             for item in &types {
+                plenora_core::avanzamento::checkpoint(1)?;
                 require_kind(op, *item, Kind::Number, "funzione numerica")?;
             }
             Ok(TypeSet::of(Kind::Number))
@@ -613,6 +628,7 @@ fn infer_in(
     } = &args[1]
     {
         for item in items {
+            plenora_core::avanzamento::checkpoint(1)?;
             match item {
                 Value::Array(_) | Value::Object(_) => {
                     return errore(op, "in: la lista ammette solo letterali scalari");

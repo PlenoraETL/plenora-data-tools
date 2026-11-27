@@ -185,11 +185,14 @@ impl KernelBinario {
                     margine.con_uscita_per_risultato(row_bytes),
                 )?;
                 let indici = UInt64Array::from_iter_values(coppie.iter().map(|c| c.left));
-                let right_indices =
-                    UInt64Array::from(coppie.iter().map(|c| c.right).collect::<Vec<_>>());
+                let right_indices = UInt64Array::from(plenora_core::avanzamento::con_iter(
+                    coppie.iter(),
+                    |visite_controllate| visite_controllate.map(|c| c.right).collect::<Vec<_>>(),
+                )?);
                 let mut colonne = righe_di(sinistra, &indici)?;
                 colonne.push(Arc::new(right_indices.clone()));
                 for (index, _) in selected {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     colonne.push(take(destra.column(index).as_ref(), &right_indices, None)?);
                 }
                 Ok((colonne, indici.len()))
@@ -227,13 +230,17 @@ impl KernelBinario {
                 .into_iter()
                 .collect();
                 let mut indici = 0_u64..;
-                let valori: BooleanArray = geometrie_sx
-                    .iter()
-                    .map(|g| {
-                        let riga = indici.next().unwrap_or(u64::MAX);
-                        g.as_ref().map(|_| dentro.contains(&riga))
-                    })
-                    .collect();
+                let valori: BooleanArray = plenora_core::avanzamento::con_iter(
+                    geometrie_sx.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|g| {
+                                let riga = indici.next().unwrap_or(u64::MAX);
+                                g.as_ref().map(|_| dentro.contains(&riga))
+                            })
+                            .collect()
+                    },
+                )?;
                 let mut colonne = sinistra.columns().to_vec();
                 colonne.push(Arc::new(valori));
                 Ok((colonne, righe_sx))
@@ -253,17 +260,24 @@ impl KernelBinario {
                         "{op}: il kernel non ha reso un conteggio per ogni riga di left"
                     )));
                 }
-                let valori: UInt64Array = geometrie_sx
-                    .iter()
-                    .zip(&conteggi)
-                    .map(|(g, conteggio)| g.as_ref().map(|_| *conteggio))
-                    .collect();
+                let valori: UInt64Array = plenora_core::avanzamento::con_iter(
+                    geometrie_sx.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .zip(&conteggi)
+                            .map(|(g, conteggio)| g.as_ref().map(|_| *conteggio))
+                            .collect()
+                    },
+                )?;
                 let mut colonne = sinistra.columns().to_vec();
                 colonne.push(Arc::new(valori));
                 Ok((colonne, righe_sx))
             }
             Self::Ritaglia(precisione) => {
-                let maschere: Vec<Geometry<f64>> = geometrie_dx.into_iter().flatten().collect();
+                let maschere: Vec<Geometry<f64>> =
+                    plenora_core::avanzamento::con_iter(geometrie_dx, |visite_controllate| {
+                        visite_controllate.flatten().collect()
+                    })?;
                 let (posizioni, presenti) = presenti(geometrie_sx);
                 let ritagliate =
                     topology::clip_to_mask_validated(&presenti, &maschere, *precisione)
@@ -275,13 +289,14 @@ impl KernelBinario {
                 }
                 let mut celle: Vec<Option<Vec<u8>>> = vec![None; righe_sx];
                 for (riga, ritagliata) in posizioni.into_iter().zip(ritagliate) {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     let cella = celle.get_mut(riga).ok_or_else(|| {
                         PlenoraError::Internal(format!("{op}: posizione oltre le righe"))
                     })?;
                     *cella = ritagliata.as_ref().map(encode_geometry).transpose()?;
                 }
                 let mut colonne = sinistra.columns().to_vec();
-                sostituisci(op, &mut colonne, lato_sx.indice, vec![binaria(&celle)])?;
+                sostituisci(op, &mut colonne, lato_sx.indice, vec![binaria(&celle)?])?;
                 Ok((colonne, righe_sx))
             }
             Self::Sovrapponi(modo, precisione) => {
@@ -317,13 +332,14 @@ impl KernelBinario {
                 let mut indici_sx = Vec::with_capacity(pezzi.len());
                 let mut indici_dx = Vec::with_capacity(pezzi.len());
                 for pezzo in &pezzi {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     celle.push(Some(encode_geometry(&pezzo.geometry)?));
                     indici_sx.push(riga_di(&posizioni_sx, pezzo.left)?);
                     indici_dx.push(riga_di(&posizioni_dx, pezzo.right)?);
                 }
                 Ok((
                     vec![
-                        binaria(&celle),
+                        binaria(&celle)?,
                         Arc::new(UInt64Array::from(indici_sx)),
                         Arc::new(UInt64Array::from(indici_dx)),
                     ],
@@ -336,30 +352,34 @@ impl KernelBinario {
                         "{op}: le due tabelle devono avere le stesse righe (riga i con riga i)"
                     )));
                 }
-                let risultati = geometrie_sx
-                    .iter()
-                    .zip(&geometrie_dx)
-                    .map(|coppia| match coppia {
-                        (Some(a), Some(b)) => {
-                            let risultato = topology::boolean_operation_validated(
-                                a,
-                                b,
-                                *operazione,
-                                *precisione,
-                            )
-                            .map_err(|e| del_kernel(op, &e))?;
-                            // Vuoto -> null, come `clip`.
-                            if risultato.coords_count() == 0 {
-                                Ok(None)
-                            } else {
-                                encode_geometry(&risultato).map(Some)
-                            }
-                        }
-                        _ => Ok(None),
-                    })
-                    .collect::<Result<Vec<_>>>()?;
+                let risultati = plenora_core::avanzamento::con_iter(
+                    geometrie_sx.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .zip(&geometrie_dx)
+                            .map(|coppia| match coppia {
+                                (Some(a), Some(b)) => {
+                                    let risultato = topology::boolean_operation_validated(
+                                        a,
+                                        b,
+                                        *operazione,
+                                        *precisione,
+                                    )
+                                    .map_err(|e| del_kernel(op, &e))?;
+                                    // Vuoto -> null, come `clip`.
+                                    if risultato.coords_count() == 0 {
+                                        Ok(None)
+                                    } else {
+                                        encode_geometry(&risultato).map(Some)
+                                    }
+                                }
+                                _ => Ok(None),
+                            })
+                            .collect::<Result<Vec<_>>>()
+                    },
+                )??;
                 let mut colonne = sinistra.columns().to_vec();
-                sostituisci(op, &mut colonne, lato_sx.indice, vec![binaria(&risultati)])?;
+                sostituisci(op, &mut colonne, lato_sx.indice, vec![binaria(&risultati)?])?;
                 Ok((colonne, righe_sx))
             }
         }
@@ -416,11 +436,11 @@ fn byte_decodificate_previste(celle: &BinaryArray) -> u64 {
 
 /// Le colonne di left, riga per indice.
 fn righe_di(sinistra: &RecordBatch, indici: &UInt64Array) -> Result<Vec<ArrayRef>> {
-    sinistra
-        .columns()
-        .iter()
-        .map(|colonna| take(colonna.as_ref(), indici, None).map_err(PlenoraError::from))
-        .collect()
+    plenora_core::avanzamento::con_iter(sinistra.columns().iter(), |visite_controllate| {
+        visite_controllate
+            .map(|colonna| take(colonna.as_ref(), indici, None).map_err(PlenoraError::from))
+            .collect()
+    })?
 }
 
 /// Le geometrie non-null e la loro riga.

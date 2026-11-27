@@ -18,6 +18,10 @@
       "items": {
         "$ref": "#/$defs/aggregation"
       }
+    },
+    "input_geometry": {
+      "type": "string",
+      "minLength": 1
     }
   },
   "$defs": {

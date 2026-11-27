@@ -173,6 +173,7 @@ pub(in crate::analyze) fn check_name_list(
     }
     let mut seen: HashSet<&str> = HashSet::with_capacity(names.len());
     for name in names {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !seen.insert(name.as_str()) {
             return contract_error(op, format!("{label}: colonna ripetuta: {name}"));
         }
@@ -430,6 +431,7 @@ pub(in crate::analyze) fn finish(
     };
     let output = DataContract::new(schema, origins, geometry, active, properties, allocator)?;
     for (field, original) in output.schema.fields().iter().zip(originals) {
+        plenora_core::avanzamento::checkpoint(1)?;
         if field
             .metadata()
             .get(plenora_core::contract::arrow_metadata::PLENORA_FIELD_ID_KEY)
@@ -552,6 +554,7 @@ pub(in crate::analyze) fn analyze_append_inner(
     let mut overwritten = false;
 
     for (name, data_type, nullable) in produced {
+        plenora_core::avanzamento::checkpoint(1)?;
         let replaced = produce(&mut fields, name, data_type.clone(), *nullable);
         if let Some(metadata) = replacement_metadata {
             let field = fields

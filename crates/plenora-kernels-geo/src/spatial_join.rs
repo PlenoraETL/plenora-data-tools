@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::margine::{MargineMemoria, TettoRisultati};
 use crate::ValidazioneProtetta as _;
 use geo::{BoundingRect, Contains, CoordsIter, Geometry, Intersects, Relate};
-use rayon::prelude::*;
 use rstar::{RTree, RTreeObject, AABB};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -54,6 +53,9 @@ pub struct JoinPair {
 /// geometrie.
 #[derive(Debug, Error)]
 pub enum SpatialJoinError {
+    /// Interruzione cooperativa del passo.
+    #[error(transparent)]
+    Avanzamento(#[from] plenora_core::avanzamento::Interruzione),
     /// Un numero di righe o un indice non entra in `u64`.
     #[error("numero geometrie non rappresentabile nel protocollo uint64")]
     IndexOverflow,
@@ -204,8 +206,14 @@ pub fn spatial_join(
     predicate: JoinPredicate,
     max_pairs: u64,
 ) -> Result<Vec<JoinPair>, SpatialJoinError> {
-    let left_refs: Vec<_> = left.iter().map(Some).collect();
-    let right_refs: Vec<_> = right.iter().map(Some).collect();
+    let left_refs: Vec<_> =
+        plenora_core::avanzamento::con_iter(left.iter(), |visite_controllate| {
+            visite_controllate.map(Some).collect()
+        })?;
+    let right_refs: Vec<_> =
+        plenora_core::avanzamento::con_iter(right.iter(), |visite_controllate| {
+            visite_controllate.map(Some).collect()
+        })?;
     spatial_join_refs(
         &left_refs,
         &right_refs,
@@ -237,8 +245,14 @@ pub fn spatial_join_validated(
     predicate: JoinPredicate,
     max_pairs: u64,
 ) -> Result<Vec<JoinPair>, SpatialJoinError> {
-    let left_refs: Vec<_> = left.iter().map(Some).collect();
-    let right_refs: Vec<_> = right.iter().map(Some).collect();
+    let left_refs: Vec<_> =
+        plenora_core::avanzamento::con_iter(left.iter(), |visite_controllate| {
+            visite_controllate.map(Some).collect()
+        })?;
+    let right_refs: Vec<_> =
+        plenora_core::avanzamento::con_iter(right.iter(), |visite_controllate| {
+            visite_controllate.map(Some).collect()
+        })?;
     spatial_join_refs(
         &left_refs,
         &right_refs,
@@ -262,8 +276,14 @@ pub fn spatial_join_nullable(
     predicate: JoinPredicate,
     max_pairs: u64,
 ) -> Result<Vec<JoinPair>, SpatialJoinError> {
-    let left_refs: Vec<_> = left.iter().map(Option::as_ref).collect();
-    let right_refs: Vec<_> = right.iter().map(Option::as_ref).collect();
+    let left_refs: Vec<_> =
+        plenora_core::avanzamento::con_iter(left.iter(), |visite_controllate| {
+            visite_controllate.map(Option::as_ref).collect()
+        })?;
+    let right_refs: Vec<_> =
+        plenora_core::avanzamento::con_iter(right.iter(), |visite_controllate| {
+            visite_controllate.map(Option::as_ref).collect()
+        })?;
     spatial_join_refs(
         &left_refs,
         &right_refs,
@@ -287,8 +307,14 @@ pub fn spatial_join_nullable_validated(
     predicate: JoinPredicate,
     max_pairs: u64,
 ) -> Result<Vec<JoinPair>, SpatialJoinError> {
-    let left_refs: Vec<_> = left.iter().map(Option::as_ref).collect();
-    let right_refs: Vec<_> = right.iter().map(Option::as_ref).collect();
+    let left_refs: Vec<_> =
+        plenora_core::avanzamento::con_iter(left.iter(), |visite_controllate| {
+            visite_controllate.map(Option::as_ref).collect()
+        })?;
+    let right_refs: Vec<_> =
+        plenora_core::avanzamento::con_iter(right.iter(), |visite_controllate| {
+            visite_controllate.map(Option::as_ref).collect()
+        })?;
     spatial_join_refs(
         &left_refs,
         &right_refs,
@@ -321,8 +347,14 @@ pub fn spatial_join_nullable_validated_con_margine(
     max_pairs: u64,
     margine: MargineMemoria,
 ) -> Result<Vec<JoinPair>, SpatialJoinError> {
-    let left_refs: Vec<_> = left.iter().map(Option::as_ref).collect();
-    let right_refs: Vec<_> = right.iter().map(Option::as_ref).collect();
+    let left_refs: Vec<_> =
+        plenora_core::avanzamento::con_iter(left.iter(), |visite_controllate| {
+            visite_controllate.map(Option::as_ref).collect()
+        })?;
+    let right_refs: Vec<_> =
+        plenora_core::avanzamento::con_iter(right.iter(), |visite_controllate| {
+            visite_controllate.map(Option::as_ref).collect()
+        })?;
     spatial_join_refs(&left_refs, &right_refs, predicate, max_pairs, true, margine)
 }
 
@@ -339,8 +371,14 @@ pub fn spatial_join_validated_con_margine(
     max_pairs: u64,
     margine: MargineMemoria,
 ) -> Result<Vec<JoinPair>, SpatialJoinError> {
-    let left_refs: Vec<_> = left.iter().map(Some).collect();
-    let right_refs: Vec<_> = right.iter().map(Some).collect();
+    let left_refs: Vec<_> =
+        plenora_core::avanzamento::con_iter(left.iter(), |visite_controllate| {
+            visite_controllate.map(Some).collect()
+        })?;
+    let right_refs: Vec<_> =
+        plenora_core::avanzamento::con_iter(right.iter(), |visite_controllate| {
+            visite_controllate.map(Some).collect()
+        })?;
     spatial_join_refs(&left_refs, &right_refs, predicate, max_pairs, true, margine)
 }
 
@@ -380,33 +418,44 @@ fn spatial_join_refs(
     u64::try_from(left.len()).map_err(|_| SpatialJoinError::IndexOverflow)?;
     u64::try_from(right.len()).map_err(|_| SpatialJoinError::IndexOverflow)?;
 
-    let right_envelopes: Result<Vec<Option<_>>, _> = right
-        .iter()
-        .enumerate()
-        .map(|(index, geometry)| {
-            let Some(geometry) = geometry else {
-                return Ok(None);
-            };
-            let envelope = if validated {
-                envelope_of_validated(geometry, "right", index)?
-            } else {
-                checked_envelope(geometry, "right", index)?
-            };
-            Ok(envelope.map(|envelope| IndexedEnvelope { index, envelope }))
-        })
-        .collect();
+    let right_envelopes: Result<Vec<Option<_>>, SpatialJoinError> =
+        plenora_core::avanzamento::con_iter(right.iter(), |visite_controllate| {
+            visite_controllate
+                .enumerate()
+                .map(|(index, geometry)| {
+                    plenora_core::avanzamento::checkpoint_tipizzato(1)?;
+                    let Some(geometry) = geometry else {
+                        return Ok(None);
+                    };
+                    let envelope = if validated {
+                        envelope_of_validated(geometry, "right", index)?
+                    } else {
+                        checked_envelope(geometry, "right", index)?
+                    };
+                    Ok(envelope.map(|envelope| IndexedEnvelope { index, envelope }))
+                })
+                .collect()
+        })?;
     let right_envelopes: Vec<IndexedEnvelope> = right_envelopes?.into_iter().flatten().collect();
-    let tree = crate::calcolo_protetto(|| RTree::bulk_load(right_envelopes))
-        .map_err(SpatialJoinError::CalcoloNonConcluso)?;
+    let tree = if plenora_core::avanzamento::attivo() {
+        let mut tree = RTree::new();
+        for envelope in right_envelopes {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
+            crate::calcolo_protetto(|| tree.insert(envelope))
+                .map_err(SpatialJoinError::CalcoloNonConcluso)?;
+        }
+        tree
+    } else {
+        crate::calcolo_protetto(|| RTree::bulk_load(right_envelopes))
+            .map_err(SpatialJoinError::CalcoloNonConcluso)?
+    };
     let pair_count = AtomicU64::new(0);
 
     // Determinismo: i `Result` per riga prima (ordine preservato), il primo
     // errore IN ORDINE DI RIGA poi, dal collect sequenziale; mai la
     // selezione non deterministica di rayon.
-    let groups: Vec<Result<Vec<JoinPair>, SpatialJoinError>> = left
-        .par_iter()
-        .enumerate()
-        .map(|(left_index, left_geometry)| {
+    let groups: Vec<Result<Vec<JoinPair>, SpatialJoinError>> =
+        crate::arrow_adapter::map_indexed(left, |left_index, left_geometry| {
             let Some(left_geometry) = *left_geometry else {
                 return Ok(Vec::new());
             };
@@ -434,6 +483,7 @@ fn spatial_join_refs(
             let mut limite_superato = false;
             crate::calcolo_protetto(|| -> Result<(), SpatialJoinError> {
                 for candidate in tree.locate_in_envelope_intersecting(&envelope) {
+                    plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                     let candidate = candidate.index;
                     let right_geometry = right[candidate].ok_or(SpatialJoinError::Internal(
                         "R-tree contains only non-null right geometries",
@@ -458,7 +508,16 @@ fn spatial_join_refs(
             if limite_superato {
                 return Err(errore_del_tetto());
             }
-            right_indexes.sort_unstable();
+            plenora_core::avanzamento::ordina_instabile(&mut right_indexes, |a, b| Ok(a.cmp(b)))
+                .map_err(|error| match error {
+                    plenora_core::PlenoraError::Cancelled(_) => {
+                        plenora_core::avanzamento::Interruzione::Annullata
+                    }
+                    plenora_core::PlenoraError::Timeout(_) => {
+                        plenora_core::avanzamento::Interruzione::Scaduta
+                    }
+                    _ => plenora_core::avanzamento::Interruzione::Interna,
+                })?;
 
             let left = u64::try_from(left_index).map_err(|_| SpatialJoinError::IndexOverflow)?;
             // Capacita' esatta: il gruppo e' parte del conto per coppia.
@@ -467,6 +526,7 @@ fn spatial_join_refs(
                 .try_reserve_exact(right_indexes.len())
                 .map_err(|_| SpatialJoinError::Internal("allocazione delle coppie"))?;
             for right_index in right_indexes {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 group.push(JoinPair {
                     left,
                     right: u64::try_from(right_index)
@@ -474,22 +534,23 @@ fn spatial_join_refs(
                 });
             }
             Ok(group)
-        })
-        .collect();
+        })?;
     // Ogni altro errore vince sul limite delle coppie, il primo in ordine di
     // riga: quale riga supera il limite dipende dai thread, che lo superi
     // no (come in `analysis::nearest_matches`).
     // Capacita' esatta: anche il risultato e' nel conto per coppia.
-    let totale = groups
-        .iter()
-        .map(|group| group.as_ref().map_or(0, Vec::len))
-        .sum();
+    let totale = plenora_core::avanzamento::con_iter(groups.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|group| group.as_ref().map_or(0, Vec::len))
+            .sum()
+    })?;
     let mut pairs = Vec::new();
     pairs
         .try_reserve_exact(totale)
         .map_err(|_| SpatialJoinError::Internal("allocazione delle coppie"))?;
     let mut limite_superato = None;
     for group in groups {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         match group {
             Ok(group) => pairs.extend(group),
             Err(

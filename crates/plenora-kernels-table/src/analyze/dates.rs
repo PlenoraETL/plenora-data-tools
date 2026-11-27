@@ -154,6 +154,7 @@ pub(in crate::analyze) fn analyze_date_diff(
     let config: dates::DateDiff = typed(op, config)?;
     con_op(op, dates::verifica_politiche(config.invalid.as_ref(), None))?;
     for column in [&config.start_column, &config.end_column] {
+        plenora_core::avanzamento::checkpoint(1)?;
         check_input(
             op,
             &inputs[0],
@@ -193,6 +194,7 @@ pub(in crate::analyze) fn analyze_timezone_convert(
     check_output_format(op, &config.output_format, limits)?;
     let mut fusi = Vec::with_capacity(2);
     for timezone in [&config.source_timezone, &config.target_timezone] {
+        plenora_core::avanzamento::checkpoint(1)?;
         fusi.push(timezone.parse::<chrono_tz::Tz>().map_err(|_| {
             PlenoraError::InvalidPlan(format!("{op}: {}", crate::MESSAGGIO_FUSO_NON_VALIDO))
         })?);

@@ -138,6 +138,7 @@ pub(in crate::analyze) fn analyze_conditional(
         return contract_error(op, "numero di condizioni oltre il limite");
     }
     for condition in &config.conditions {
+        plenora_core::avanzamento::checkpoint(1)?;
         con_op(
             op,
             filtering::verifica_valore(&condition.operator, condition.value.as_ref()),
@@ -148,6 +149,7 @@ pub(in crate::analyze) fn analyze_conditional(
     con_op(op, config.verifica_risultati())?;
     // Risultati e default finiscono nelle celle.
     for condition in &config.conditions {
+        plenora_core::avanzamento::checkpoint(1)?;
         check_json_text(op, &condition.result, limits.max_string_bytes, "result")?;
     }
     check_json_text(

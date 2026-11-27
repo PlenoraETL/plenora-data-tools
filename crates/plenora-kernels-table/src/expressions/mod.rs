@@ -135,6 +135,7 @@ pub(crate) fn verifica_accessi_geometrici(
         }
         _ => {
             for child in figli(expr) {
+                plenora_core::avanzamento::checkpoint(1)?;
                 verifica_accessi_geometrici(child, schema)?;
             }
             Ok(())
@@ -200,6 +201,7 @@ pub fn verifica_limiti_letterali(
         _ => {}
     }
     for figlio in figli(expr) {
+        plenora_core::avanzamento::checkpoint(1)?;
         verifica_limiti_letterali(figlio, limits)?;
     }
     Ok(())
@@ -370,6 +372,7 @@ pub fn reject_literal_zero_divisor(expr: &Expression) -> plenora_core::error::Re
         Expression::Unary { value, .. } => reject_literal_zero_divisor(value),
         Expression::Function { args, .. } => {
             for arg in args {
+                plenora_core::avanzamento::checkpoint(1)?;
                 reject_literal_zero_divisor(arg)?;
             }
             Ok(())
@@ -379,6 +382,7 @@ pub fn reject_literal_zero_divisor(expr: &Expression) -> plenora_core::error::Re
             else_value,
         } => {
             for branch in branches {
+                plenora_core::avanzamento::checkpoint(1)?;
                 reject_literal_zero_divisor(&branch.when)?;
                 reject_literal_zero_divisor(&branch.then)?;
             }

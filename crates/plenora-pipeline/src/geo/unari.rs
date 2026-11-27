@@ -568,6 +568,7 @@ fn celle_nel_margine(
     margine.verifica(usati).map_err(oltre)?;
     let mut inizio = 0;
     while inizio < righe {
+        plenora_core::avanzamento::checkpoint(1)?;
         let fine = (inizio + RIGHE_IN_VOLO).min(righe);
         let per_riga = (margine.byte_disponibili() - usati) / RIGHE_IN_VOLO as u64;
         let fetta = celle.slice(inizio, fine - inizio);
@@ -587,6 +588,7 @@ fn celle_nel_margine(
                 .transpose()
         })?;
         for risultato in blocco {
+            plenora_core::avanzamento::checkpoint(1)?;
             if let Some(wkb) = &risultato {
                 // La cella (capacita' vera) e la sua copia nella colonna.
                 usati = usati
@@ -704,6 +706,7 @@ impl KernelUnario {
     }
 
     /// Le colonne dell'uscita, nell'ordine del contratto, e le righe.
+    #[allow(clippy::too_many_lines)] // Dispatch unario con guardie di materializzazione.
     pub(super) fn esegui(
         &self,
         op: &str,
@@ -746,7 +749,7 @@ impl KernelUnario {
                             .transpose()
                     })?
                 };
-                sostituisci(op, &mut colonne, lato.indice, vec![binaria(&celle)])?;
+                sostituisci(op, &mut colonne, lato.indice, vec![binaria(&celle)?])?;
             }
             Self::Riproietta(parametri) => {
                 // L'adapter dei kernel: stesse righe, geometria riproiettata
@@ -779,7 +782,7 @@ impl KernelUnario {
                 tolleranza,
             } => {
                 let celle = extensions2::snap_column(lato.celle(batch)?, riferimento, *tolleranza)?;
-                sostituisci(op, &mut colonne, lato.indice, vec![binaria(&celle)])?;
+                sostituisci(op, &mut colonne, lato.indice, vec![binaria(&celle)?])?;
             }
             Self::Misura(misura) => colonne.push(misura.colonna(op, lato, batch)?),
             Self::Limiti => {
@@ -787,11 +790,13 @@ impl KernelUnario {
                     operations::bounds(g).map_err(|e| del_kernel(op, &e))
                 })?;
                 for asse in 0..4 {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     colonne.push(Arc::new(Float64Array::from(
-                        limiti
-                            .iter()
-                            .map(|valore| valore.map(|limite| limite[asse]))
-                            .collect::<Vec<_>>(),
+                        plenora_core::avanzamento::con_iter(limiti.iter(), |visite_controllate| {
+                            visite_controllate
+                                .map(|valore| valore.map(|limite| limite[asse]))
+                                .collect::<Vec<_>>()
+                        })?,
                     )));
                 }
             }
@@ -802,6 +807,7 @@ impl KernelUnario {
                         .map_err(|e| del_kernel(op, &e))
                 })?;
                 for campo in scelti {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     colonne.push(colonna_accessoria(*campo, &accessori));
                 }
             }
@@ -870,42 +876,54 @@ fn diagnostica(op: &str, lato: &Lato, batch: &RecordBatch) -> Result<Vec<ArrayRe
         )) as ArrayRef
     };
     Ok(vec![
-        Arc::new(StringArray::from(
-            valori
-                .iter()
-                .map(|v| v.as_ref().map(|v| v.geometry_type))
-                .collect::<Vec<_>>(),
-        )),
-        Arc::new(UInt64Array::from(
-            valori
-                .iter()
-                .map(|v| v.as_ref().map(|v| v.coordinate_count))
-                .collect::<Vec<_>>(),
-        )),
-        Arc::new(BooleanArray::from(
-            valori
-                .iter()
-                .map(|v| v.as_ref().map(|v| v.is_empty))
-                .collect::<Vec<_>>(),
-        )),
-        Arc::new(BooleanArray::from(
-            valori
-                .iter()
-                .map(|v| v.as_ref().map(|v| v.is_finite))
-                .collect::<Vec<_>>(),
-        )),
-        Arc::new(BooleanArray::from(
-            valori
-                .iter()
-                .map(|v| v.as_ref().map(|v| v.is_valid))
-                .collect::<Vec<_>>(),
-        )),
-        Arc::new(StringArray::from(
-            valori
-                .iter()
-                .map(|v| v.as_ref().and_then(|v| v.validity_reason.as_deref()))
-                .collect::<Vec<_>>(),
-        )),
+        Arc::new(StringArray::from(plenora_core::avanzamento::con_iter(
+            valori.iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|v| v.as_ref().map(|v| v.geometry_type))
+                    .collect::<Vec<_>>()
+            },
+        )?)),
+        Arc::new(UInt64Array::from(plenora_core::avanzamento::con_iter(
+            valori.iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|v| v.as_ref().map(|v| v.coordinate_count))
+                    .collect::<Vec<_>>()
+            },
+        )?)),
+        Arc::new(BooleanArray::from(plenora_core::avanzamento::con_iter(
+            valori.iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|v| v.as_ref().map(|v| v.is_empty))
+                    .collect::<Vec<_>>()
+            },
+        )?)),
+        Arc::new(BooleanArray::from(plenora_core::avanzamento::con_iter(
+            valori.iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|v| v.as_ref().map(|v| v.is_finite))
+                    .collect::<Vec<_>>()
+            },
+        )?)),
+        Arc::new(BooleanArray::from(plenora_core::avanzamento::con_iter(
+            valori.iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|v| v.as_ref().map(|v| v.is_valid))
+                    .collect::<Vec<_>>()
+            },
+        )?)),
+        Arc::new(StringArray::from(plenora_core::avanzamento::con_iter(
+            valori.iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|v| v.as_ref().and_then(|v| v.validity_reason.as_deref()))
+                    .collect::<Vec<_>>()
+            },
+        )?)),
         di(&|v| v.bounds.map(|b| b[0])),
         di(&|v| v.bounds.map(|b| b[1])),
         di(&|v| v.bounds.map(|b| b[2])),
@@ -970,6 +988,7 @@ fn da_coordinate(
     let ys = coordinate(op, batch, y)?;
     let mut celle = Vec::with_capacity(xs.len());
     for (x, y) in xs.into_iter().zip(ys) {
+        plenora_core::avanzamento::checkpoint(1)?;
         let (Some(x), Some(y)) = (x, y) else {
             return Err(PlenoraError::InvalidPlan(format!(
                 "{op}: coordinata null: la colonna geometria prodotta non ammette null"
@@ -979,7 +998,7 @@ fn da_coordinate(
         nel_dominio(op, &punto, crs)?;
         celle.push(Some(encode_geometry(&punto)?));
     }
-    Ok(binaria(&celle))
+    binaria(&celle)
 }
 
 /// `geo.from_wkt`: l'adapter dei kernel, che rifiuta ogni cella non WKT
@@ -999,7 +1018,9 @@ fn da_wkt(
     let nome = batch.schema().field(colonna).name().clone();
     let celle = extensions::from_wkt_column_named(valori, on_error, Some(&nome))?;
     let prodotte: plenora_core::arrow::array::BinaryArray =
-        celle.iter().map(Option::as_deref).collect();
+        plenora_core::avanzamento::con_iter(celle.iter(), |visite_controllate| {
+            visite_controllate.map(Option::as_deref).collect()
+        })?;
     super::verifica_dominio(op, &prodotte, crs)?;
     Ok(Arc::new(prodotte))
 }

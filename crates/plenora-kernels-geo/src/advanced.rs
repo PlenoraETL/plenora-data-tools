@@ -19,6 +19,9 @@ use thiserror::Error;
 /// geometria d'ingresso, mai le coordinate.
 #[derive(Debug, Error)]
 pub enum AdvancedError {
+    /// Interruzione cooperativa del passo.
+    #[error(transparent)]
+    Avanzamento(#[from] plenora_core::avanzamento::Interruzione),
     /// `max_points` minore di 2.
     #[error("max_points deve essere almeno 2")]
     InvalidPointLimit,
@@ -194,25 +197,28 @@ fn voronoi_cells_con(
         });
     }
 
-    let points: Vec<Point<f64>> = geometries
-        .iter()
-        .enumerate()
-        .map(|(index, geometry)| {
-            geometry
-                .validazione_protetta()
-                .map_err(|esito| classifica_punto(esito, index))?;
-            match geometry {
-                Geometry::Point(point) => Ok(*point),
-                value => Err(AdvancedError::ExpectedPoint {
-                    index,
-                    geometry_type: geometry_name(value),
-                }),
-            }
-        })
-        .collect::<Result<_, _>>()?;
+    let points: Vec<Point<f64>> =
+        plenora_core::avanzamento::con_iter(geometries.iter(), |visite_controllate| {
+            visite_controllate
+                .enumerate()
+                .map(|(index, geometry)| {
+                    geometry
+                        .validazione_protetta()
+                        .map_err(|esito| classifica_punto(esito, index))?;
+                    match geometry {
+                        Geometry::Point(point) => Ok(*point),
+                        value => Err(AdvancedError::ExpectedPoint {
+                            index,
+                            geometry_type: geometry_name(value),
+                        }),
+                    }
+                })
+                .collect::<Result<_, _>>()
+        })??;
 
     let cells = costruisci(&points, precision)?;
     for cell in &cells {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         cell.validazione_protetta().map_err(classifica_cella)?;
     }
     associa(&cells, &points)
@@ -252,7 +258,10 @@ fn costruisci_celle(
     points: &[Point<f64>],
     precision: Precision,
 ) -> Result<Vec<Polygon<f64>>, AdvancedError> {
-    let coordinate: Vec<Coord<f64>> = points.iter().map(|point| point.0).collect();
+    let coordinate: Vec<Coord<f64>> =
+        plenora_core::avanzamento::con_iter(points.iter(), |visite_controllate| {
+            visite_controllate.map(|point| point.0).collect()
+        })?;
     protetto(|| celle_da_spade(&coordinate, precision))?
 }
 
@@ -305,6 +314,7 @@ fn celle_da_spade(
     let mut circocentri: Vec<Coord<f64>> =
         vec![Coord { x: 0.0, y: 0.0 }; triangolazione.num_all_faces()];
     for faccia in triangolazione.inner_faces() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let [a, b, c] = faccia.vertices().map(|vertice| *vertice.data());
         let (centro, errore) = circocentro_maggiorato(a, b, c);
         // `errore` puo' essere NaN o infinito: si rifiuta anche allora.
@@ -330,6 +340,7 @@ fn celle_da_spade(
     let mut per_rango: Vec<Option<Polygon<f64>>> = vec![None; num_vertices];
 
     for face in triangolazione.voronoi_faces() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let edges: Vec<_> = face.adjacent_edges().collect();
         if edges.is_empty() {
             continue;
@@ -343,6 +354,7 @@ fn celle_da_spade(
         let mut rays: Vec<(Coord<f64>, Coord<f64>)> = Vec::new(); // (origine, direzione)
 
         for edge in &edges {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             let from_vertex = edge.from();
             let to_vertex = edge.to();
 
@@ -384,6 +396,7 @@ fn celle_da_spade(
         } else {
             // Cella di bordo: i raggi si prolungano ben oltre il rettangolo.
             for (origin, direction) in &rays {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 // Direzione unitaria, cosi' ogni raggio si prolunga della
                 // stessa distanza; si saltano le direzioni nulle o non
                 // finite.
@@ -402,11 +415,11 @@ fn celle_da_spade(
         }
 
         // Vertici in ordine d'angolo attorno al sito.
-        vertices.sort_by(|a, b| {
+        plenora_core::avanzamento::ordina(&mut vertices, |a, b| {
             let angle_a = f64::atan2(a.y - site_coord.y, a.x - site_coord.x);
             let angle_b = f64::atan2(b.y - site_coord.y, b.x - site_coord.x);
             angle_a.total_cmp(&angle_b)
-        });
+        })?;
 
         let Some(&primo) = vertices.first() else {
             continue;
@@ -419,7 +432,10 @@ fn celle_da_spade(
         }
     }
 
-    let raw_cells: Vec<Polygon<f64>> = per_rango.into_iter().flatten().collect();
+    let raw_cells: Vec<Polygon<f64>> =
+        plenora_core::avanzamento::con_iter(per_rango, |visite_controllate| {
+            visite_controllate.flatten().collect()
+        })?;
 
     // Siti collineari non danno celle (solo assi paralleli): errore, non
     // un risultato vuoto in silenzio.
@@ -441,6 +457,7 @@ fn celle_da_spade(
 
     let mut celle = Vec::with_capacity(raw_cells.len());
     for cell in raw_cells {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         // Una cella tutta dentro il rettangolo di ritaglio non si interseca.
         let cell_rect = cell.bounding_rect();
         let contained_by_clip = clip_rect
@@ -561,7 +578,11 @@ fn associa_celle(
     // predicato costoso sulle celle lontane. `None` = cella vuota, che non
     // interseca alcun punto.
     let cell_bounds: Vec<Option<Rect<f64>>> =
-        cells.iter().map(BoundingRect::bounding_rect).collect();
+        plenora_core::avanzamento::con_iter(cells.iter(), |visite_controllate| {
+            visite_controllate
+                .map(BoundingRect::bounding_rect)
+                .collect()
+        })?;
 
     // Indice R-tree sugli stessi rect: sostituisce la scansione lineare di
     // tutte le celle per ogni punto (quadratica: 17,5 s a 100k punti).
@@ -582,47 +603,57 @@ fn associa_celle(
     //   candidati si riordinano per indice prima del predicato.
     // L'oracolo e' `tests::associa_lineare`, la `find` di prima ricopiata
     // alla lettera.
-    let involucri: Vec<CellaIndicizzata> = cell_bounds
-        .iter()
-        .enumerate()
-        .filter_map(|(indice, bounds)| {
-            bounds.map(|rect| CellaIndicizzata {
-                indice,
-                envelope: AABB::from_corners(
-                    [rect.min().x, rect.min().y],
-                    [rect.max().x, rect.max().y],
-                ),
-            })
-        })
-        .collect();
-    let indice = protetto(|| RTree::bulk_load(involucri))?;
+    let involucri: Vec<CellaIndicizzata> =
+        plenora_core::avanzamento::con_iter(cell_bounds.iter(), |visite_controllate| {
+            visite_controllate
+                .enumerate()
+                .filter_map(|(indice, bounds)| {
+                    bounds.map(|rect| CellaIndicizzata {
+                        indice,
+                        envelope: AABB::from_corners(
+                            [rect.min().x, rect.min().y],
+                            [rect.max().x, rect.max().y],
+                        ),
+                    })
+                })
+                .collect()
+        })?;
+    let mut indice = RTree::new();
+    for involucro in involucri {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
+        protetto(|| indice.insert(involucro))?;
+    }
 
     let mut candidati: Vec<usize> = Vec::new();
-    points
-        .iter()
-        .enumerate()
-        .map(|(index, point)| {
-            candidati.clear();
-            protetto(|| {
-                candidati.extend(
-                    indice
-                        .locate_in_envelope_intersecting(&AABB::from_point([point.x(), point.y()]))
-                        .map(|cella| cella.indice),
-                );
-            })?;
-            candidati.sort_unstable();
-            for &candidato in &candidati {
-                let Some((cell, bounds)) = cells.get(candidato).zip(cell_bounds.get(candidato))
-                else {
-                    continue;
-                };
-                if protetto(|| cella_accetta(cell, bounds.as_ref(), point))? {
-                    return Ok(Geometry::Polygon(cell.clone()));
+    plenora_core::avanzamento::con_iter(points.iter(), |visite_controllate| {
+        visite_controllate
+            .enumerate()
+            .map(|(index, point)| {
+                candidati.clear();
+                protetto(|| {
+                    plenora_core::avanzamento::con_iter(
+                        indice.locate_in_envelope_intersecting(&AABB::from_point([
+                            point.x(),
+                            point.y(),
+                        ])),
+                        |it| candidati.extend(it.map(|cella| cella.indice)),
+                    )
+                })??;
+                plenora_core::avanzamento::ordina(&mut candidati, Ord::cmp)?;
+                for &candidato in &candidati {
+                    plenora_core::avanzamento::checkpoint_tipizzato(1)?;
+                    let Some((cell, bounds)) = cells.get(candidato).zip(cell_bounds.get(candidato))
+                    else {
+                        continue;
+                    };
+                    if protetto(|| cella_accetta(cell, bounds.as_ref(), point))? {
+                        return Ok(Geometry::Polygon(cell.clone()));
+                    }
                 }
-            }
-            Err(AdvancedError::UnmatchedPoint(index))
-        })
-        .collect()
+                Err(AdvancedError::UnmatchedPoint(index))
+            })
+            .collect()
+    })?
 }
 
 /// Envelope di una cella Voronoi con il suo indice nell'uscita di `geo`.

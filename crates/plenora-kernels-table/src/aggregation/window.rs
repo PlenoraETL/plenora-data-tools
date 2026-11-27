@@ -185,6 +185,7 @@ pub fn tipo_uscita_finestra(funzione: &WindowKind, data_type: &DataType) -> Data
 /// sono: l'errore si mette da parte e lo rende il chiamante. Rendere `Equal`
 /// e proseguire in silenzio sarebbe fail-open proprio dove si decide un
 /// ordine.
+#[cfg(test)]
 fn confronta(
     ordine: &OrdineNumerico<'_>,
     sinistra: usize,
@@ -223,22 +224,23 @@ fn ranghi(
     rows: &[usize],
     funzione: &WindowKind,
 ) -> Result<Vec<Option<f64>>> {
-    let mut posizioni = (0..rows.len())
-        .filter(|posizione| !colonna.is_null(rows[*posizione]))
-        .collect::<Vec<_>>();
-    let mut guasto = None;
-    posizioni
-        .sort_by(|sinistra, destra| confronta(ordine, rows[*sinistra], rows[*destra], &mut guasto));
-    if let Some(errore) = guasto {
-        return Err(errore);
-    }
+    let mut posizioni = plenora_core::avanzamento::con_iter(0..rows.len(), |visite_controllate| {
+        visite_controllate
+            .filter(|posizione| !colonna.is_null(rows[*posizione]))
+            .collect::<Vec<_>>()
+    })?;
+    plenora_core::avanzamento::ordina_stabile(&mut posizioni, |sinistra, destra| {
+        ordine.compare(rows[*sinistra], rows[*destra])
+    })?;
     let totale = posizioni.len();
     let mut uscita = vec![None; rows.len()];
     let mut inizio = 0;
     let mut sequenze = 0_usize;
     while let Some(primo) = posizioni.get(inizio).map(|posizione| rows[*posizione]) {
+        plenora_core::avanzamento::checkpoint(1)?;
         let mut fine = inizio;
         while let Some(prossimo) = posizioni.get(fine + 1).map(|posizione| rows[*posizione]) {
+            plenora_core::avanzamento::checkpoint(1)?;
             if ordine.compare(primo, prossimo)? != Ordering::Equal {
                 break;
             }
@@ -275,6 +277,7 @@ fn ranghi(
             }
         };
         for posizione in &posizioni[inizio..=fine] {
+            plenora_core::avanzamento::checkpoint(1)?;
             uscita[*posizione] = valore;
         }
         inizio = fine + 1;
@@ -308,6 +311,7 @@ fn ranghi(
 /// - `Schema`: colonna `column`, `group_by` o `order_column` assente dallo
 ///   schema; testo non numerico in `column`; in piu' gli errori di `sort`,
 ///   `scalar_as_string` (partizioni) e `replace_or_append`.
+#[allow(clippy::too_many_lines)] // Riduzione per finestra con checkpoint espliciti.
 pub fn rolling_window(batch: &RecordBatch, config: &RollingWindow) -> Result<RecordBatch> {
     plenora_core::valida_arrow::batch(batch)?;
     crate::require_geometry_support(&batch.schema())?;
@@ -353,6 +357,7 @@ pub fn rolling_window(batch: &RecordBatch, config: &RollingWindow) -> Result<Rec
         let track_extrema = matches!(config.function, RollingKind::Min | RollingKind::Max);
         let mut values = Vec::with_capacity(rows.len());
         for position in 0..rows.len() {
+            plenora_core::avanzamento::checkpoint(1)?;
             let start = (position + 1).saturating_sub(config.window);
             let window = &numbers[start..=position];
             // Aggregazione della finestra senza allocazioni: una passata per
@@ -365,7 +370,9 @@ pub fn rolling_window(batch: &RecordBatch, config: &RollingWindow) -> Result<Rec
             let mut sum = -0.0_f64;
             let mut minimum: Option<f64> = None;
             let mut maximum: Option<f64> = None;
-            for value in window.iter().flatten() {
+            for value in window {
+                plenora_core::avanzamento::checkpoint(1)?;
+                let Some(value) = value else { continue };
                 count += 1;
                 sum += value;
                 if track_extrema {
@@ -377,7 +384,9 @@ pub fn rolling_window(batch: &RecordBatch, config: &RollingWindow) -> Result<Rec
                 values.push(None);
                 continue;
             }
-            let finiti = window.iter().flatten().all(|value| value.is_finite());
+            let finiti = plenora_core::avanzamento::con_iter(window, |it| {
+                it.flatten().all(|value| value.is_finite())
+            })?;
             let risultato = match config.function {
                 RollingKind::Sum => Some(sum),
                 RollingKind::Mean => count.to_f64().map(|length| sum / length),
@@ -633,6 +642,7 @@ pub fn window_function(batch: &RecordBatch, config: &WindowFunction) -> Result<R
         let mut finiti = true;
         let mut values = Vec::with_capacity(rows.len());
         for position in 0..rows.len() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if let Some(value) = numbers.get(position).copied().flatten() {
                 finiti &= value.is_finite();
             }
@@ -858,22 +868,23 @@ fn rolling_esatto(
         let massimo = matches!(config.function, RollingKind::Max);
         let mut righe = vec![None; ordered.num_rows()];
         scatter_partitions(ordered, partitions, &mut righe, |rows| {
-            Ok((0..rows.len())
+            (0..rows.len())
                 .map(|position| {
                     let start = (position + 1).saturating_sub(config.window);
                     let mut valori = 0_usize;
                     let mut estremo = None;
                     for row in &rows[start..=position] {
+                        plenora_core::avanzamento::checkpoint(1)?;
                         if let Some(valore) = esatta.value(*row) {
                             valori += 1;
                             estremo = ColonnaEsatta::aggiorna(estremo, *row, valore, massimo);
                         }
                     }
-                    estremo
+                    Ok(estremo
                         .filter(|_| valori >= config.min_periods)
-                        .map(|(riga, _)| riga)
+                        .map(|(riga, _)| riga))
                 })
-                .collect())
+                .collect::<Result<Vec<_>>>()
         })?;
         return prendi_righe(colonna, &righe).map(Some);
     }
@@ -891,6 +902,7 @@ fn rolling_esatto(
         }
         let mut somma = SommaEsatta::default();
         for valore in &valori {
+            plenora_core::avanzamento::checkpoint(1)?;
             somma.aggiungi(*valore)?;
         }
         Ok(Some((somma, valori)))

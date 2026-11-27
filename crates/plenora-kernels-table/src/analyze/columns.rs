@@ -96,6 +96,7 @@ pub(in crate::analyze) fn analyze_rename(
     let mut fields_out = Vec::with_capacity(input.schema.fields().len());
     let mut names: HashSet<String> = HashSet::new();
     for field in clone_fields(input) {
+        plenora_core::avanzamento::checkpoint(1)?;
         let name = renames
             .get(field.name().as_str())
             .copied()
@@ -147,6 +148,7 @@ pub(in crate::analyze) fn analyze_reorder_columns(
     let _ = fields;
     let mut seen: HashSet<&str> = HashSet::new();
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !seen.insert(name.as_str()) {
             return contract_error(op, format!("colonna ripetuta in columns: {name}"));
         }
@@ -200,6 +202,7 @@ pub(in crate::analyze) fn analyze_concat_columns(
     con_op(op, config.verifica_parametri())?;
     check_output_name(op, &config.output_column)?;
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         require_utf8(op, input, name)?;
     }
     analyze_append(
@@ -259,6 +262,7 @@ pub(in crate::analyze) fn analyze_select_columns(
     let mut seen: HashSet<&str> = HashSet::new();
     let mut fields_out = Vec::with_capacity(config.columns.len());
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !seen.insert(name.as_str()) {
             return contract_error(op, format!("colonna ripetuta in columns: {name}"));
         }
@@ -320,6 +324,7 @@ pub(in crate::analyze) fn analyze_align_schema(
     let mut origins = Vec::new();
     let mut added_any = false;
     for declared in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         check_output_name(op, &declared.name)?;
         if !seen.insert(declared.name.as_str()) {
             return contract_error(
@@ -371,6 +376,7 @@ pub(in crate::analyze) fn analyze_align_schema(
             .any(|field| !seen.contains(field.name().as_str()));
     if config.tiene_extra() {
         for field in input.schema.fields() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if !seen.contains(field.name().as_str()) {
                 origins.push(plenora_core::contract::FieldOrigin::Preserved(
                     input.field_ids[field.name()],

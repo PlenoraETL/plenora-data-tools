@@ -13,7 +13,9 @@ fn malformato() -> PlenoraError {
 ///
 /// `DataMapping/read` senza valori del chiamante per un array malformato.
 pub fn array(array: &dyn Array) -> Result<()> {
-    array.to_data().validate_full().map_err(|_| malformato())
+    crate::avanzamento::checkpoint(0)?;
+    array.to_data().validate_full().map_err(|_| malformato())?;
+    crate::avanzamento::checkpoint(0)
 }
 
 /// Valida tutte le colonne e la loro coerenza con schema e righe.
@@ -28,6 +30,7 @@ pub fn batch(batch: &RecordBatch) -> Result<()> {
     }
     let rows = batch.num_rows();
     for (field, column) in schema.fields().iter().zip(batch.columns()) {
+        crate::avanzamento::checkpoint(0)?;
         array(column.as_ref())?;
         if column.len() != rows
             || column.data_type() != field.data_type()

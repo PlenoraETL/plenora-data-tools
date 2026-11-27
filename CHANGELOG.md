@@ -37,19 +37,23 @@ la cui versione non ha qui una voce datata.
   contratti adottati del repository; nessuna migrazione di `make_valid`
   sul noder, solo filtro successivo alla riparazione attuale.
 
-- L-D1 (parziale): `PipelineValidata::run_con_avanzamento` espone callback
-  con indice del passo e visite cumulative alle righe. Le scansioni WKB
-  condivise, inclusa la riparazione `make_valid`, controllano scadenza e
-  annullamento ogni 4.096 celle; il filtro dimensionale controlla ogni riga.
-  Checkpoint anche nella preparazione dei gruppi di dissolve/collect,
-  nell'allineamento e nell'espansione delle righe collettive, nella
-  validazione di sjoin (null inclusi), nella ricerca `first` e `dwithin`
-  e nelle due scansioni dei duplicati di una stessa riga sinistra.
-  Queste scansioni controllano ogni visita; candidati e componenti di
-  dwithin contribuiscono all'avanzamento. Le visite contano anche scansioni
-  ripetute; non sono righe uniche ne' una percentuale.
-  I kernel tabellari e le fasi collettive senza checkpoint restano
-  interrompibili ai confini: nessuna garanzia temporale sulla singola geometria.
+- L-D1: checkpoint cooperativo comune ai kernel tabellari e geometrici e
+  ai passi di preparazione e materializzazione della pipeline. Il registro
+  statico dei kernel controllati e' confrontato con il catalogo completo
+  da un test che fallisce per ogni omissione. Le visite a righe, geometrie,
+  gruppi e candidati notificano avanzamento cumulativo dentro il passo;
+  scansioni WKB a blocchi di al massimo 4.096 celle, altre scansioni
+  controllate a ogni visita, null inclusi. Anche ordinamenti, aggregazioni,
+  dissolve, sjoin, make_valid, overlay e clip condividono il controllo.
+  I consumatori di iteratori interrompibili scartano il risultato parziale
+  quando il checkpoint fallisce. Con controllo attivo i percorsi Rayon
+  privi di propagazione del contesto usano l'esecuzione sequenziale.
+  Gli ordinamenti controllati sono in loco; top_n usa l'ordinamento
+  completo, preservando lo spareggio sulla posizione originale.
+  Limite cooperativo: una singola chiamata atomica ad Arrow o a un
+  algoritmo geometrico di dipendenza termina prima del controllo seguente;
+  non e' un limite temporale alla singola geometria. L'avanzamento conta
+  visite ripetute, non righe uniche ne' percentuali.
 
 - L-D2: `geo.dissolve` accetta `group_by` e `aggregations`, con le funzioni
   di `table.aggregate`. Chiavi in ordine naturale; un solo gruppo senza
@@ -58,7 +62,8 @@ la cui versione non ha qui una voce datata.
   gli attributi delle loro righe partecipano agli aggregati. La precisione
   resta quella del CRS, a 1 cm; i limiti delle stringhe valgono anche per
   gli aggregati. API Rust `dissolve_by_fields`, piano JSON, CLI e percorso
-  condiviso dell'SDK; schema locale `schemas/dissolve.schema.json` della CLI.
+  condiviso dell'SDK generico (`run`/`arun`, `validate`/`avalidate`),
+  con prove Python di esecuzione e rifiuti tipizzati; schema locale `schemas/dissolve.schema.json` della CLI.
   Il resoconto conserva i conteggi di righe in ingresso e in uscita.
 
 - L-D3: `geo.sjoin` estende i sei predicati esistenti con `dwithin` e
@@ -70,8 +75,11 @@ la cui versione non ha qui una voce datata.
   `include_right: true` aggiunge gli attributi destri (non le geometrie);
   sugli omonimi applica `right_prefix` e `right_suffix` (default `_right`),
   rifiutando collisioni residue. La config legacy conserva il proprio schema.
-  Kernel Rust `spatial_join_complete`, JSON, CLI e percorso condiviso SDK;
-  schema locale `schemas/sjoin.schema.json` della CLI.
+  Kernel Rust `spatial_join_complete`, JSON, CLI e SDK generico, con prove
+  Python di join left/first, attributi destri e validazione sync/async;
+  schema locale `schemas/sjoin.schema.json` della CLI. Gli schemi delle
+  due operazioni sono collegati da `schemas/data-run.schema.json`, senza
+  modificare le copie adottate dei contratti; schede operative aggiornate.
   Limiti espliciti: dwithin fino a 4.096 coordinate/segmenti per geometria,
   un milione di visite di coppie e confronti di distanza, oltre ai limiti
   autonomi del kernel DE-9IM per ciascuna coppia; first topologico fino a

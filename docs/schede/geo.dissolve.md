@@ -1,10 +1,11 @@
 ### Che cosa fa
 
-Unisce tutte le geometrie della tabella in una sola (kernel
+Unisce le geometrie di ogni gruppo in una sola (kernel
 `topology::dissolve`, `unary_union` di `geo`): le parti che si toccano o
 si sovrappongono si fondono, quelle disgiunte restano poligoni distinti
 dello stesso `MultiPolygon`. Lavora solo su `Polygon` e `MultiPolygon`. Le
-colonne attributo non passano e non ci sono gruppi.
+chiavi di raggruppamento e gli aggregati richiesti accompagnano la geometria.
+Con config `{}` mantiene il comportamento storico: una sola geometria globale.
 
 ### Parametri
 
@@ -15,11 +16,24 @@ Il selettore non cambia la primaria. CRS, assi e precisione del calcolo
 riguardano solo gli operandi selezionati; le geometrie passanti conservano
 i propri metadati e byte, seguendo la stessa lineage delle altre colonne.
 
-Nessuno: la config è `{}`.
+| parametro | tipo | default | valori ammessi | significato |
+| --- | --- | --- | --- | --- |
+| `group_by` | array di stringhe | `[]` | colonne distinte, ordinabili | chiavi dei gruppi; lista vuota per un gruppo globale |
+| `aggregations` | array di oggetti | `[]` | config di `table.aggregate` | aggregati degli attributi, incluse le righe con geometria nulla |
+
+Le funzioni sono `count`, `sum`, `avg`/`mean`, `min`, `max`, `first`, `last`,
+`concat`, `nunique`, `variance`, `stddev`, `quantile`; tipi, alias e parametri
+seguono [table.aggregate](#tableaggregate). La geometria selezionata non
+puo' essere aggregata come attributo. Schema JSON locale:
+[dissolve.schema.json](../crates/plenora-cli/schemas/dissolve.schema.json),
+collegato al [piano data.run](../crates/plenora-cli/schemas/data-run.schema.json).
+CLI e SDK Python usano lo stesso piano, tramite `run`/`arun` e
+`validate`/`avalidate`, senza funzioni geometriche dedicate.
 
 ### Schema
 
-Una sola colonna: la colonna geometria dell'ingresso, con lo stesso nome e
+Le chiavi, nell'ordine di `group_by`, la colonna geometria e gli aggregati
+richiesti. La geometria conserva lo stesso nome e
 lo stesso CRS, `Binary` GeoArrow-WKB, nullable, in XY. I tipi geometrici
 dichiarati diventano `MultiPolygon` (`exact`) e le chiavi dei tipi
 ereditate dal campo si tolgono; gli altri metadati di campo e i metadati
@@ -28,21 +42,24 @@ si perdono.
 
 ### Righe
 
-Aggregazione: sempre una riga. Il runner salta le celle nulle e passa al
+Aggregazione: una riga per gruppo, oppure una riga globale senza chiavi. Il runner salta le celle nulle e passa al
 kernel le altre geometrie, nell'ordine delle righe. Senza geometrie non
 nulle (tabella vuota o tutta nulla) il kernel non si chiama e la riga ha
 la geometria nulla, come l'analisi dichiara.
 
 ### Ordine
 
-Una riga sola. Le parti del `MultiPolygon` e i loro vertici sono
+Gruppi nello stesso ordine stabile di `table.aggregate`, incluse le chiavi
+nulle. Dentro ogni gruppo si conserva l'ordine delle righe per gli aggregati
+che ne dipendono. Le parti del `MultiPolygon` e i loro vertici sono
 nell'ordine che `i_overlay` produce, lo stesso a ogni esecuzione.
 
 ### Errori
 
 In validazione (analisi del contratto):
 
-- `InvalidPlan`: config non vuota;
+- `InvalidPlan`: campi sconosciuti, chiavi ripetute, aggregati o parametri
+  non validi, nomi di uscita in collisione;
 - `Schema`: l'ingresso non ha una colonna geometria selezionabile senza ambiguita', o la
   colonna non è riconoscibile come geometria WKB (né estensione
   `geoarrow.wkb` né chiavi canoniche `plenora.geometry.*`);
@@ -73,8 +90,8 @@ diventa `Unsupported`, le altre `InvalidPlan`:
 
 ### Limiti e deviazioni
 
-Nessun raggruppamento per attributo: tutta la tabella diventa una
-geometria. Gli ingressi si orientano (anello esterno antiorario) prima
+Senza chiavi tutta la tabella diventa una geometria; con chiavi l'unione
+si calcola separatamente per gruppo. Gli ingressi si orientano (anello esterno antiorario) prima
 dell'unione, perché `unary_union` di `geo` sceglie la regola di
 riempimento dal verso del primo anello e un poligono valido di verso
 opposto sparirebbe ([Limiti dichiarati, «Precisione delle operazioni geografiche: 1 cm

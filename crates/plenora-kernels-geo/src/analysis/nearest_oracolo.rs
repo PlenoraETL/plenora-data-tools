@@ -14,6 +14,7 @@ use geo::{
     Coord, GeometryCollection, Line, MultiLineString, MultiPoint, MultiPolygon, Point, Rect,
     Triangle,
 };
+use rayon::prelude::*;
 
 // --- oracolo: copia letterale di `nearest_matches_impl` a main a44d58b ------
 
@@ -680,7 +681,7 @@ fn l_indice_scarta_davvero_e_tiene_i_pari() {
         .enumerate()
         .filter_map(|(indice, geometria)| geometria.as_ref().map(|valore| (indice, valore)))
         .collect();
-    let indice = IndiceVicini::nuovo(&usable_right);
+    let indice = IndiceVicini::nuovo(&usable_right).expect("indice");
     let sinistra = Geometry::Point(Point::new(10.5, 20.5));
     let candidati = indice.candidati(&sinistra, &usable_right).unwrap();
     // I quattro pari ci sono, e i candidati sono una frazione della colonna.
@@ -697,7 +698,7 @@ fn l_indice_scarta_davvero_e_tiene_i_pari() {
         .enumerate()
         .filter_map(|(indice, geometria)| geometria.as_ref().map(|valore| (indice, valore)))
         .collect();
-    let indice = IndiceVicini::nuovo(&usable);
+    let indice = IndiceVicini::nuovo(&usable).expect("indice");
     assert!(indice
         .candidati(&sinistra, &usable)
         .unwrap()

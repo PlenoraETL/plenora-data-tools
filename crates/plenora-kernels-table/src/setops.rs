@@ -194,86 +194,94 @@ impl<'a> CompactRowEncoder<'a> {
     /// Limite: `docs/limiti.md#helper-arrow-con-precondizione`; gli ingressi
     /// operativi validano i dati prima di chiamare questo helper.
     pub fn try_new(batch: &'a RecordBatch) -> Result<Self> {
-        let columns = batch
-            .columns()
-            .iter()
-            .map(|column| match column.data_type() {
-                DataType::Utf8 => column
-                    .as_any()
-                    .downcast_ref::<StringArray>()
-                    .map(KeyColumn::Utf8)
-                    .ok_or_else(|| PlenoraError::Schema("array Utf8 incoerente".into())),
-                DataType::Int64 => column
-                    .as_any()
-                    .downcast_ref::<Int64Array>()
-                    .map(KeyColumn::Int64)
-                    .ok_or_else(|| PlenoraError::Schema("array Int64 incoerente".into())),
-                DataType::Float64 => column
-                    .as_any()
-                    .downcast_ref::<Float64Array>()
-                    .map(KeyColumn::Float64)
-                    .ok_or_else(|| PlenoraError::Schema("array Float64 incoerente".into())),
-                DataType::Boolean => column
-                    .as_any()
-                    .downcast_ref::<BooleanArray>()
-                    .map(KeyColumn::Boolean)
-                    .ok_or_else(|| PlenoraError::Schema("array Boolean incoerente".into())),
-                DataType::UInt64 => column
-                    .as_any()
-                    .downcast_ref::<UInt64Array>()
-                    .map(KeyColumn::UInt64)
-                    .ok_or_else(|| PlenoraError::Schema("array UInt64 incoerente".into())),
-                DataType::Date32 => column
-                    .as_any()
-                    .downcast_ref::<Date32Array>()
-                    .map(KeyColumn::Date32)
-                    .ok_or_else(|| PlenoraError::Schema("array Date32 incoerente".into())),
-                DataType::Timestamp(_, _) | DataType::Date64 => {
-                    InteriTemporali::new(column.as_ref())
-                        .map(KeyColumn::InteriTemporali)
-                        .ok_or_else(|| PlenoraError::Schema("array temporale incoerente".into()))
-                }
-                DataType::Decimal128(_, _) => column
-                    .as_any()
-                    .downcast_ref::<Decimal128Array>()
-                    .map(KeyColumn::Decimal128)
-                    .ok_or_else(|| PlenoraError::Schema("array Decimal128 incoerente".into())),
-                DataType::Binary => column
-                    .as_any()
-                    .downcast_ref::<BinaryArray>()
-                    .map(KeyColumn::Binary)
-                    .ok_or_else(|| PlenoraError::Schema("array Binary incoerente".into())),
-                DataType::Dictionary(key, value)
-                    if key.as_ref() == &DataType::Int32 && value.as_ref() == &DataType::Utf8 =>
-                {
-                    let values = column
-                        .as_any()
-                        .downcast_ref::<DictionaryArray<Int32Type>>()
-                        .ok_or_else(|| {
-                            PlenoraError::Schema("array Dictionary incoerente".into())
-                        })?;
-                    // Il dizionario si risolve riga per riga dal risolutore
-                    // condiviso, che conosce il null logico: tenerne qui una
-                    // copia significherebbe due letture diverse dello stesso
-                    // array.
-                    values
-                        .values()
-                        .as_any()
-                        .downcast_ref::<StringArray>()
-                        .ok_or_else(|| PlenoraError::Schema("dictionary non Utf8".into()))?;
-                    Ok(KeyColumn::DictionaryUtf8(values))
-                }
-                other if key_encodable(other) => Err(PlenoraError::Internal(format!(
-                    "tipo {} dichiarato codificabile da `key_encodable` ma \
+        let columns =
+            plenora_core::avanzamento::con_iter(batch.columns().iter(), |visite_controllate| {
+                visite_controllate
+                    .map(|column| match column.data_type() {
+                        DataType::Utf8 => column
+                            .as_any()
+                            .downcast_ref::<StringArray>()
+                            .map(KeyColumn::Utf8)
+                            .ok_or_else(|| PlenoraError::Schema("array Utf8 incoerente".into())),
+                        DataType::Int64 => column
+                            .as_any()
+                            .downcast_ref::<Int64Array>()
+                            .map(KeyColumn::Int64)
+                            .ok_or_else(|| PlenoraError::Schema("array Int64 incoerente".into())),
+                        DataType::Float64 => column
+                            .as_any()
+                            .downcast_ref::<Float64Array>()
+                            .map(KeyColumn::Float64)
+                            .ok_or_else(|| PlenoraError::Schema("array Float64 incoerente".into())),
+                        DataType::Boolean => column
+                            .as_any()
+                            .downcast_ref::<BooleanArray>()
+                            .map(KeyColumn::Boolean)
+                            .ok_or_else(|| PlenoraError::Schema("array Boolean incoerente".into())),
+                        DataType::UInt64 => column
+                            .as_any()
+                            .downcast_ref::<UInt64Array>()
+                            .map(KeyColumn::UInt64)
+                            .ok_or_else(|| PlenoraError::Schema("array UInt64 incoerente".into())),
+                        DataType::Date32 => column
+                            .as_any()
+                            .downcast_ref::<Date32Array>()
+                            .map(KeyColumn::Date32)
+                            .ok_or_else(|| PlenoraError::Schema("array Date32 incoerente".into())),
+                        DataType::Timestamp(_, _) | DataType::Date64 => {
+                            InteriTemporali::new(column.as_ref())
+                                .map(KeyColumn::InteriTemporali)
+                                .ok_or_else(|| {
+                                    PlenoraError::Schema("array temporale incoerente".into())
+                                })
+                        }
+                        DataType::Decimal128(_, _) => column
+                            .as_any()
+                            .downcast_ref::<Decimal128Array>()
+                            .map(KeyColumn::Decimal128)
+                            .ok_or_else(|| {
+                                PlenoraError::Schema("array Decimal128 incoerente".into())
+                            }),
+                        DataType::Binary => column
+                            .as_any()
+                            .downcast_ref::<BinaryArray>()
+                            .map(KeyColumn::Binary)
+                            .ok_or_else(|| PlenoraError::Schema("array Binary incoerente".into())),
+                        DataType::Dictionary(key, value)
+                            if key.as_ref() == &DataType::Int32
+                                && value.as_ref() == &DataType::Utf8 =>
+                        {
+                            let values = column
+                                .as_any()
+                                .downcast_ref::<DictionaryArray<Int32Type>>()
+                                .ok_or_else(|| {
+                                    PlenoraError::Schema("array Dictionary incoerente".into())
+                                })?;
+                            // Il dizionario si risolve riga per riga dal risolutore
+                            // condiviso, che conosce il null logico: tenerne qui una
+                            // copia significherebbe due letture diverse dello stesso
+                            // array.
+                            values
+                                .values()
+                                .as_any()
+                                .downcast_ref::<StringArray>()
+                                .ok_or_else(|| {
+                                    PlenoraError::Schema("dictionary non Utf8".into())
+                                })?;
+                            Ok(KeyColumn::DictionaryUtf8(values))
+                        }
+                        other if key_encodable(other) => Err(PlenoraError::Internal(format!(
+                            "tipo {} dichiarato codificabile da `key_encodable` ma \
                      non gestito da nessun ramo dell'encoder",
-                    plenora_core::tipo_arrow::descrivi_tipo(other)
-                ))),
-                other => Err(PlenoraError::Schema(format!(
-                    "tipo {} non supportato dalle set operation",
-                    plenora_core::tipo_arrow::descrivi_tipo(other)
-                ))),
-            })
-            .collect::<Result<Vec<_>>>()?;
+                            plenora_core::tipo_arrow::descrivi_tipo(other)
+                        ))),
+                        other => Err(PlenoraError::Schema(format!(
+                            "tipo {} non supportato dalle set operation",
+                            plenora_core::tipo_arrow::descrivi_tipo(other)
+                        ))),
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })??;
         Ok(Self { columns })
     }
 
@@ -286,6 +294,7 @@ impl<'a> CompactRowEncoder<'a> {
     pub fn encode_into(&self, row: usize, output: &mut Vec<u8>) -> Result<()> {
         output.clear();
         for column in &self.columns {
+            plenora_core::avanzamento::checkpoint(1)?;
             column.encode(row, output)?;
         }
         Ok(())
@@ -316,6 +325,7 @@ pub fn validate_schema(left: &RecordBatch, right: &RecordBatch) -> Result<()> {
         ));
     }
     for (a, b) in left.schema().fields().iter().zip(right.schema().fields()) {
+        plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::contract::arrow_metadata::require_geometry_compatibility(
             a,
             &[],
@@ -350,6 +360,7 @@ pub fn concat_compatible(
     crate::require_geometry_support(&right.schema())?;
     validate_schema(left, right)?;
     for (a, b) in left.schema().fields().iter().zip(right.schema().fields()) {
+        plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::contract::arrow_metadata::require_geometry_compatibility(
             a,
             &[],
@@ -367,25 +378,26 @@ pub fn concat_compatible(
             "union_distinct supera max_rows".into(),
         ));
     }
-    let columns = left
-        .columns()
-        .iter()
-        .zip(right.columns())
-        .map(|(left, right)| {
-            plenora_core::arrow::select::concat::concat(&[left.as_ref(), right.as_ref()])
-        })
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    let fields = left
-        .schema()
-        .fields()
-        .iter()
-        .zip(right.schema().fields())
-        .map(|(left, right)| {
-            left.as_ref()
-                .clone()
-                .with_nullable(left.is_nullable() || right.is_nullable())
-        })
-        .collect::<Vec<_>>();
+    let columns =
+        plenora_core::avanzamento::con_iter(left.columns().iter(), |visite_controllate| {
+            visite_controllate
+                .zip(right.columns())
+                .map(|(left, right)| {
+                    plenora_core::arrow::select::concat::concat(&[left.as_ref(), right.as_ref()])
+                })
+                .collect::<std::result::Result<Vec<_>, _>>()
+        })??;
+    let fields =
+        plenora_core::avanzamento::con_iter(left.schema().fields().iter(), |visite_controllate| {
+            visite_controllate
+                .zip(right.schema().fields())
+                .map(|(left, right)| {
+                    left.as_ref()
+                        .clone()
+                        .with_nullable(left.is_nullable() || right.is_nullable())
+                })
+                .collect::<Vec<_>>()
+        })?;
     // Righe di entrambe le sorgenti, metadati di schema fusi (conflitto ->
     // errore).
     let metadata =
@@ -408,6 +420,7 @@ fn unique_rows(batch: &RecordBatch, predicate: impl Fn(&[u8]) -> bool) -> Result
     let mut rows = Vec::new();
     let mut key = Vec::new();
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         encoder.encode_into(row, &mut key)?;
         if predicate(&key) && emitted.inserisci(&key).1 {
             rows.push(row);
@@ -446,6 +459,7 @@ pub fn union_distinct(
     // selezione finale.
     validate_schema(left, right)?;
     for (a, b) in left.schema().fields().iter().zip(right.schema().fields()) {
+        plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::contract::arrow_metadata::require_geometry_compatibility(
             a,
             &[],
@@ -469,6 +483,7 @@ pub fn union_distinct(
     let mut key = Vec::new();
     let mut left_rows = Vec::new();
     for row in 0..left.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         left_encoder.encode_into(row, &mut key)?;
         if emitted.inserisci(&key).1 {
             left_rows.push(row);
@@ -476,6 +491,7 @@ pub fn union_distinct(
     }
     let mut right_rows = Vec::new();
     for row in 0..right.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         right_encoder.encode_into(row, &mut key)?;
         if emitted.inserisci(&key).1 {
             right_rows.push(row);
@@ -491,6 +507,7 @@ fn right_keys(right: &RecordBatch) -> Result<KeyInterner> {
     let mut keys = key_set(right.num_rows());
     let mut key = Vec::new();
     for row in 0..right.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         encoder.encode_into(row, &mut key)?;
         keys.inserisci(&key);
     }
@@ -525,6 +542,7 @@ pub fn intersect(
     let mut consumed = vec![false; right.len()];
     let mut key = Vec::new();
     for row in 0..left.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         encoder.encode_into(row, &mut key)?;
         if let Some(index) = right.cerca(&key) {
             let slot = consumed.get_mut(index).ok_or_else(|| {

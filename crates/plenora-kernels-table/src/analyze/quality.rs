@@ -53,6 +53,7 @@ pub(in crate::analyze) fn analyze_assert_schema(
         );
     }
     for (position, expectation) in config.fields.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let field = if config.ordered {
             input.schema.fields().get(position).ok_or_else(|| {
                 PlenoraError::InvalidPlan(format!("{op}: colonna mancante in posizione {position}"))
@@ -156,6 +157,7 @@ pub(in crate::analyze) fn analyze_assert_not_null(
     let _ = fields;
     check_name_list(op, &config.columns, limits.max_columns, "columns", false)?;
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         field_of(op, input, name)?;
     }
     Ok(input.clone())
@@ -173,6 +175,7 @@ pub(in crate::analyze) fn analyze_assert_unique(
     let _ = fields;
     check_name_list(op, &config.columns, limits.max_columns, "columns", false)?;
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         require_key(op, input, name)?;
     }
     Ok(input.clone())
@@ -230,6 +233,7 @@ pub(in crate::analyze) fn analyze_coalesce(
     check_name_list(op, &config.columns, limits.max_columns, "columns", false)?;
     let data_type = field_of(op, input, &config.columns[0])?.data_type().clone();
     for name in &config.columns[1..] {
+        plenora_core::avanzamento::checkpoint(1)?;
         let field = field_of(op, input, name)?;
         if field.data_type() != &data_type {
             return contract_error(op, "coalesce richiede colonne con tipi Arrow identici");
@@ -329,6 +333,7 @@ pub(in crate::analyze) fn analyze_assert_metadata(
     }
     let metadata = input.schema.metadata();
     for (key, value) in &config.expected {
+        plenora_core::avanzamento::checkpoint(1)?;
         if metadata.get(key) != Some(value) {
             return contract_error(op, format!("metadata {key:?} non conforme"));
         }
@@ -350,6 +355,7 @@ pub(in crate::analyze) fn check_foreign_keys(
     right_keys: &[String],
 ) -> Result<()> {
     for (left_key, right_key) in left_keys.iter().zip(right_keys) {
+        plenora_core::avanzamento::checkpoint(1)?;
         let left_field = field_of(op, left, left_key)?;
         let right_field = field_of(op, right, right_key)?;
         plenora_core::contract::arrow_metadata::require_geometry_compatibility(
@@ -451,6 +457,7 @@ pub(in crate::analyze) fn analyze_validate_rules(
     }
     let mut seen: HashSet<&str> = HashSet::new();
     for rule in &config.rules {
+        plenora_core::avanzamento::checkpoint(1)?;
         if rule.name.trim().is_empty() {
             return contract_error(op, "nome regola vuoto");
         }

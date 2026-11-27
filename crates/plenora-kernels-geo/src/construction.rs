@@ -17,6 +17,9 @@ use thiserror::Error;
 /// o testo dell'ingresso.
 #[derive(Debug, Error)]
 pub enum ConstructionError {
+    /// Interruzione cooperativa del passo.
+    #[error(transparent)]
+    Avanzamento(#[from] plenora_core::avanzamento::Interruzione),
     /// Una coordinata e' NaN o infinita. `name` e' `lon` per la prima
     /// coordinata (x) e `lat` per la seconda (y): i nomi del kernel
     /// d'origine, anche con un CRS proiettato.
@@ -229,18 +232,19 @@ fn coda_dopo_la_geometria(testo: &str) -> bool {
 fn collect_points(
     geometries: &[Option<Geometry<f64>>],
 ) -> Result<Vec<Point<f64>>, ConstructionError> {
-    geometries
-        .iter()
-        .enumerate()
-        .filter_map(|(index, geometry)| geometry.as_ref().map(|geometry| (index, geometry)))
-        .map(|(index, geometry)| match geometry {
-            Geometry::Point(point) => Ok(*point),
-            value => Err(ConstructionError::ExpectedPoint {
-                index,
-                geometry_type: geometry_name(value),
-            }),
-        })
-        .collect()
+    plenora_core::avanzamento::con_iter(geometries.iter(), |visite_controllate| {
+        visite_controllate
+            .enumerate()
+            .filter_map(|(index, geometry)| geometry.as_ref().map(|geometry| (index, geometry)))
+            .map(|(index, geometry)| match geometry {
+                Geometry::Point(point) => Ok(*point),
+                value => Err(ConstructionError::ExpectedPoint {
+                    index,
+                    geometry_type: geometry_name(value),
+                }),
+            })
+            .collect()
+    })?
 }
 
 /// Costruisce una `LineString` dai punti del gruppo ordinato (kernel di
@@ -264,9 +268,10 @@ pub fn line_from_ordered_points(
     if points.len() < 2 {
         return Ok(None);
     }
-    let line = Geometry::LineString(LineString::new(
-        points.into_iter().map(|point| point.0).collect(),
-    ));
+    let line = Geometry::LineString(LineString::new(plenora_core::avanzamento::con_iter(
+        points,
+        |visite_controllate| visite_controllate.map(|point| point.0).collect(),
+    )?));
     line.validazione_protetta().map_err(|esito| {
         esito.separa(
             |ragione| ConstructionError::InvalidOutput(ragione.to_string()),
@@ -299,7 +304,10 @@ pub fn polygon_from_ordered_points(
         return Ok(None);
     }
     let polygon = Geometry::Polygon(Polygon::new(
-        LineString::new(points.into_iter().map(|point| point.0).collect()),
+        LineString::new(plenora_core::avanzamento::con_iter(
+            points,
+            |visite_controllate| visite_controllate.map(|point| point.0).collect(),
+        )?),
         Vec::new(),
     ));
     polygon.validazione_protetta().map_err(|esito| {

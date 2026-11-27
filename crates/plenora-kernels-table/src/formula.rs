@@ -129,6 +129,7 @@ impl Parser<'_> {
     fn expression(&mut self) -> Result<Expr> {
         let mut left = self.term()?;
         loop {
+            plenora_core::avanzamento::checkpoint(1)?;
             self.skip_space();
             let Some(operator @ (b'+' | b'-')) = self.input.get(self.position).copied() else {
                 break;
@@ -141,6 +142,7 @@ impl Parser<'_> {
     fn term(&mut self) -> Result<Expr> {
         let mut left = self.factor()?;
         loop {
+            plenora_core::avanzamento::checkpoint(1)?;
             self.skip_space();
             let Some(operator @ (b'*' | b'/')) = self.input.get(self.position).copied() else {
                 break;
@@ -199,6 +201,7 @@ impl Parser<'_> {
             .get(self.position)
             .is_some_and(|value| *value != quote)
         {
+            plenora_core::avanzamento::checkpoint(1)?;
             if self.input[self.position] == b'\\' {
                 return Err(PlenoraError::InvalidPlan(
                     "escape nelle stringhe formula non supportato".into(),
@@ -224,6 +227,7 @@ impl Parser<'_> {
             .get(self.position)
             .is_some_and(|value| value.is_ascii_digit() || *value == b'.')
         {
+            plenora_core::avanzamento::checkpoint(1)?;
             self.position += 1;
         }
         if self
@@ -245,6 +249,7 @@ impl Parser<'_> {
                 .get(self.position)
                 .is_some_and(u8::is_ascii_digit)
             {
+                plenora_core::avanzamento::checkpoint(1)?;
                 self.position += 1;
             }
             if exponent == self.position {
@@ -273,6 +278,7 @@ impl Parser<'_> {
             .get(self.position)
             .is_some_and(|value| value.is_ascii_alphanumeric() || *value == b'_')
         {
+            plenora_core::avanzamento::checkpoint(1)?;
             self.position += 1;
         }
         Ok(Expr::Column(
@@ -609,6 +615,7 @@ impl<'a> FastProgram<'a> {
         let mut output = Vec::with_capacity(batch.num_rows());
         let mut rejections = Vec::new();
         for row in 0..batch.num_rows() {
+            plenora_core::avanzamento::checkpoint(1)?;
             match self.eval_numeric_row(&mut stack, row) {
                 Ok((value, null)) => output.push(if null { None } else { Some(value) }),
                 Err(error) if esecuzione.nulla_su_zero(&error)? => {
@@ -654,6 +661,7 @@ impl<'a> FastProgram<'a> {
         let underflow = || PlenoraError::Internal("stack della formula in underflow".to_owned());
         stack.clear();
         for op in &self.ops {
+            plenora_core::avanzamento::checkpoint(1)?;
             match *op {
                 FastOp::Number(value) => stack.push((value, false)),
                 FastOp::Column(column) => match column {
@@ -738,6 +746,7 @@ impl<'a> FastProgram<'a> {
         let mut values: Vec<Slot<'a>> = Vec::with_capacity(batch.num_rows());
         let mut rejections = Vec::new();
         for row in 0..batch.num_rows() {
+            plenora_core::avanzamento::checkpoint(1)?;
             match self.eval_slot_row(&mut stack, row) {
                 Ok(value) => {
                     if let Slot::Text(testo) = &value {
@@ -769,19 +778,20 @@ impl<'a> FastProgram<'a> {
             "valori formula rifiutati; consultare row_diagnostics",
         )?;
         if kind == FormulaType::Number {
-            let values = values
-                .into_iter()
-                .map(|value| match value {
-                    Slot::Number(value) => Ok(Some(value)),
-                    Slot::Null => Ok(None),
-                    // L'inferenza e' derivata dalle stesse regole di
-                    // `eval_slot_row`: se diverge, e' un'invariante nostra.
-                    // Il valore e' una cella: non entra nel messaggio.
-                    Slot::Text(_) => Err(PlenoraError::Internal(
-                        "formula: tipo statico Number ma valore testuale".to_owned(),
-                    )),
-                })
-                .collect::<Result<Vec<_>>>()?;
+            let values = plenora_core::avanzamento::con_iter(values, |visite_controllate| {
+                visite_controllate
+                    .map(|value| match value {
+                        Slot::Number(value) => Ok(Some(value)),
+                        Slot::Null => Ok(None),
+                        // L'inferenza e' derivata dalle stesse regole di
+                        // `eval_slot_row`: se diverge, e' un'invariante nostra.
+                        // Il valore e' una cella: non entra nel messaggio.
+                        Slot::Text(_) => Err(PlenoraError::Internal(
+                            "formula: tipo statico Number ma valore testuale".to_owned(),
+                        )),
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })??;
             replace_or_append(
                 batch,
                 &config.new_column,
@@ -790,21 +800,22 @@ impl<'a> FastProgram<'a> {
                 Arc::new(Float64Array::from(values)),
             )
         } else {
-            let values = values
-                .into_iter()
-                .map(|value| match value {
-                    Slot::Null => Ok(None),
-                    // `display_slot` su un `Text` e' esattamente questo.
-                    Slot::Text(testo) => Ok(Some(testo.into_owned())),
-                    // Simmetrica alla guardia del ramo Number: formattare qui
-                    // un numero sarebbe una conversione silenziosa, cioe' il
-                    // tipo che si adatta ai dati invece dei dati che
-                    // rispettano il tipo.
-                    Slot::Number(_) => Err(PlenoraError::Internal(
-                        "formula: tipo statico Text ma valore Number".to_owned(),
-                    )),
-                })
-                .collect::<Result<Vec<_>>>()?;
+            let values = plenora_core::avanzamento::con_iter(values, |visite_controllate| {
+                visite_controllate
+                    .map(|value| match value {
+                        Slot::Null => Ok(None),
+                        // `display_slot` su un `Text` e' esattamente questo.
+                        Slot::Text(testo) => Ok(Some(testo.into_owned())),
+                        // Simmetrica alla guardia del ramo Number: formattare qui
+                        // un numero sarebbe una conversione silenziosa, cioe' il
+                        // tipo che si adatta ai dati invece dei dati che
+                        // rispettano il tipo.
+                        Slot::Number(_) => Err(PlenoraError::Internal(
+                            "formula: tipo statico Text ma valore Number".to_owned(),
+                        )),
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })??;
             replace_or_append(
                 batch,
                 &config.new_column,
@@ -827,6 +838,7 @@ impl<'a> FastProgram<'a> {
         let underflow = || PlenoraError::Internal("stack della formula in underflow".to_owned());
         stack.clear();
         for op in &self.ops {
+            plenora_core::avanzamento::checkpoint(1)?;
             match *op {
                 FastOp::Number(value) => stack.push(Slot::Number(value)),
                 FastOp::Text(value) => stack.push(Slot::Text(Cow::Borrowed(value))),
@@ -1091,6 +1103,7 @@ fn formula_generic(
     let mut values = Vec::with_capacity(batch.num_rows());
     let mut rejections = Vec::new();
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         match evaluate(expression, batch, row) {
             Ok(value) => {
                 if let Evaluated::Text(testo) = &value {
@@ -1119,17 +1132,18 @@ fn formula_generic(
         "valori formula rifiutati; consultare row_diagnostics",
     )?;
     if kind == FormulaType::Number {
-        let values = values
-            .into_iter()
-            .map(|value| match value {
-                Evaluated::Number(value) => Ok(Some(value)),
-                Evaluated::Null => Ok(None),
-                // Il valore e' una cella: non entra nel messaggio.
-                Evaluated::Text(_) => Err(PlenoraError::Internal(
-                    "formula: tipo statico Number ma valore testuale".to_owned(),
-                )),
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let values = plenora_core::avanzamento::con_iter(values, |visite_controllate| {
+            visite_controllate
+                .map(|value| match value {
+                    Evaluated::Number(value) => Ok(Some(value)),
+                    Evaluated::Null => Ok(None),
+                    // Il valore e' una cella: non entra nel messaggio.
+                    Evaluated::Text(_) => Err(PlenoraError::Internal(
+                        "formula: tipo statico Number ma valore testuale".to_owned(),
+                    )),
+                })
+                .collect::<Result<Vec<_>>>()
+        })??;
         replace_or_append(
             batch,
             &config.new_column,
@@ -1138,18 +1152,19 @@ fn formula_generic(
             Arc::new(Float64Array::from(values)),
         )
     } else {
-        let values = values
-            .into_iter()
-            .map(|value| match value {
-                Evaluated::Null => Ok(None),
-                // `display` su un `Text` e' esattamente questo.
-                Evaluated::Text(testo) => Ok(Some(testo)),
-                // Simmetrica alla guardia del ramo Number.
-                Evaluated::Number(_) => Err(PlenoraError::Internal(
-                    "formula: tipo statico Text ma valore Number".to_owned(),
-                )),
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let values = plenora_core::avanzamento::con_iter(values, |visite_controllate| {
+            visite_controllate
+                .map(|value| match value {
+                    Evaluated::Null => Ok(None),
+                    // `display` su un `Text` e' esattamente questo.
+                    Evaluated::Text(testo) => Ok(Some(testo)),
+                    // Simmetrica alla guardia del ramo Number.
+                    Evaluated::Number(_) => Err(PlenoraError::Internal(
+                        "formula: tipo statico Text ma valore Number".to_owned(),
+                    )),
+                })
+                .collect::<Result<Vec<_>>>()
+        })??;
         replace_or_append(
             batch,
             &config.new_column,

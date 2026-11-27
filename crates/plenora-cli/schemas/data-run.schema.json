@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plenora.dev/data-run-local.schema.json",
+  "title": "Piano data.run con schemi locali dissolve e sjoin",
+  "description": "Estensione locale del piano adottato: le altre configurazioni restano validate semanticamente dai kernel. Non sostituisce il contratto data.run.",
+  "allOf": [
+    {
+      "$ref": "https://schemas.plenora.dev/data-plan-v1.schema.json"
+    },
+    {
+      "properties": {
+        "steps": {
+          "items": {
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "op": {
+                      "const": "geo.dissolve"
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "config": {
+                      "$ref": "https://schemas.plenora.dev/data-dissolve.schema.json"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "op": {
+                      "const": "geo.sjoin"
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "config": {
+                      "$ref": "https://schemas.plenora.dev/data-sjoin.schema.json"
+                    }
+                  },
+                  "required": [
+                    "config"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

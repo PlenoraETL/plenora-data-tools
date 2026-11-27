@@ -284,7 +284,10 @@ fn make_valid_avanza_e_si_annulla_durante_un_solo_passo() {
         risultato.expect_err("annullata").category(),
         ErrorCategory::Cancelled
     );
-    assert_eq!(ultima.load(Ordering::Relaxed), 4_096);
+    assert!(
+        (4_096..4_096 + plenora_core::avanzamento::GRANULARITA as u64)
+            .contains(&ultima.load(Ordering::Relaxed))
+    );
 }
 
 fn colonna<'a>(tabella: &'a RecordBatch, nome: &str) -> &'a ArrayRef {

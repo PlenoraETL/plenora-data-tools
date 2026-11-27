@@ -78,6 +78,7 @@ pub(in crate::analyze) fn analyze_fill_na(
     };
     let mut fields_out = clone_fields(input);
     for index in targets {
+        plenora_core::avanzamento::checkpoint(1)?;
         let data_type = fields_out[index].data_type().clone();
         if !matches!(
             data_type,

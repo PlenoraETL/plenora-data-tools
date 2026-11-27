@@ -210,13 +210,12 @@ impl Conditional {
                 .parse::<f64>()
                 .is_ok_and(|numero| !numero.is_finite())
         };
-        if self
-            .conditions
-            .iter()
-            .map(|condition| &condition.result)
-            .chain(std::iter::once(&self.default_value))
-            .any(non_finito)
-        {
+        if plenora_core::avanzamento::con_iter(self.conditions.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|condition| &condition.result)
+                .chain(std::iter::once(&self.default_value))
+                .any(non_finito)
+        })? {
             return Err(PlenoraError::InvalidPlan(
                 "result o default_value numerico non finito".into(),
             ));
@@ -299,6 +298,7 @@ impl PreparedCondition {
 
 #[allow(clippy::too_many_lines)] // dispatcher esaustivo per operatore: un solo corpo tiene allineati generico e fast path
 fn evaluate(array: &dyn Array, row: usize, condition: &PreparedCondition) -> Result<bool> {
+    plenora_core::avanzamento::checkpoint(1)?;
     let operator = &condition.operator;
     match operator {
         // Null LOGICO: per una dictionary una chiave valida puo' puntare a
@@ -467,6 +467,9 @@ fn fast_rows(
     operator: &Operator,
     value: &serde_json::Value,
 ) -> Option<Result<Vec<usize>>> {
+    if plenora_core::avanzamento::attivo() {
+        return None;
+    }
     let rows = match operator {
         // Stessa nozione di null del percorso generico: due risposte diverse
         // sulla stessa riga sarebbero peggio di entrambe.
@@ -647,13 +650,15 @@ pub fn filter(batch: &RecordBatch, config: &Filter) -> Result<RecordBatch> {
         // primo errore di parse scatta alla prima riga valutata, come
         // nel percorso per riga.
         let condition = PreparedCondition::new(&config.operator, config.valore(), config.valore());
-        (0..batch.num_rows())
-            .filter_map(|row| match evaluate(array.as_ref(), row, &condition) {
-                Ok(true) => Some(Ok(row)),
-                Ok(false) => None,
-                Err(error) => Some(Err(error)),
-            })
-            .collect::<Result<Vec<_>>>()?
+        plenora_core::avanzamento::con_iter(0..batch.num_rows(), |visite_controllate| {
+            visite_controllate
+                .filter_map(|row| match evaluate(array.as_ref(), row, &condition) {
+                    Ok(true) => Some(Ok(row)),
+                    Ok(false) => None,
+                    Err(error) => Some(Err(error)),
+                })
+                .collect::<Result<Vec<_>>>()
+        })??
     };
     select_rows(batch, &rows)
 }
@@ -679,19 +684,21 @@ pub fn risultati_numerici<'a>(
 ) -> Result<Option<Vec<Option<f64>>>> {
     // Due passate: il tipo si decide su tutti i testi prima di giudicare
     // l'esattezza, che conta solo se l'uscita e' numerica.
-    let normalizzati = testi
-        .into_iter()
-        .map(|testo| testo.map(|scritto| scritto.replace(',', ".")))
-        .collect::<Vec<_>>();
-    if !normalizzati
-        .iter()
-        .flatten()
-        .all(|testo| testo.parse::<f64>().is_ok())
-    {
+    let normalizzati = plenora_core::avanzamento::con_iter(testi, |visite_controllate| {
+        visite_controllate
+            .map(|testo| testo.map(|scritto| scritto.replace(',', ".")))
+            .collect::<Vec<_>>()
+    })?;
+    if !plenora_core::avanzamento::con_iter(normalizzati.iter(), |visite_controllate| {
+        visite_controllate
+            .flatten()
+            .all(|testo| testo.parse::<f64>().is_ok())
+    })? {
         return Ok(None);
     }
     let mut numeri = Vec::with_capacity(normalizzati.len());
     for voce in normalizzati {
+        plenora_core::avanzamento::checkpoint(1)?;
         let Some(scritto) = voce else {
             numeri.push(None);
             continue;
@@ -764,11 +771,13 @@ pub fn conditional(batch: &RecordBatch, config: &Conditional) -> Result<RecordBa
     plenora_core::valida_arrow::batch(batch)?;
     crate::require_geometry_support(&batch.schema())?;
     for condition in &config.conditions {
+        plenora_core::avanzamento::checkpoint(1)?;
         verifica_valore(&condition.operator, condition.value.as_ref())?;
     }
     config.verifica_risultati()?;
     let index = column_index(batch, &config.column)?;
     for condition in &config.conditions {
+        plenora_core::avanzamento::checkpoint(1)?;
         if matches!(
             condition.operator,
             Operator::Eq
@@ -784,13 +793,18 @@ pub fn conditional(batch: &RecordBatch, config: &Conditional) -> Result<RecordBa
     let source = batch.column(index);
     // Valori attesi e testi di risultato risolti una volta per batch (hot path minimale):
     // per riga restano solo valutazione e clone della stringa di output.
-    let conditions: Vec<PreparedCondition> = config
-        .conditions
-        .iter()
-        .map(|condition| {
-            PreparedCondition::new(&condition.operator, condition.valore(), &condition.result)
-        })
-        .collect();
+    let conditions: Vec<PreparedCondition> =
+        plenora_core::avanzamento::con_iter(config.conditions.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|condition| {
+                    PreparedCondition::new(
+                        &condition.operator,
+                        condition.valore(),
+                        &condition.result,
+                    )
+                })
+                .collect()
+        })?;
     let default_text = testo_risultato(&config.default_value);
     // Il tipo e i valori numerici si decidono sui letterali, prima dei dati:
     // un risultato intero inesatto si rifiuta anche su un batch vuoto.
@@ -801,21 +815,25 @@ pub fn conditional(batch: &RecordBatch, config: &Conditional) -> Result<RecordBa
             .chain(std::iter::once(default_text.as_deref())),
     )?;
     // Per riga, l'indice del risultato scelto: le condizioni, poi il default.
-    let scelte = (0..batch.num_rows())
-        .map(|row| {
-            for (indice, condition) in conditions.iter().enumerate() {
-                if evaluate(source.as_ref(), row, condition)? {
-                    return Ok(indice);
+    let scelte = plenora_core::avanzamento::con_iter(0..batch.num_rows(), |visite_controllate| {
+        visite_controllate
+            .map(|row| {
+                for (indice, condition) in conditions.iter().enumerate() {
+                    plenora_core::avanzamento::checkpoint(1)?;
+                    if evaluate(source.as_ref(), row, condition)? {
+                        return Ok(indice);
+                    }
                 }
-            }
-            Ok(conditions.len())
-        })
-        .collect::<Result<Vec<_>>>()?;
+                Ok(conditions.len())
+            })
+            .collect::<Result<Vec<_>>>()
+    })??;
     if let Some(numerici) = numerici {
-        let out = scelte
-            .into_iter()
-            .map(|indice| numerici[indice])
-            .collect::<Vec<Option<f64>>>();
+        let out = plenora_core::avanzamento::con_iter(scelte, |visite_controllate| {
+            visite_controllate
+                .map(|indice| numerici[indice])
+                .collect::<Vec<Option<f64>>>()
+        })?;
         replace_or_append(
             batch,
             &config.output_column,
@@ -828,16 +846,17 @@ pub fn conditional(batch: &RecordBatch, config: &Conditional) -> Result<RecordBa
             || conditions
                 .iter()
                 .any(|condition| condition.result.is_none());
-        let testi = scelte
-            .into_iter()
-            .map(|indice| {
-                conditions
-                    .get(indice)
-                    .map_or(default_text.as_deref(), |condition| {
-                        condition.result.as_deref()
-                    })
-            })
-            .collect::<Vec<_>>();
+        let testi = plenora_core::avanzamento::con_iter(scelte, |visite_controllate| {
+            visite_controllate
+                .map(|indice| {
+                    conditions
+                        .get(indice)
+                        .map_or(default_text.as_deref(), |condition| {
+                            condition.result.as_deref()
+                        })
+                })
+                .collect::<Vec<_>>()
+        })?;
         replace_or_append(
             batch,
             &config.output_column,

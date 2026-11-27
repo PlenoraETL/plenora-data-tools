@@ -319,6 +319,7 @@ pub(crate) fn reject_rows(rejections: &[RowRejection<'_>], message: &'static str
     }
     let mut rows = BTreeMap::new();
     for rejection in rejections {
+        plenora_core::avanzamento::checkpoint(1)?;
         rows.entry(rejection.row).or_insert(rejection);
     }
     let observed_total = u64::try_from(rows.len())
@@ -326,6 +327,7 @@ pub(crate) fn reject_rows(rejections: &[RowRejection<'_>], message: &'static str
     let mut counts = BTreeMap::new();
     let mut examples = Vec::new();
     for rejection in rows.values() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let count = counts.entry(rejection.cause.to_owned()).or_insert(0_u64);
         *count = count.checked_add(1).ok_or_else(|| {
             PlenoraError::Internal("overflow del conteggio causa row-scoped".into())
@@ -368,6 +370,7 @@ pub(crate) fn reject_rows(rejections: &[RowRejection<'_>], message: &'static str
 pub(crate) fn require_unique_names(schema: &Schema) -> Result<()> {
     let mut names = std::collections::BTreeSet::new();
     for field in schema.fields() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !names.insert(field.name()) {
             return Err(PlenoraError::Schema("nomi di colonna duplicati".into()));
         }
@@ -427,16 +430,19 @@ pub fn utf8_column<'a>(
 pub(crate) fn unisci_metadata_schema<'a>(
     sorgenti: impl IntoIterator<Item = &'a plenora_core::arrow::Metadata>,
 ) -> Result<HashMap<String, String>> {
-    let sources = sorgenti
-        .into_iter()
-        .map(|source| {
-            let mut source = source.clone();
-            source.remove(plenora_core::contract::arrow_schema::PRIMARY_GEOMETRY_KEY);
-            source
-        })
-        .collect::<Vec<_>>();
+    let sources = plenora_core::avanzamento::con_iter(sorgenti, |visite_controllate| {
+        visite_controllate
+            .map(|source| {
+                let mut source = source.clone();
+                source.remove(plenora_core::contract::arrow_schema::PRIMARY_GEOMETRY_KEY);
+                source
+            })
+            .collect::<Vec<_>>()
+    })?;
     plenora_core::contract::geometry_metadata_policy::merge_schema(
-        &sources.iter().collect::<Vec<_>>(),
+        &plenora_core::avanzamento::con_iter(sources.iter(), |visite_controllate| {
+            visite_controllate.collect::<Vec<_>>()
+        })?,
     )
     .map(|metadata| metadata.into_iter().collect())
 }
@@ -485,17 +491,18 @@ pub fn replace_keeping_field_metadata(
         return Ok(output);
     };
     let schema = output.schema();
-    let fields = schema
-        .fields()
-        .iter()
-        .map(|field| {
-            if field.name() == name {
-                field.as_ref().clone().with_metadata(metadata.clone())
-            } else {
-                field.as_ref().clone()
-            }
-        })
-        .collect::<Vec<_>>();
+    let fields =
+        plenora_core::avanzamento::con_iter(schema.fields().iter(), |visite_controllate| {
+            visite_controllate
+                .map(|field| {
+                    if field.name() == name {
+                        field.as_ref().clone().with_metadata(metadata.clone())
+                    } else {
+                        field.as_ref().clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+        })?;
     let schema = crate::geometry_provenance::unary(&batch.schema(), fields)?;
     batch_with_rows(
         Arc::new(schema),
@@ -534,12 +541,14 @@ pub fn replace_or_append(
             batch.num_rows()
         )));
     }
-    let mut fields: Vec<Field> = batch
-        .schema()
-        .fields()
-        .iter()
-        .map(|field| field.as_ref().clone())
-        .collect();
+    let mut fields: Vec<Field> = plenora_core::avanzamento::con_iter(
+        batch.schema().fields().iter(),
+        |visite_controllate| {
+            visite_controllate
+                .map(|field| field.as_ref().clone())
+                .collect()
+        },
+    )?;
     let mut columns = batch.columns().to_vec();
     if let Ok(index) = batch.schema().index_of(name) {
         fields[index] = Field::new(name, data_type, nullable);
@@ -787,6 +796,7 @@ pub fn batch_with_rows(
     rows_if_empty: usize,
 ) -> Result<RecordBatch> {
     for array_arrow in &columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::valida_arrow::array(array_arrow.as_ref())?;
     }
     plenora_core::batch_with_rows(schema, columns, rows_if_empty)
@@ -848,6 +858,7 @@ pub(crate) fn require_non_geometry(field: &Field) -> Result<()> {
         }
         DataType::Struct(children) => {
             for child in children {
+                plenora_core::avanzamento::checkpoint(1)?;
                 require_non_geometry(child)?;
             }
         }
@@ -908,9 +919,12 @@ pub fn resolve_output_names<'a>(
     richiesti: &[&str],
 ) -> Result<Vec<String>> {
     let mut presi: std::collections::BTreeSet<String> =
-        occupati.into_iter().map(str::to_owned).collect();
+        plenora_core::avanzamento::con_iter(occupati, |visite_controllate| {
+            visite_controllate.map(str::to_owned).collect()
+        })?;
     let mut risolti = Vec::with_capacity(richiesti.len());
     for nome in richiesti {
+        plenora_core::avanzamento::checkpoint(1)?;
         validate_output_name(nome)?;
         let scelto = if presi.contains(*nome) {
             (1..=MAX_SUFFISSI_COLLISIONE)
@@ -976,6 +990,7 @@ pub fn verifica_nomi_distinti<'a>(
 ) -> Result<()> {
     let mut visti = std::collections::HashSet::new();
     for nome in nomi {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !visti.insert(nome) {
             return Err(PlenoraError::InvalidPlan(format!(
                 "{operazione}: due colonne d'uscita con lo stesso nome"
@@ -1168,6 +1183,7 @@ pub(crate) fn scalar_partition_key(array: &dyn Array, row: usize) -> Result<Opti
 /// Limite: `docs/limiti.md#helper-arrow-con-precondizione`; gli ingressi
 /// operativi validano i dati prima di chiamare questo helper.
 pub fn scalar_as_string(array: &dyn Array, row: usize) -> Result<Option<String>> {
+    plenora_core::avanzamento::checkpoint(1)?;
     if array.is_null(row) {
         return Ok(None);
     }
@@ -1397,6 +1413,7 @@ pub fn exact_f64_from_decimal128(unscaled: i128, scale: i8) -> Option<f64> {
 /// Limite: `docs/limiti.md#helper-arrow-con-precondizione`; gli ingressi
 /// operativi validano i dati prima di chiamare questo helper.
 pub fn scalar_as_f64(array: &dyn Array, row: usize) -> Result<Option<f64>> {
+    plenora_core::avanzamento::checkpoint(1)?;
     if array.is_null(row) {
         return Ok(None);
     }
@@ -1468,6 +1485,7 @@ pub fn scalar_as_f64(array: &dyn Array, row: usize) -> Result<Option<f64>> {
 /// Limite: `docs/limiti.md#helper-arrow-con-precondizione`; gli ingressi
 /// operativi validano i dati prima di chiamare questo helper.
 pub fn scalar_as_f64_rounded(array: &dyn Array, row: usize) -> Result<Option<f64>> {
+    plenora_core::avanzamento::checkpoint(1)?;
     if array.is_null(row) {
         return Ok(None);
     }
@@ -1512,6 +1530,7 @@ pub fn scalar_as_f64_rounded(array: &dyn Array, row: usize) -> Result<Option<f64
 /// Limite: `docs/limiti.md#helper-arrow-con-precondizione`; gli ingressi
 /// operativi validano i dati prima di chiamare questo helper.
 pub fn scalar_as_numero(array: &dyn Array, row: usize) -> Result<Option<(f64, NumericBound)>> {
+    plenora_core::avanzamento::checkpoint(1)?;
     let Some(valore) = scalar_as_f64_rounded(array, row)? else {
         return Ok(None);
     };
@@ -2234,22 +2253,25 @@ pub fn scalar_compare(
 /// senza controllo dei limiti, quindi a garantirlo e' il chiamante.
 pub fn select_rows(batch: &RecordBatch, rows: &[usize]) -> Result<RecordBatch> {
     plenora_core::valida_arrow::batch(batch)?;
-    let indices: UInt32Array = rows
-        .iter()
-        .map(|row| {
-            u32::try_from(*row)
-                .map_err(|_| PlenoraError::ResourceLimit("indice riga oltre u32".into()))
-        })
-        .collect::<Result<Vec<_>>>()?
+    let indices: UInt32Array =
+        plenora_core::avanzamento::con_iter(rows.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    u32::try_from(*row)
+                        .map_err(|_| PlenoraError::ResourceLimit("indice riga oltre u32".into()))
+                })
+                .collect::<Result<Vec<_>>>()
+        })??
         .into();
-    let columns = batch
-        .columns()
-        .iter()
-        .map(|column| {
-            plenora_core::arrow::select::take::take(column.as_ref(), &indices, None)
-                .map_err(PlenoraError::from)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let columns =
+        plenora_core::avanzamento::con_iter(batch.columns().iter(), |visite_controllate| {
+            visite_controllate
+                .map(|column| {
+                    plenora_core::arrow::select::take::take(column.as_ref(), &indices, None)
+                        .map_err(PlenoraError::from)
+                })
+                .collect::<Result<Vec<_>>>()
+        })??;
     // Righe DICHIARATE: `select_rows` e' attraversata da molti kernel, e su
     // un batch a zero colonne il numero di righe selezionate non e' deducibile
     // da alcuna colonna.

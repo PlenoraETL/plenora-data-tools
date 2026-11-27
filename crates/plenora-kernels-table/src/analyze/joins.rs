@@ -97,6 +97,7 @@ fn combine_horizontal_fields(
     let mut left_has_geometry = false;
     let mut right_has_geometry = false;
     for (index, field) in clone_fields(left).into_iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let original = field.name().clone();
         let name = match naming {
             HorizontalNaming::ManipolaJoin(_) if !left_key_indices.contains(&index) => {
@@ -138,6 +139,7 @@ fn combine_horizontal_fields(
         .collect();
 
     for (index, field) in clone_fields(right).into_iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if omitted_right.contains(&index) {
             continue;
         }
@@ -214,6 +216,7 @@ pub(in crate::analyze) fn analyze_join(
     // meta' esecuzione dopo aver aperto gli input.
     if matches!(config.how, joins::JoinHow::Right | joins::JoinHow::Outer) {
         for (l, r) in config.left_keys.iter().zip(&config.right_keys) {
+            plenora_core::avanzamento::checkpoint(1)?;
             plenora_core::contract::arrow_metadata::require_geometry_compatibility(
                 field_of(op, left, l)?,
                 &left.geometries,
@@ -223,6 +226,7 @@ pub(in crate::analyze) fn analyze_join(
             )?;
         }
         for name in &config.left_keys {
+            plenora_core::avanzamento::checkpoint(1)?;
             let field = field_of(op, left, name)?;
             if !joins::coalesce_supported(field.data_type()) {
                 return contract_error(
@@ -490,6 +494,7 @@ pub(in crate::analyze) fn analyze_concat(
     let _ = fields;
     let first = &inputs[0];
     for other in &inputs[1..] {
+        plenora_core::avanzamento::checkpoint(1)?;
         check_same_schema(op, first, other)?;
     }
     let fields_out: Vec<Field> = first
@@ -586,6 +591,7 @@ fn check_same_schema(op: &str, left: &DataContract, right: &DataContract) -> Res
         .iter()
         .zip(right.schema.fields().iter())
     {
+        plenora_core::avanzamento::checkpoint(1)?;
         if matches!(op, "table.intersect" | "table.except") {
             plenora_core::contract::arrow_metadata::require_geometry_compatibility(
                 left_field,
@@ -634,6 +640,7 @@ pub(in crate::analyze) fn analyze_concat_by_name(
     // tipi identici per nome, nullable se assente in almeno un input).
     let fields_out: Vec<Field> = if config.strict {
         for other in &inputs[1..] {
+            plenora_core::avanzamento::checkpoint(1)?;
             check_same_schema(op, first, other)?;
         }
         first
@@ -651,7 +658,9 @@ pub(in crate::analyze) fn analyze_concat_by_name(
     } else {
         let mut union: Vec<Field> = Vec::new();
         for input in inputs {
+            plenora_core::avanzamento::checkpoint(1)?;
             for field in input.schema.fields() {
+                plenora_core::avanzamento::checkpoint(1)?;
                 if let Some(existing) = union.iter_mut().find(|f| f.name() == field.name()) {
                     plenora_core::contract::arrow_metadata::require_geometry_compatibility(
                         existing,
@@ -680,6 +689,7 @@ pub(in crate::analyze) fn analyze_concat_by_name(
             }
         }
         for field in &mut union {
+            plenora_core::avanzamento::checkpoint(1)?;
             if !field.is_nullable()
                 && inputs
                     .iter()
@@ -700,6 +710,7 @@ pub(in crate::analyze) fn analyze_concat_by_name(
     // la geometria; quelli che lo portano sono gia' confrontati sopra.
     let mut geometry = Vec::new();
     for (index, field) in schema.fields().iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let source = first_field_source(inputs, field.name())?;
         if let Some(declaration) = source.geometries.iter().find(|g| &g.name == field.name()) {
             let mut propagated = declaration.clone();
@@ -740,6 +751,7 @@ pub(in crate::analyze) fn analyze_set_operation(
     check_same_schema(op, left, right)?;
     // L'encoder delle chiavi di riga scatta prima dei dati: fail-closed.
     for field in left.schema.fields() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !crate::setops::key_encodable(field.data_type()) {
             return contract_error(
                 op,

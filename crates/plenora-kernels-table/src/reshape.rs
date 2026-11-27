@@ -247,21 +247,24 @@ impl Melt {
 pub fn melt(batch: &RecordBatch, config: &Melt, limits: &Limits) -> Result<RecordBatch> {
     plenora_core::valida_arrow::batch(batch)?;
     crate::require_geometry_support(&batch.schema())?;
-    let id_indices = config
-        .id_columns
-        .iter()
-        .map(|name| column_index(batch, name))
-        .collect::<Result<Vec<_>>>()?;
+    let id_indices =
+        plenora_core::avanzamento::con_iter(config.id_columns.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(batch, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     let value_indices = if config.value_columns.is_empty() {
-        (0..batch.num_columns())
-            .filter(|index| !id_indices.contains(index))
-            .collect::<Vec<_>>()
+        plenora_core::avanzamento::con_iter(0..batch.num_columns(), |visite_controllate| {
+            visite_controllate
+                .filter(|index| !id_indices.contains(index))
+                .collect::<Vec<_>>()
+        })?
     } else {
-        config
-            .value_columns
-            .iter()
-            .map(|name| column_index(batch, name))
-            .collect::<Result<Vec<_>>>()?
+        plenora_core::avanzamento::con_iter(config.value_columns.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(batch, name))
+                .collect::<Result<Vec<_>>>()
+        })??
     };
     if value_indices.is_empty() {
         return Err(PlenoraError::InvalidPlan("melt senza value_columns".into()));
@@ -279,16 +282,18 @@ pub fn melt(batch: &RecordBatch, config: &Melt, limits: &Limits) -> Result<Recor
     // costa la memoria che il rifiuto deve risparmiare.
     let input_schema = batch.schema();
     let geometry_metadata = plenora_core::contract::arrow_metadata::merged_geometry_metadata(
-        &value_indices
-            .iter()
-            .map(|index| input_schema.field(*index))
-            .collect::<Vec<_>>(),
+        &plenora_core::avanzamento::con_iter(value_indices.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| input_schema.field(*index))
+                .collect::<Vec<_>>()
+        })?,
         &[],
     )?;
     let tipo_valore = batch.column(value_indices[0]).data_type().clone();
-    let omogeneo = value_indices
-        .iter()
-        .all(|index| batch.column(*index).data_type() == &tipo_valore);
+    let omogeneo =
+        plenora_core::avanzamento::con_iter(value_indices.iter(), |visite_controllate| {
+            visite_controllate.all(|index| batch.column(*index).data_type() == &tipo_valore)
+        })?;
     if !omogeneo {
         match politica_tipi(config.type_policy) {
             HeterogeneousTypePolicy::Reject => {
@@ -302,6 +307,7 @@ pub fn melt(batch: &RecordBatch, config: &Melt, limits: &Limits) -> Result<Recor
                 // l'operazione dopo le allocazioni, quando la timezone non e'
                 // valida, pur essendo nota fin da qui.
                 for index in &value_indices {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     crate::require_non_geometry(batch.schema().field(*index))?;
                     crate::validate_text_convertible(
                         batch.column(*index).data_type(),
@@ -356,27 +362,31 @@ pub fn melt(batch: &RecordBatch, config: &Melt, limits: &Limits) -> Result<Recor
     // caratteri). E' memoria del risultato: ignorarla sottostima proprio il
     // caso peggiore. `tipo_valore` e `omogeneo` vengono dalla preparazione,
     // cosi' percorso e stima non possono divergere.
-    let byte_valore = value_indices
-        .iter()
-        .map(|index| {
-            let colonna = batch.column(*index);
-            let misurato = crate::column_bytes_per_row(colonna.as_ref());
-            if omogeneo {
-                misurato
-            } else {
-                // Larghezza testuale MISURATA sull'array, non dedotta dal
-                // tipo: per una `Dictionary` il valore vive una volta sola
-                // nel dizionario e l'output `Utf8` lo materializza per ogni
-                // riga. Guardare il `DataType` non basta.
-                crate::text_bytes_per_row(colonna.as_ref())
-            }
-        })
-        .max()
+    let byte_valore =
+        plenora_core::avanzamento::con_iter(value_indices.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| {
+                    let colonna = batch.column(*index);
+                    let misurato = crate::column_bytes_per_row(colonna.as_ref());
+                    if omogeneo {
+                        misurato
+                    } else {
+                        // Larghezza testuale MISURATA sull'array, non dedotta dal
+                        // tipo: per una `Dictionary` il valore vive una volta sola
+                        // nel dizionario e l'output `Utf8` lo materializza per ogni
+                        // riga. Guardare il `DataType` non basta.
+                        crate::text_bytes_per_row(colonna.as_ref())
+                    }
+                })
+                .max()
+        })?
         .unwrap_or(0);
-    let byte_nome = value_indices
-        .iter()
-        .map(|index| batch.schema().field(*index).name().len())
-        .max()
+    let byte_nome =
+        plenora_core::avanzamento::con_iter(value_indices.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| batch.schema().field(*index).name().len())
+                .max()
+        })?
         .unwrap_or(0)
         // Offset piu' validita' della colonna Utf8 che li contiene.
         .saturating_add(crate::type_bytes_floor(&DataType::Utf8));
@@ -396,30 +406,36 @@ pub fn melt(batch: &RecordBatch, config: &Melt, limits: &Limits) -> Result<Recor
         .map_err(|_| PlenoraError::ResourceLimit("indice riga oltre u32".into()))?;
     let mut repeated_indices = Vec::with_capacity(output_rows);
     for _ in 0..value_indices.len() {
+        plenora_core::avanzamento::checkpoint(1)?;
         repeated_indices.extend(0..row_count);
     }
     let repeated_indices = UInt32Array::from(repeated_indices);
-    let mut fields = id_indices
-        .iter()
-        .map(|index| batch.schema().field(*index).as_ref().clone())
-        .collect::<Vec<_>>();
-    let mut columns = id_indices
-        .iter()
-        .map(|index| {
-            plenora_core::arrow::select::take::take(
-                batch.column(*index).as_ref(),
-                &repeated_indices,
-                None,
-            )
-            .map_err(PlenoraError::from)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let mut fields =
+        plenora_core::avanzamento::con_iter(id_indices.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| batch.schema().field(*index).as_ref().clone())
+                .collect::<Vec<_>>()
+        })?;
+    let mut columns =
+        plenora_core::avanzamento::con_iter(id_indices.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| {
+                    plenora_core::arrow::select::take::take(
+                        batch.column(*index).as_ref(),
+                        &repeated_indices,
+                        None,
+                    )
+                    .map_err(PlenoraError::from)
+                })
+                .collect::<Result<Vec<_>>>()
+        })??;
     fields.push(Field::new(&var_name, DataType::Utf8, false));
     // Fast path: nomi di colonna presi in prestito dallo schema, senza un
     // clone di String per riga.
     let schema = batch.schema();
     let mut variables: Vec<&str> = Vec::with_capacity(output_rows);
     for index in &value_indices {
+        plenora_core::avanzamento::checkpoint(1)?;
         variables.extend(std::iter::repeat_n(
             schema.field(*index).name().as_str(),
             batch.num_rows(),
@@ -430,10 +446,12 @@ pub fn melt(batch: &RecordBatch, config: &Melt, limits: &Limits) -> Result<Recor
     // la decisione del percorso e quella della stima non possono divergere.
     let value_type = tipo_valore;
     if omogeneo {
-        let arrays = value_indices
-            .iter()
-            .map(|index| batch.column(*index).as_ref())
-            .collect::<Vec<_>>();
+        let arrays =
+            plenora_core::avanzamento::con_iter(value_indices.iter(), |visite_controllate| {
+                visite_controllate
+                    .map(|index| batch.column(*index).as_ref())
+                    .collect::<Vec<_>>()
+            })?;
         fields.push(Field::new(&value_name, value_type, true).with_metadata(geometry_metadata));
         columns.push(plenora_core::arrow::select::concat::concat(&arrays)?);
     } else if matches!(
@@ -449,8 +467,10 @@ pub fn melt(batch: &RecordBatch, config: &Melt, limits: &Limits) -> Result<Recor
         );
         let mut text = String::new();
         for index in &value_indices {
+            plenora_core::avanzamento::checkpoint(1)?;
             let source = TextColumn::new(batch.column(*index));
             for row in 0..batch.num_rows() {
+                plenora_core::avanzamento::checkpoint(1)?;
                 text.clear();
                 if source.write_value(row, &mut text)? {
                     if text.len() > limits.max_string_bytes {
@@ -599,7 +619,9 @@ impl Pivot {
             ));
         }
         let mut presi: HashSet<&str> = HashSet::with_capacity(indice.len());
-        if !indice.iter().all(|nome| presi.insert(nome)) {
+        if !plenora_core::avanzamento::con_iter(indice.iter(), |visite_controllate| {
+            visite_controllate.all(|nome| presi.insert(nome))
+        })? {
             return Err(PlenoraError::InvalidPlan(
                 "pivot: colonna indice ripetuta".into(),
             ));
@@ -639,6 +661,7 @@ impl Pivot {
             ));
         }
         for output in self.mapping.values() {
+            plenora_core::avanzamento::checkpoint(1)?;
             validate_output_name(output)?;
             if !presi.insert(output.as_str()) {
                 return Err(PlenoraError::InvalidPlan(
@@ -793,6 +816,7 @@ fn aggiungi_valore(
 
 /// Colonna di output di un valore pivot: `per_chiave[k]` e' la cella della
 /// chiave `k` (in ordine canonico), `None` se la combinazione non c'e'.
+#[allow(clippy::too_many_lines)] // Guardie cooperative nei rami del dispatch.
 fn colonna_pivot(
     stato: &StatoCelle,
     per_chiave: &[Option<usize>],
@@ -801,15 +825,19 @@ fn colonna_pivot(
 ) -> Result<(DataType, ArrayRef)> {
     Ok(match stato {
         StatoCelle::Riga(righe) => {
-            let indices = per_chiave
-                .iter()
-                .map(|cella| {
-                    cella
-                        .map(|cella| u32::try_from(righe[cella]))
-                        .transpose()
-                        .map_err(|_| PlenoraError::ResourceLimit("indice pivot oltre u32".into()))
-                })
-                .collect::<Result<Vec<_>>>()?;
+            let indices =
+                plenora_core::avanzamento::con_iter(per_chiave.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(|cella| {
+                            cella
+                                .map(|cella| u32::try_from(righe[cella]))
+                                .transpose()
+                                .map_err(|_| {
+                                    PlenoraError::ResourceLimit("indice pivot oltre u32".into())
+                                })
+                        })
+                        .collect::<Result<Vec<_>>>()
+                })??;
             (
                 source.data_type().clone(),
                 plenora_core::arrow::select::take::take(
@@ -820,82 +848,98 @@ fn colonna_pivot(
             )
         }
         StatoCelle::Conta(conti) => {
-            let values = per_chiave
-                .iter()
-                .map(|cella| {
-                    cella
+            let values =
+                plenora_core::avanzamento::con_iter(per_chiave.iter(), |visite_controllate| {
+                    visite_controllate
                         .map(|cella| {
-                            i64::try_from(conti[cella]).map_err(|_| {
-                                PlenoraError::ResourceLimit("conteggio pivot oltre i64".into())
-                            })
+                            cella
+                                .map(|cella| {
+                                    i64::try_from(conti[cella]).map_err(|_| {
+                                        PlenoraError::ResourceLimit(
+                                            "conteggio pivot oltre i64".into(),
+                                        )
+                                    })
+                                })
+                                .transpose()
                         })
-                        .transpose()
-                })
-                .collect::<Result<Vec<_>>>()?;
+                        .collect::<Result<Vec<_>>>()
+                })??;
             (DataType::Int64, Arc::new(Int64Array::from(values)))
         }
         StatoCelle::Testo(testi) => {
-            let values = per_chiave
-                .iter()
-                .map(|cella| cella.map(|cella| testi[cella].0.as_str()))
-                .collect::<Vec<_>>();
+            let values =
+                plenora_core::avanzamento::con_iter(per_chiave.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(|cella| cella.map(|cella| testi[cella].0.as_str()))
+                        .collect::<Vec<_>>()
+                })?;
             (DataType::Utf8, Arc::new(StringArray::from(values)))
         }
         StatoCelle::Numero(numeri) => {
-            let values = per_chiave
-                .iter()
-                .map(|cella| {
-                    let Some(cella) = cella else { return Ok(None) };
-                    let (sum, extremum, count) = numeri[*cella];
-                    if count == 0 {
-                        return Ok(None);
-                    }
-                    Ok(Some(match function {
-                        PivotAgg::Sum => sum,
-                        PivotAgg::Mean => {
-                            sum / count.to_f64().ok_or_else(|| {
-                                PlenoraError::ResourceLimit(
-                                    "gruppo pivot non rappresentabile".into(),
-                                )
-                            })?
-                        }
-                        PivotAgg::Min | PivotAgg::Max => extremum,
-                        _ => {
-                            return Err(PlenoraError::Internal(
-                                "funzione pivot non numerica nel ramo numerico".into(),
-                            ));
-                        }
-                    }))
-                })
-                .collect::<Result<Vec<_>>>()?;
+            let values =
+                plenora_core::avanzamento::con_iter(per_chiave.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(|cella| {
+                            let Some(cella) = cella else { return Ok(None) };
+                            let (sum, extremum, count) = numeri[*cella];
+                            if count == 0 {
+                                return Ok(None);
+                            }
+                            Ok(Some(match function {
+                                PivotAgg::Sum => sum,
+                                PivotAgg::Mean => {
+                                    sum / count.to_f64().ok_or_else(|| {
+                                        PlenoraError::ResourceLimit(
+                                            "gruppo pivot non rappresentabile".into(),
+                                        )
+                                    })?
+                                }
+                                PivotAgg::Min | PivotAgg::Max => extremum,
+                                _ => {
+                                    return Err(PlenoraError::Internal(
+                                        "funzione pivot non numerica nel ramo numerico".into(),
+                                    ));
+                                }
+                            }))
+                        })
+                        .collect::<Result<Vec<_>>>()
+                })??;
             (DataType::Float64, Arc::new(Float64Array::from(values)))
         }
         StatoCelle::Somma(somme) => {
             if matches!(function, PivotAgg::Sum) {
-                let values = per_chiave
-                    .iter()
-                    .map(|cella| {
-                        cella
-                            .map(|cella| &somme[cella])
-                            .filter(|somma| somma.valori() > 0)
-                            .map(SommaEsatta::in_int64)
-                            .transpose()
-                    })
-                    .collect::<Result<Vec<_>>>()?;
+                let values = plenora_core::avanzamento::con_iter(
+                    per_chiave.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|cella| {
+                                cella
+                                    .map(|cella| &somme[cella])
+                                    .filter(|somma| somma.valori() > 0)
+                                    .map(SommaEsatta::in_int64)
+                                    .transpose()
+                            })
+                            .collect::<Result<Vec<_>>>()
+                    },
+                )??;
                 (DataType::Int64, Arc::new(Int64Array::from(values)))
             } else {
-                let values = per_chiave
-                    .iter()
-                    .map(|cella| cella.and_then(|cella| somme[cella].media()))
-                    .collect::<Vec<_>>();
+                let values =
+                    plenora_core::avanzamento::con_iter(per_chiave.iter(), |visite_controllate| {
+                        visite_controllate
+                            .map(|cella| cella.and_then(|cella| somme[cella].media()))
+                            .collect::<Vec<_>>()
+                    })?;
                 (DataType::Float64, Arc::new(Float64Array::from(values)))
             }
         }
         StatoCelle::Estremo(estremi) => {
-            let righe = per_chiave
-                .iter()
-                .map(|cella| cella.and_then(|cella| estremi[cella]).map(|(riga, _)| riga))
-                .collect::<Vec<_>>();
+            let righe =
+                plenora_core::avanzamento::con_iter(per_chiave.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(|cella| cella.and_then(|cella| estremi[cella]).map(|(riga, _)| riga))
+                        .collect::<Vec<_>>()
+                })?;
             (source.data_type().clone(), prendi_righe(source, &righe)?)
         }
     })
@@ -941,10 +985,12 @@ pub fn pivot(batch: &RecordBatch, config: &Pivot, limits: &Limits) -> Result<Rec
     plenora_core::valida_arrow::batch(batch)?;
     crate::require_geometry_support(&batch.schema())?;
     let index_names = config.nomi_indice();
-    let index_indices = index_names
-        .iter()
-        .map(|name| column_index(batch, name))
-        .collect::<Result<Vec<_>>>()?;
+    let index_indices =
+        plenora_core::avanzamento::con_iter(index_names.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(batch, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     let pivot_index = crate::text_column_index(batch, &config.column)?;
     let value_index = column_index(batch, &config.value_col)?;
     if matches!(config.aggr_func, PivotAgg::Concat) {
@@ -1053,12 +1099,16 @@ pub fn pivot(batch: &RecordBatch, config: &Pivot, limits: &Limits) -> Result<Rec
     // `None` per un valore che i dati non contengono; senza, i valori
     // distinti dei dati in ordine di testo.
     let sorted_pivots: Vec<(&str, Option<usize>)> = if config.mapping.is_empty() {
-        let mut distinti = pivots
-            .iter()
-            .enumerate()
-            .map(|(id, valore)| (valore.testo.as_str(), Some(id)))
-            .collect::<Vec<_>>();
-        distinti.sort_by(|left, right| left.0.cmp(right.0));
+        let mut distinti =
+            plenora_core::avanzamento::con_iter(pivots.iter(), |visite_controllate| {
+                visite_controllate
+                    .enumerate()
+                    .map(|(id, valore)| (valore.testo.as_str(), Some(id)))
+                    .collect::<Vec<_>>()
+            })?;
+        plenora_core::avanzamento::ordina_stabile(&mut distinti, |left, right| {
+            Ok(left.0.cmp(right.0))
+        })?;
         distinti
     } else {
         config
@@ -1076,37 +1126,45 @@ pub fn pivot(batch: &RecordBatch, config: &Pivot, limits: &Limits) -> Result<Rec
     }
     // `take` SOLO sulle colonne indice. Stesso controllo di overflow di
     // `select_rows`.
-    let representative_indices = ordine
-        .iter()
-        .map(|id| {
-            u32::try_from(representatives[*id])
-                .map_err(|_| PlenoraError::ResourceLimit("indice riga oltre u32".into()))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let representative_indices =
+        plenora_core::avanzamento::con_iter(ordine.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|id| {
+                    u32::try_from(representatives[*id])
+                        .map_err(|_| PlenoraError::ResourceLimit("indice riga oltre u32".into()))
+                })
+                .collect::<Result<Vec<_>>>()
+        })??;
     let representative_indices = UInt32Array::from(representative_indices);
-    let mut fields = index_indices
-        .iter()
-        .map(|index| batch.schema().field(*index).as_ref().clone())
-        .collect::<Vec<_>>();
-    let mut columns = index_indices
-        .iter()
-        .map(|index| {
-            plenora_core::arrow::select::take::take(
-                batch.column(*index).as_ref(),
-                &representative_indices,
-                None,
-            )
-            .map_err(PlenoraError::from)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let mut fields =
+        plenora_core::avanzamento::con_iter(index_indices.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| batch.schema().field(*index).as_ref().clone())
+                .collect::<Vec<_>>()
+        })?;
+    let mut columns =
+        plenora_core::avanzamento::con_iter(index_indices.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| {
+                    plenora_core::arrow::select::take::take(
+                        batch.column(*index).as_ref(),
+                        &representative_indices,
+                        None,
+                    )
+                    .map_err(PlenoraError::from)
+                })
+                .collect::<Result<Vec<_>>>()
+        })??;
     // Posizione canonica di ogni chiave, e le celle di un valore pivot
     // disposte per posizione (riusate fra i valori).
     let mut posizione = vec![0_usize; ordine.len()];
     for (rank, id) in ordine.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         posizione[*id] = rank;
     }
     let mut per_chiave: Vec<Option<usize>> = vec![None; ordine.len()];
     for (pivot_value, pivot_id) in &sorted_pivots {
+        plenora_core::avanzamento::checkpoint(1)?;
         let output = config
             .mapping
             .get(*pivot_value)
@@ -1121,13 +1179,16 @@ pub fn pivot(batch: &RecordBatch, config: &Pivot, limits: &Limits) -> Result<Rec
         let celle_pivot: &[(usize, usize)] =
             pivot_id.map_or(&[], |pivot_id| pivots[pivot_id].celle.as_slice());
         for (key_id, cella) in celle_pivot {
+            plenora_core::avanzamento::checkpoint(1)?;
             per_chiave[posizione[*key_id]] = Some(*cella);
         }
         if !errori.is_empty() {
-            if let Some(cella) = per_chiave
-                .iter()
-                .flatten()
-                .find(|cella| errori.contains_key(cella))
+            if let Some(cella) =
+                plenora_core::avanzamento::con_iter(per_chiave.iter(), |visite_controllate| {
+                    visite_controllate
+                        .flatten()
+                        .find(|cella| errori.contains_key(cella))
+                })?
             {
                 return Err(errori.remove(cella).unwrap_or_else(|| {
                     PlenoraError::Internal("errore di cella pivot scomparso".into())
@@ -1137,6 +1198,7 @@ pub fn pivot(batch: &RecordBatch, config: &Pivot, limits: &Limits) -> Result<Rec
         let (data_type, values) =
             colonna_pivot(&stato, &per_chiave, &config.aggr_func, value_source)?;
         for (key_id, _) in celle_pivot {
+            plenora_core::avanzamento::checkpoint(1)?;
             per_chiave[posizione[*key_id]] = None;
         }
         let metadata = if matches!(config.aggr_func, PivotAgg::First | PivotAgg::Last) {
@@ -1159,14 +1221,22 @@ pub fn pivot(batch: &RecordBatch, config: &Pivot, limits: &Limits) -> Result<Rec
         Arc::new(crate::geometry_provenance::compose(
             &[&batch.schema()],
             fields,
-            &config
-                .nomi_indice()
-                .iter()
-                .enumerate()
-                .map(|(out, name)| batch.schema().index_of(name).map(|source| (0, source, out)))
-                .collect::<std::result::Result<Vec<_>, _>>()?,
+            &plenora_core::avanzamento::con_iter(
+                config.nomi_indice().iter(),
+                |visite_controllate| {
+                    visite_controllate
+                        .enumerate()
+                        .map(|(out, name)| {
+                            batch.schema().index_of(name).map(|source| (0, source, out))
+                        })
+                        .collect::<std::result::Result<Vec<_>, _>>()
+                },
+            )??,
             false,
-            batch.schema().metadata().clone().into_iter().collect(),
+            plenora_core::avanzamento::con_iter(
+                batch.schema().metadata().clone(),
+                |visite_controllate| visite_controllate.collect(),
+            )?,
         )?),
         columns,
         ordine.len(),
@@ -1204,6 +1274,7 @@ impl Transpose {
     /// `InvalidPlan`: una voce non valida o ripetuta.
     pub fn verifica_nomi(&self) -> Result<()> {
         for nome in &self.output_columns {
+            plenora_core::avanzamento::checkpoint(1)?;
             validate_output_name(nome)?;
         }
         crate::verifica_nomi_distinti("transpose", self.output_columns.iter().map(String::as_str))
@@ -1245,15 +1316,19 @@ pub fn transpose(batch: &RecordBatch, config: &Transpose, limits: &Limits) -> Re
     if let Some(index) = id_index {
         crate::require_non_geometry(batch.schema().field(index))?;
     }
-    let data_indices = (0..batch.num_columns())
-        .filter(|index| Some(*index) != id_index)
-        .collect::<Vec<_>>();
+    let data_indices =
+        plenora_core::avanzamento::con_iter(0..batch.num_columns(), |visite_controllate| {
+            visite_controllate
+                .filter(|index| Some(*index) != id_index)
+                .collect::<Vec<_>>()
+        })?;
     let input_schema = batch.schema();
     let geometry_metadata = plenora_core::contract::arrow_metadata::merged_geometry_metadata(
-        &data_indices
-            .iter()
-            .map(|index| input_schema.field(*index))
-            .collect::<Vec<_>>(),
+        &plenora_core::avanzamento::con_iter(data_indices.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| input_schema.field(*index))
+                .collect::<Vec<_>>()
+        })?,
         &[],
     )?;
     if batch.num_rows() == 0 {
@@ -1271,17 +1346,19 @@ pub fn transpose(batch: &RecordBatch, config: &Transpose, limits: &Limits) -> Re
     let mut fields = vec![Field::new(&first_name, DataType::Utf8, false)];
     let mut columns: Vec<Arc<dyn plenora_core::arrow::array::Array>> =
         vec![Arc::new(StringArray::from(
-            data_indices
-                .iter()
-                .map(|index| batch.schema().field(*index).name().clone())
-                .collect::<Vec<_>>(),
+            plenora_core::avanzamento::con_iter(data_indices.iter(), |visite_controllate| {
+                visite_controllate
+                    .map(|index| batch.schema().field(*index).name().clone())
+                    .collect::<Vec<_>>()
+            })?,
         ))];
     let data_type = data_indices.first().map_or(DataType::Utf8, |index| {
         batch.column(*index).data_type().clone()
     });
-    let homogeneous = data_indices
-        .iter()
-        .all(|index| batch.column(*index).data_type() == &data_type);
+    let homogeneous =
+        plenora_core::avanzamento::con_iter(data_indices.iter(), |visite_controllate| {
+            visite_controllate.all(|index| batch.column(*index).data_type() == &data_type)
+        })?;
     if !homogeneous
         && matches!(
             politica_tipi(config.type_policy),
@@ -1293,15 +1370,18 @@ pub fn transpose(batch: &RecordBatch, config: &Transpose, limits: &Limits) -> Re
         ));
     }
     let combined = if homogeneous && !data_indices.is_empty() {
-        let arrays = data_indices
-            .iter()
-            .map(|index| batch.column(*index).as_ref())
-            .collect::<Vec<_>>();
+        let arrays =
+            plenora_core::avanzamento::con_iter(data_indices.iter(), |visite_controllate| {
+                visite_controllate
+                    .map(|index| batch.column(*index).as_ref())
+                    .collect::<Vec<_>>()
+            })?;
         Some(plenora_core::arrow::select::concat::concat(&arrays)?)
     } else {
         None
     };
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let default_name = id_index
             .map(|index| scalar_as_string(batch.column(index).as_ref(), row))
             .transpose()?
@@ -1317,20 +1397,22 @@ pub fn transpose(batch: &RecordBatch, config: &Transpose, limits: &Limits) -> Re
             fields.push(
                 Field::new(&name, data_type.clone(), true).with_metadata(geometry_metadata.clone()),
             );
-            let indices = data_indices
-                .iter()
-                .enumerate()
-                .map(|(position, _)| {
-                    position
-                        .checked_mul(batch.num_rows())
-                        .and_then(|base| base.checked_add(row))
-                        .and_then(|index| u64::try_from(index).ok())
-                        .map(Some)
-                        .ok_or_else(|| {
-                            PlenoraError::ResourceLimit("indice transpose oltre u64".into())
+            let indices =
+                plenora_core::avanzamento::con_iter(data_indices.iter(), |visite_controllate| {
+                    visite_controllate
+                        .enumerate()
+                        .map(|(position, _)| {
+                            position
+                                .checked_mul(batch.num_rows())
+                                .and_then(|base| base.checked_add(row))
+                                .and_then(|index| u64::try_from(index).ok())
+                                .map(Some)
+                                .ok_or_else(|| {
+                                    PlenoraError::ResourceLimit("indice transpose oltre u64".into())
+                                })
                         })
-                })
-                .collect::<Result<Vec<_>>>()?;
+                        .collect::<Result<Vec<_>>>()
+                })??;
             columns.push(plenora_core::arrow::select::take::take(
                 combined.as_ref(),
                 &UInt64Array::from(indices),
@@ -1338,15 +1420,17 @@ pub fn transpose(batch: &RecordBatch, config: &Transpose, limits: &Limits) -> Re
             )?);
         } else {
             fields.push(Field::new(&name, DataType::Utf8, true));
-            let values = data_indices
-                .iter()
-                .map(|index| scalar_as_string(batch.column(*index).as_ref(), row))
-                .collect::<Result<Vec<_>>>()?;
-            if values
-                .iter()
-                .flatten()
-                .any(|value| value.len() > limits.max_string_bytes)
-            {
+            let values =
+                plenora_core::avanzamento::con_iter(data_indices.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(|index| scalar_as_string(batch.column(*index).as_ref(), row))
+                        .collect::<Result<Vec<_>>>()
+                })??;
+            if plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+                visite_controllate
+                    .flatten()
+                    .any(|value| value.len() > limits.max_string_bytes)
+            })? {
                 return Err(PlenoraError::ResourceLimit(
                     "transpose: valore testuale oltre max_string_bytes".into(),
                 ));
@@ -1417,41 +1501,45 @@ fn select_rows_except(
     rows: &[usize],
     skip_index: usize,
 ) -> Result<RecordBatch> {
-    let indices: UInt32Array = rows
-        .iter()
-        .map(|row| {
-            u32::try_from(*row)
-                .map_err(|_| PlenoraError::ResourceLimit("indice riga oltre u32".into()))
-        })
-        .collect::<Result<Vec<_>>>()?
+    let indices: UInt32Array =
+        plenora_core::avanzamento::con_iter(rows.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    u32::try_from(*row)
+                        .map_err(|_| PlenoraError::ResourceLimit("indice riga oltre u32".into()))
+                })
+                .collect::<Result<Vec<_>>>()
+        })??
         .into();
-    let columns = batch
-        .columns()
-        .iter()
-        .enumerate()
-        .map(|(position, column)| {
-            if position == skip_index {
-                plenora_core::array_null(column.data_type(), rows.len())
-            } else {
-                plenora_core::arrow::select::take::take(column.as_ref(), &indices, None)
-                    .map_err(PlenoraError::from)
-            }
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let columns =
+        plenora_core::avanzamento::con_iter(batch.columns().iter(), |visite_controllate| {
+            visite_controllate
+                .enumerate()
+                .map(|(position, column)| {
+                    if position == skip_index {
+                        plenora_core::array_null(column.data_type(), rows.len())
+                    } else {
+                        plenora_core::arrow::select::take::take(column.as_ref(), &indices, None)
+                            .map_err(PlenoraError::from)
+                    }
+                })
+                .collect::<Result<Vec<_>>>()
+        })??;
     let schema = batch.schema();
-    let fields = schema
-        .fields()
-        .iter()
-        .enumerate()
-        .map(|(position, field)| {
-            let field = field.as_ref().clone();
-            if position == skip_index {
-                field.with_nullable(true)
-            } else {
-                field
-            }
-        })
-        .collect::<Vec<_>>();
+    let fields =
+        plenora_core::avanzamento::con_iter(schema.fields().iter(), |visite_controllate| {
+            visite_controllate
+                .enumerate()
+                .map(|(position, field)| {
+                    let field = field.as_ref().clone();
+                    if position == skip_index {
+                        field.with_nullable(true)
+                    } else {
+                        field
+                    }
+                })
+                .collect::<Vec<_>>()
+        })?;
     let schema = Arc::new(crate::geometry_provenance::unary(&schema, fields)?);
     batch_with_rows(schema, columns, rows.len())
 }
@@ -1494,6 +1582,7 @@ pub fn explode(batch: &RecordBatch, config: &Explode, limits: &Limits) -> Result
     let mut rows = Vec::new();
     let mut values = Vec::new();
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let start = usize::try_from(offsets[row])
             .map_err(|_| PlenoraError::Schema("offset List negativo".into()))?;
         let end = usize::try_from(offsets[row + 1])
@@ -1505,6 +1594,7 @@ pub fn explode(batch: &RecordBatch, config: &Explode, limits: &Limits) -> Result
             }
         } else {
             for value in start..end {
+                plenora_core::avanzamento::checkpoint(1)?;
                 rows.push(row);
                 values.push(Some(u32::try_from(value).map_err(|_| {
                     PlenoraError::ResourceLimit("indice explode oltre u32".into())
@@ -1589,6 +1679,7 @@ pub fn unnest(batch: &RecordBatch, config: &Unnest, limits: &Limits) -> Result<R
     let mut columns = Vec::with_capacity(projected_columns);
     let mut names = std::collections::HashSet::new();
     for (position, field) in batch.schema().fields().iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if position == index && config.drop_source {
             continue;
         }
@@ -1602,6 +1693,7 @@ pub fn unnest(batch: &RecordBatch, config: &Unnest, limits: &Limits) -> Result<R
     // batch a `u32::MAX` righe.
     let mut parent_indices = Vec::with_capacity(batch.num_rows());
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if structure.is_null(row) {
             parent_indices.push(None);
             continue;
@@ -1617,6 +1709,7 @@ pub fn unnest(batch: &RecordBatch, config: &Unnest, limits: &Limits) -> Result<R
     }
     let parent_indices = UInt32Array::from(parent_indices);
     for (child, field) in structure.columns().iter().zip(structure.fields()) {
+        plenora_core::avanzamento::checkpoint(1)?;
         let name = format!("{}{}", config.prefix, field.name());
         validate_output_name(&name)?;
         if !names.insert(name.clone()) {
@@ -1759,6 +1852,7 @@ fn diff_abbinamenti(
     let mut chiavi = KeyInterner::with_capacity(left.num_rows().saturating_add(right.num_rows()));
     let encoder = BinaryKeyEncoder::new(left, left_keys);
     for row in 0..left.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         encoder.encode_into(row, &mut key)?;
         let (indice, nuova) = chiavi.inserisci(&key);
         if !nuova {
@@ -1778,6 +1872,7 @@ fn diff_abbinamenti(
     let mut destre = (!confrontabili).then(|| KeyInterner::with_capacity(right.num_rows()));
     let encoder = BinaryKeyEncoder::new(right, right_keys);
     for row in 0..right.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         encoder.encode_into(row, &mut key)?;
         let (indice, nuova) = destre.as_mut().unwrap_or(&mut chiavi).inserisci(&key);
         match abbinate.get_mut(indice).filter(|_| confrontabili) {
@@ -1804,6 +1899,7 @@ fn diff_text_values(batch: &RecordBatch, index: usize, limits: &Limits) -> Resul
     let array = batch.column(index);
     let mut values = Vec::with_capacity(array.len());
     for row in 0..array.len() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if array.is_null(row) {
             values.push(None);
             continue;
@@ -1934,6 +2030,7 @@ fn celle_diverse(
 fn composite_key(batch: &RecordBatch, indices: &[usize], row: usize) -> Result<String> {
     let mut key = String::new();
     for index in indices {
+        plenora_core::avanzamento::checkpoint(1)?;
         key.push_str(batch.column(*index).data_type().to_string().as_str());
         key.push('\u{1e}');
         match crate::scalar_key_string(batch.column(*index).as_ref(), row)? {
@@ -1959,21 +2056,22 @@ fn diff_values(left: &ArrayRef, right: &ArrayRef, rows: &[DiffRow]) -> Result<Ar
         )));
     }
     let combined = plenora_core::arrow::select::concat::concat(&[left.as_ref(), right.as_ref()])?;
-    let indices = rows
-        .iter()
-        .map(|row| {
-            let index = if let Some(new_row) = row.new_row {
-                left.len().saturating_add(new_row)
-            } else {
-                row.old_row.ok_or_else(|| {
-                    PlenoraError::InvalidPlan("riga table_diff senza sorgente".into())
-                })?
-            };
-            u32::try_from(index)
-                .map(Some)
-                .map_err(|_| PlenoraError::ResourceLimit("indice table_diff oltre u32".into()))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let indices = plenora_core::avanzamento::con_iter(rows.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|row| {
+                let index = if let Some(new_row) = row.new_row {
+                    left.len().saturating_add(new_row)
+                } else {
+                    row.old_row.ok_or_else(|| {
+                        PlenoraError::InvalidPlan("riga table_diff senza sorgente".into())
+                    })?
+                };
+                u32::try_from(index)
+                    .map(Some)
+                    .map_err(|_| PlenoraError::ResourceLimit("indice table_diff oltre u32".into()))
+            })
+            .collect::<Result<Vec<_>>>()
+    })??;
     Ok(plenora_core::arrow::select::take::take(
         combined.as_ref(),
         &UInt32Array::from(indices),
@@ -2017,42 +2115,49 @@ pub fn table_diff(
             "chiavi table_diff non valide".into(),
         ));
     }
-    let left_keys = config
-        .left_keys
-        .iter()
-        .map(|name| column_index(left, name))
-        .collect::<Result<Vec<_>>>()?;
-    let right_keys = config
-        .right_keys
-        .iter()
-        .map(|name| column_index(right, name))
-        .collect::<Result<Vec<_>>>()?;
+    let left_keys =
+        plenora_core::avanzamento::con_iter(config.left_keys.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(left, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
+    let right_keys =
+        plenora_core::avanzamento::con_iter(config.right_keys.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(right, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     let compare = if config.compare_columns.is_empty() {
-        left.schema()
-            .fields()
-            .iter()
-            .map(|field| field.name().clone())
-            .filter(|name| {
-                !config.left_keys.contains(name) && right.schema().index_of(name).is_ok()
-            })
-            .collect::<Vec<_>>()
+        plenora_core::avanzamento::con_iter(left.schema().fields().iter(), |visite_controllate| {
+            visite_controllate
+                .map(|field| field.name().clone())
+                .filter(|name| {
+                    !config.left_keys.contains(name) && right.schema().index_of(name).is_ok()
+                })
+                .collect::<Vec<_>>()
+        })?
     } else {
         config.compare_columns.clone()
     };
     config.verifica_separatore()?;
-    let left_compare = compare
-        .iter()
-        .map(|name| column_index(left, name))
-        .collect::<Result<Vec<_>>>()?;
-    let right_compare = compare
-        .iter()
-        .map(|name| column_index(right, name))
-        .collect::<Result<Vec<_>>>()?;
+    let left_compare =
+        plenora_core::avanzamento::con_iter(compare.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(left, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
+    let right_compare =
+        plenora_core::avanzamento::con_iter(compare.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(right, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     for (a, b) in left_keys
         .iter()
         .zip(&right_keys)
         .chain(left_compare.iter().zip(&right_compare))
     {
+        plenora_core::avanzamento::checkpoint(1)?;
         let left_schema = left.schema();
         let right_schema = right.schema();
         let a = left_schema.field(*a);
@@ -2083,36 +2188,44 @@ pub fn table_diff(
     // altrimenti nessuna chiave combacia, come nel percorso testuale (e
     // l'uscita fallisce poi in `diff_values`, che vuole tipi identici;
     // l'analisi rifiuta prima le coppie di chiavi di tipi diversi).
-    let confrontabili = left_keys
-        .iter()
-        .zip(&right_keys)
-        .all(|(left_index, right_index)| {
-            left.column(*left_index).data_type().to_string()
-                == right.column(*right_index).data_type().to_string()
-        });
-    let left_text_values = left_compare
-        .iter()
-        .map(|index| diff_text_values(left, *index, limits))
-        .collect::<Result<Vec<_>>>()?;
-    let right_text_values = right_compare
-        .iter()
-        .map(|index| diff_text_values(right, *index, limits))
-        .collect::<Result<Vec<_>>>()?;
-    let left_text_columns = left_text_values
-        .iter()
-        .map(TextColumn::new)
-        .collect::<Vec<_>>();
-    let right_text_columns = right_text_values
-        .iter()
-        .map(TextColumn::new)
-        .collect::<Vec<_>>();
-    let confronti = left_compare
-        .iter()
-        .zip(&right_compare)
-        .map(|(left_index, right_index)| {
-            ConfrontoDiff::new(left.column(*left_index), right.column(*right_index))
-        })
-        .collect::<Vec<_>>();
+    let confrontabili =
+        plenora_core::avanzamento::con_iter(left_keys.iter(), |visite_controllate| {
+            visite_controllate
+                .zip(&right_keys)
+                .all(|(left_index, right_index)| {
+                    left.column(*left_index).data_type().to_string()
+                        == right.column(*right_index).data_type().to_string()
+                })
+        })?;
+    let left_text_values =
+        plenora_core::avanzamento::con_iter(left_compare.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| diff_text_values(left, *index, limits))
+                .collect::<Result<Vec<_>>>()
+        })??;
+    let right_text_values =
+        plenora_core::avanzamento::con_iter(right_compare.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| diff_text_values(right, *index, limits))
+                .collect::<Result<Vec<_>>>()
+        })??;
+    let left_text_columns =
+        plenora_core::avanzamento::con_iter(left_text_values.iter(), |visite_controllate| {
+            visite_controllate.map(TextColumn::new).collect::<Vec<_>>()
+        })?;
+    let right_text_columns =
+        plenora_core::avanzamento::con_iter(right_text_values.iter(), |visite_controllate| {
+            visite_controllate.map(TextColumn::new).collect::<Vec<_>>()
+        })?;
+    let confronti =
+        plenora_core::avanzamento::con_iter(left_compare.iter(), |visite_controllate| {
+            visite_controllate
+                .zip(&right_compare)
+                .map(|(left_index, right_index)| {
+                    ConfrontoDiff::new(left.column(*left_index), right.column(*right_index))
+                })
+                .collect::<Vec<_>>()
+        })?;
     let (abbinate, solo_destra) =
         diff_abbinamenti(left, &left_keys, right, &right_keys, confrontabili)?;
     // Ordine delle sorgenti: prima le righe vecchie, poi quelle solo nuove.
@@ -2134,6 +2247,7 @@ pub fn table_diff(
     let mut before = String::new();
     let mut after = String::new();
     for (old_row, new_row) in matched {
+        plenora_core::avanzamento::checkpoint(1)?;
         let (status, cambiata) = match (old_row, new_row) {
             (None, Some(_)) => ("ADDED", false),
             (Some(_), None) => ("DELETED", false),
@@ -2147,6 +2261,7 @@ pub fn table_diff(
                     .zip(&right_text_columns)
                     .zip(&confronti)
                 {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     before.clear();
                     let diversa = if let Some(diversa) = confronto.diverse(old_row, new_row) {
                         if diversa {
@@ -2218,6 +2333,7 @@ pub fn table_diff(
     let mut fields = Vec::new();
     let mut columns: Vec<Arc<dyn plenora_core::arrow::array::Array>> = Vec::new();
     for (position, name) in config.left_keys.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let left_column = left.column(left_keys[position]);
         let right_column = right.column(right_keys[position]);
         // Colonne derivate (valori dei due lati): nessun metadato di campo
@@ -2230,6 +2346,7 @@ pub fn table_diff(
         columns.push(diff_values(left_column, right_column, &rows)?);
     }
     for (position, name) in compare.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let left_column = left.column(left_compare[position]);
         let right_column = right.column(right_compare[position]);
         fields.push(Field::new(
@@ -2248,6 +2365,7 @@ pub fn table_diff(
         ("_diff_columns", true, colonne_cambiate),
         ("_diff_old_values", true, valori_precedenti),
     ] {
+        plenora_core::avanzamento::checkpoint(1)?;
         fields.push(Field::new(name, DataType::Utf8, nullable));
         columns.push(Arc::new(builder.finish()));
     }
@@ -2258,6 +2376,7 @@ pub fn table_diff(
         .chain(left_compare.iter().zip(&right_compare))
         .enumerate()
     {
+        plenora_core::avanzamento::checkpoint(1)?;
         let md = plenora_core::contract::arrow_metadata::merged_geometry_metadata(
             &[left.schema().field(*l), right.schema().field(*r)],
             &[],

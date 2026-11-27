@@ -43,6 +43,14 @@
     },
     "right_suffix": {
       "type": "string"
+    },
+    "left_geometry": {
+      "type": "string",
+      "minLength": 1
+    },
+    "right_geometry": {
+      "type": "string",
+      "minLength": 1
     }
   },
   "allOf": [

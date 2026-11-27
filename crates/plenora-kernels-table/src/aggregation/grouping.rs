@@ -202,36 +202,41 @@ impl GroupAccumulator {
     }
 
     /// Apre un gruppo provvisorio e ne restituisce l'indice.
-    fn nuovo_gruppo(&mut self) -> usize {
+    fn nuovo_gruppo(&mut self) -> Result<usize> {
         let gruppo = self.gruppi();
         if self.compatta {
             self.conteggi.push(0);
         } else {
             self.lists.push(Vec::new());
             if self.lists.len() > self.soglia {
-                self.compatta_ora();
+                self.compatta_ora()?;
             }
         }
-        gruppo
+        Ok(gruppo)
     }
 
     /// Passaggio alla forma compatta: le righe sono arrivate in ordine
     /// crescente e contiguo da zero (lo verifica `aggiungi`), quindi le liste
     /// ricostruiscono l'assegnazione di ognuna delle `viste` righe.
-    fn compatta_ora(&mut self) {
+    fn compatta_ora(&mut self) -> Result<()> {
         // Capacita' per tutte le righe della scansione: niente
         // riallocazioni a raddoppio sul vettore piu' grande.
         let mut row_group = Vec::with_capacity(self.righe.max(self.viste));
         row_group.resize(self.viste, 0_usize);
         for (gruppo, rows) in self.lists.iter().enumerate() {
             for row in rows {
+                plenora_core::avanzamento::checkpoint(1)?;
                 row_group[*row] = gruppo;
             }
         }
-        self.conteggi = self.lists.iter().map(Vec::len).collect();
+        self.conteggi =
+            plenora_core::avanzamento::con_iter(self.lists.iter(), |visite_controllate| {
+                visite_controllate.map(Vec::len).collect()
+            })?;
         self.row_group = row_group;
         self.lists = Vec::new();
         self.compatta = true;
+        Ok(())
     }
 
     /// Registra `row`, la successiva della scansione, nel gruppo `gruppo`.
@@ -277,6 +282,7 @@ impl GroupAccumulator {
             let mut collocati = vec![false; lists.len()];
             let mut ordinate = Vec::with_capacity(lists.len());
             for gruppo in order {
+                plenora_core::avanzamento::checkpoint(1)?;
                 let segnato = collocati.get_mut(*gruppo).ok_or_else(invariante)?;
                 if *segnato {
                     return Err(invariante());
@@ -293,6 +299,7 @@ impl GroupAccumulator {
         let mut fine = 0_usize;
         offsets.push(fine);
         for gruppo in order {
+            plenora_core::avanzamento::checkpoint(1)?;
             let inizio = liberi.get_mut(*gruppo).ok_or_else(invariante)?;
             if *inizio != usize::MAX {
                 return Err(invariante());
@@ -308,6 +315,7 @@ impl GroupAccumulator {
         }
         let mut rows = vec![0_usize; self.row_group.len()];
         for (row, gruppo) in self.row_group.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             let prossima = liberi.get_mut(*gruppo).ok_or_else(invariante)?;
             *rows.get_mut(*prossima).ok_or_else(invariante)? = row;
             *prossima += 1;
@@ -316,6 +324,7 @@ impl GroupAccumulator {
         // un conteggio sbagliato sconfinerebbe nel gruppo successivo senza
         // uscire da `rows`.
         for (posizione, gruppo) in order.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if liberi[*gruppo] != offsets[posizione + 1] {
                 return Err(invariante());
             }
@@ -343,22 +352,41 @@ pub(in crate::aggregation) fn build_native_groups<K: Copy + Eq + std::hash::Hash
     let mut null_group: Option<usize> = None;
     let mut accumulo = GroupAccumulator::new(rows);
     for row in 0..rows {
+        plenora_core::avanzamento::checkpoint(1)?;
         let gruppo = match key_at(row) {
-            Some(key) => *lookup.entry(key).or_insert_with(|| accumulo.nuovo_gruppo()),
-            None => *null_group.get_or_insert_with(|| accumulo.nuovo_gruppo()),
+            Some(key) => match lookup.entry(key) {
+                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    *entry.insert(accumulo.nuovo_gruppo()?)
+                }
+            },
+            None => {
+                if let Some(group) = null_group {
+                    group
+                } else {
+                    let group = accumulo.nuovo_gruppo()?;
+                    null_group = Some(group);
+                    group
+                }
+            }
         };
         accumulo.aggiungi(row, gruppo)?;
     }
-    let mut keyed = lookup.into_iter().collect::<Vec<_>>();
-    if keyed.len() >= PARALLEL_THRESHOLD {
+    let mut keyed = plenora_core::avanzamento::con_iter(lookup, |visite_controllate| {
+        visite_controllate.collect::<Vec<_>>()
+    })?;
+    if plenora_core::avanzamento::attivo() {
+        plenora_core::avanzamento::ordina_instabile(&mut keyed, |a, b| Ok(cmp(&a.0, &b.0)))?;
+    } else if keyed.len() >= PARALLEL_THRESHOLD {
         keyed.par_sort_by(|left, right| cmp(&left.0, &right.0));
     } else {
         keyed.sort_by(|left, right| cmp(&left.0, &right.0));
     }
-    let order = null_group
-        .into_iter()
-        .chain(keyed.iter().map(|(_, gruppo)| *gruppo))
-        .collect::<Vec<_>>();
+    let order = plenora_core::avanzamento::con_iter(null_group, |visite_controllate| {
+        visite_controllate
+            .chain(keyed.iter().map(|(_, gruppo)| *gruppo))
+            .collect::<Vec<_>>()
+    })?;
     drop(keyed);
     accumulo.finisci(&order)
 }
@@ -525,6 +553,7 @@ impl<'a> BinaryKeyEncoder<'a> {
     pub fn encode_into(&self, row: usize, key: &mut Vec<u8>) -> Result<()> {
         key.clear();
         for column in &self.columns {
+            plenora_core::avanzamento::checkpoint(1)?;
             column.encode(row, key)?;
         }
         Ok(())
@@ -625,7 +654,11 @@ pub fn visit_key_ids_where(
     let encoder = BinaryKeyEncoder::new(batch, indices);
     let mut interner = KeyInterner::with_capacity(0);
     let mut key = Vec::new();
-    for row in (0..batch.num_rows()).filter(|row| include(*row)) {
+    for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
+        if !include(row) {
+            continue;
+        }
         encoder.encode_into(row, &mut key)?;
         let (indice, nuova) = interner.inserisci(&key);
         visita(row, indice, nuova)?;
@@ -643,7 +676,11 @@ fn visit_native_ids<K: Eq + std::hash::Hash>(
     let mut lookup: HashMap<K, usize, FastHasher> = HashMap::default();
     let mut null_id: Option<usize> = None;
     let mut prossimo = 0_usize;
-    for row in (0..rows).filter(|row| include(*row)) {
+    for row in 0..rows {
+        plenora_core::avanzamento::checkpoint(1)?;
+        if !include(row) {
+            continue;
+        }
         let mut nuova = false;
         let indice = match key_at(row) {
             Some(key) => *lookup.entry(key).or_insert_with(|| {
@@ -700,24 +737,28 @@ impl<'a> OrderColumn<'a> {
             return Ok(Self::Binary(values));
         }
         let float = array.as_any().downcast_ref::<Float64Array>();
-        let texts = representatives
-            .iter()
-            .map(|row| {
-                if let Some(values) = float {
-                    if values.is_null(*row) {
-                        return Ok(None);
-                    }
-                    let mut text = String::new();
-                    // Stessi byte di `row_key` (fmt su String e'
-                    // infallibile; l'errore resta esplicito invece di un panico).
-                    write!(text, "{}", values.value(*row)).map_err(|_| {
-                        PlenoraError::Internal("formattazione chiave di gruppo su String".into())
-                    })?;
-                    return Ok(Some(text));
-                }
-                scalar_key_string(array.as_ref(), *row)
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let texts =
+            plenora_core::avanzamento::con_iter(representatives.iter(), |visite_controllate| {
+                visite_controllate
+                    .map(|row| {
+                        if let Some(values) = float {
+                            if values.is_null(*row) {
+                                return Ok(None);
+                            }
+                            let mut text = String::new();
+                            // Stessi byte di `row_key` (fmt su String e'
+                            // infallibile; l'errore resta esplicito invece di un panico).
+                            write!(text, "{}", values.value(*row)).map_err(|_| {
+                                PlenoraError::Internal(
+                                    "formattazione chiave di gruppo su String".into(),
+                                )
+                            })?;
+                            return Ok(Some(text));
+                        }
+                        scalar_key_string(array.as_ref(), *row)
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })??;
         Ok(Self::Text(texts))
     }
 
@@ -797,7 +838,7 @@ pub(in crate::aggregation) fn build_binary_groups(
         if nuova {
             // Gli indici di chiave e i gruppi provvisori nascono insieme, uno
             // per chiave nuova: devono coincidere.
-            if accumulo.nuovo_gruppo() != gruppo {
+            if accumulo.nuovo_gruppo()? != gruppo {
                 return Err(PlenoraError::Internal(
                     "gruppo provvisorio diverso dall'indice di chiave".into(),
                 ));
@@ -831,10 +872,12 @@ pub fn canonical_key_order(
     representatives: &[usize],
 ) -> Result<Vec<usize>> {
     plenora_core::valida_arrow::batch(batch)?;
-    let order_columns = indices
-        .iter()
-        .map(|index| OrderColumn::new(batch.column(*index), representatives))
-        .collect::<Result<Vec<_>>>()?;
+    let order_columns =
+        plenora_core::avanzamento::con_iter(indices.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| OrderColumn::new(batch.column(*index), representatives))
+                .collect::<Result<Vec<_>>>()
+        })??;
     let compare = |a: &usize, b: &usize| {
         let (row_a, row_b) = (representatives[*a], representatives[*b]);
         order_columns
@@ -844,8 +887,13 @@ pub fn canonical_key_order(
             .unwrap_or(Ordering::Equal)
     };
     // Chiavi distinte per costruzione: l'ordine e' totale e deterministico.
-    let mut order = (0..representatives.len()).collect::<Vec<_>>();
-    if order.len() >= PARALLEL_THRESHOLD {
+    let mut order =
+        plenora_core::avanzamento::con_iter(0..representatives.len(), |visite_controllate| {
+            visite_controllate.collect::<Vec<_>>()
+        })?;
+    if plenora_core::avanzamento::attivo() {
+        plenora_core::avanzamento::ordina_instabile(&mut order, |a, b| Ok(compare(a, b)))?;
+    } else if order.len() >= PARALLEL_THRESHOLD {
         order.par_sort_by(compare);
     } else {
         order.sort_by(compare);
@@ -905,13 +953,20 @@ pub(in crate::aggregation) fn map_groups<T>(
 where
     T: Send,
 {
-    if parallel {
+    if parallel && !plenora_core::avanzamento::attivo() {
         (0..groups.len())
             .into_par_iter()
             .map(|gruppo| f(groups.get(gruppo)))
             .collect()
     } else {
-        groups.iter().map(f).collect()
+        plenora_core::avanzamento::con_iter(groups.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|rows| {
+                    plenora_core::avanzamento::checkpoint(1)?;
+                    f(rows)
+                })
+                .collect()
+        })?
     }
 }
 
@@ -933,6 +988,7 @@ pub(in crate::aggregation) fn build_partitions(
     let mut lookup: HashMap<Option<Cow<'_, str>>, usize, FastHasher> = HashMap::default();
     let mut partitions: Vec<(Option<Cow<'_, str>>, Vec<usize>)> = Vec::new();
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let key = source
             .as_ref()
             .map(|source| source.value(row))
@@ -946,7 +1002,11 @@ pub(in crate::aggregation) fn build_partitions(
         }
     }
     // Le chiavi sono univoche: l'ordinamento e' esatto e deterministico.
-    partitions.sort_by(|left, right| left.0.cmp(&right.0));
+    if plenora_core::avanzamento::attivo() {
+        plenora_core::avanzamento::ordina_instabile(&mut partitions, |a, b| Ok(a.0.cmp(&b.0)))?;
+    } else {
+        partitions.sort_by(|left, right| left.0.cmp(&right.0));
+    }
     Ok(partitions)
 }
 
@@ -963,19 +1023,22 @@ pub(in crate::aggregation) fn scatter_partitions<T: Copy + Send + Sync>(
     compute: impl Fn(&[usize]) -> Result<Vec<Option<T>>> + Sync,
 ) -> Result<()> {
     let parallel = batch.num_rows() >= PARALLEL_THRESHOLD && partitions.len() > 1;
-    let partials = if parallel {
+    let partials = if parallel && !plenora_core::avanzamento::attivo() {
         partitions
             .par_iter()
             .map(|(_, rows)| compute(rows))
             .collect::<Result<Vec<_>>>()?
     } else {
-        partitions
-            .iter()
-            .map(|(_, rows)| compute(rows))
-            .collect::<Result<Vec<_>>>()?
+        plenora_core::avanzamento::con_iter(partitions.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|(_, rows)| compute(rows))
+                .collect::<Result<Vec<_>>>()
+        })??
     };
     for ((_, rows), values) in partitions.iter().zip(&partials) {
+        plenora_core::avanzamento::checkpoint(1)?;
         for (row, value) in rows.iter().zip(values) {
+            plenora_core::avanzamento::checkpoint(1)?;
             output[*row] = *value;
         }
     }
@@ -990,7 +1053,7 @@ mod tests {
     fn accumulo(assegnazione: &[usize], gruppi: usize) -> GroupAccumulator {
         let mut accumulo = GroupAccumulator::new(assegnazione.len());
         for _ in 0..gruppi {
-            accumulo.nuovo_gruppo();
+            accumulo.nuovo_gruppo().expect("gruppo");
         }
         for (row, gruppo) in assegnazione.iter().enumerate() {
             accumulo.aggiungi(row, *gruppo).expect("aggiungi");
@@ -1048,7 +1111,7 @@ mod tests {
         }
         // Righe non contigue o gruppo inesistente: errore esplicito.
         let mut accumulo = GroupAccumulator::new(4);
-        accumulo.nuovo_gruppo();
+        accumulo.nuovo_gruppo().expect("gruppo");
         assert_rifiuto!(
             accumulo.aggiungi(1, 0),
             plenora_core::ErrorCategory::Internal,

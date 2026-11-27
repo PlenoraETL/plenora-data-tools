@@ -32,6 +32,7 @@ pub(in crate::analyze) fn analyze_lookup(
     // I valori del mapping e il default finiscono nelle celle: testi della
     // config entro `max_string_bytes`.
     for valore in config.mapping.values() {
+        plenora_core::avanzamento::checkpoint(1)?;
         check_json_text(op, valore, limits.max_string_bytes, "mapping")?;
     }
     check_json_text(op, &config.default, limits.max_string_bytes, "default")?;
@@ -81,6 +82,7 @@ pub(in crate::analyze) fn analyze_bin(
             );
         }
         for label in labels {
+            plenora_core::avanzamento::checkpoint(1)?;
             check_text_len(op, label, limits.max_string_bytes, "labels")?;
         }
     }
@@ -136,6 +138,7 @@ pub(in crate::analyze) fn analyze_flatten_json(
     }
     let mut produced = Vec::with_capacity(config.output_columns.len());
     for name in &config.output_columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !name.starts_with(&prefix) {
             return contract_error(
                 op,

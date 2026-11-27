@@ -84,6 +84,7 @@ pub fn prepare(mut fields: Vec<Field>, mut metadata: HashMap<String, String>) ->
     // Identita' pubbliche duplicate da ingressi distinti diventano nuove identita'.
     let mut reserved = BTreeSet::new();
     for field in &fields {
+        plenora_core::avanzamento::checkpoint(1)?;
         if let Some(id) = field
             .metadata()
             .get(plenora_core::contract::arrow_metadata::PLENORA_FIELD_ID_KEY)
@@ -96,6 +97,7 @@ pub fn prepare(mut fields: Vec<Field>, mut metadata: HashMap<String, String>) ->
     }
     let mut seen = BTreeSet::new();
     for field in &mut fields {
+        plenora_core::avanzamento::checkpoint(1)?;
         let old = field
             .metadata()
             .get(plenora_core::contract::arrow_metadata::PLENORA_FIELD_ID_KEY)
@@ -163,7 +165,9 @@ pub fn vertical(
 ) -> Result<Schema> {
     let mut mapping = Vec::new();
     for (i, input) in inputs.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         for (output, field) in fields.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if let Ok(source) = input.index_of(field.name()) {
                 mapping.push((i, source, output));
             }

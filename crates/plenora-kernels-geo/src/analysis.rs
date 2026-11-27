@@ -12,7 +12,6 @@ use crate::margine::{MargineMemoria, TettoRisultati};
 use crate::ValidazioneProtetta as _;
 use geo::algorithm::line_measures::{Distance, Euclidean};
 use geo::{BoundingRect, CoordsIter, Geometry, LineString, Polygon};
-use rayon::prelude::*;
 use rstar::{PointDistance, RTree, RTreeObject, AABB};
 use thiserror::Error;
 
@@ -38,6 +37,9 @@ pub struct NearestMatch {
 /// delle geometrie.
 #[derive(Debug, Error)]
 pub enum AnalysisError {
+    /// Interruzione cooperativa del passo.
+    #[error(transparent)]
+    Avanzamento(#[from] plenora_core::avanzamento::Interruzione),
     /// Un errore del join spaziale su cui poggiano [`within_indexes`] e
     /// [`count_points_in_polygons`], invariato.
     #[error(transparent)]
@@ -101,6 +103,7 @@ fn validate_geometries(
     side: &'static str,
 ) -> Result<(), AnalysisError> {
     for (index, geometry) in geometries.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let Some(geometry) = geometry else {
             continue;
         };
@@ -188,17 +191,22 @@ fn minimum_distances_impl(
         validate_geometries(left, "left")?;
         validate_geometries(right, "right")?;
     }
-    let usable_right: Vec<_> = right
-        .iter()
-        .filter_map(Option::as_ref)
-        .filter(|geometry| geometry.coords_count() > 0)
-        .collect();
-    let comparisons = u64::try_from(left.iter().flatten().count())
-        .map_err(|_| AnalysisError::IndexOverflow)?
-        .checked_mul(u64::try_from(usable_right.len()).map_err(|_| AnalysisError::IndexOverflow)?)
-        .ok_or(AnalysisError::WorkLimitExceeded {
-            limit: max_comparisons,
+    let usable_right: Vec<_> =
+        plenora_core::avanzamento::con_iter(right.iter(), |visite_controllate| {
+            visite_controllate
+                .filter_map(Option::as_ref)
+                .filter(|geometry| geometry.coords_count() > 0)
+                .collect()
         })?;
+    let comparisons = u64::try_from(plenora_core::avanzamento::con_iter(
+        left.iter(),
+        |visite_controllate| visite_controllate.flatten().count(),
+    )?)
+    .map_err(|_| AnalysisError::IndexOverflow)?
+    .checked_mul(u64::try_from(usable_right.len()).map_err(|_| AnalysisError::IndexOverflow)?)
+    .ok_or(AnalysisError::WorkLimitExceeded {
+        limit: max_comparisons,
+    })?;
     if comparisons > max_comparisons {
         return Err(AnalysisError::WorkLimitExceeded {
             limit: max_comparisons,
@@ -206,9 +214,8 @@ fn minimum_distances_impl(
     }
 
     // Primo errore in ordine di riga (collect sequenziale dei `Result`).
-    let per_riga: Vec<Result<Option<f64>, AnalysisError>> = left
-        .par_iter()
-        .map(|geometry| {
+    let per_riga: Vec<Result<Option<f64>, AnalysisError>> =
+        crate::arrow_adapter::map_indexed(left, |_, geometry| {
             let Some(geometry) = geometry.as_ref() else {
                 return Ok(None);
             };
@@ -218,13 +225,15 @@ fn minimum_distances_impl(
             // Stesso ordine e stessa riduzione di `reduce(f64::min)`.
             let mut minimo: Option<f64> = None;
             for right in &usable_right {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 let distanza = distanza_protetta(geometry, right)?;
                 minimo = Some(minimo.map_or(distanza, |attuale| attuale.min(distanza)));
             }
             Ok(minimo)
-        })
-        .collect();
-    per_riga.into_iter().collect()
+        })?;
+    plenora_core::avanzamento::con_iter(per_riga, |visite_controllate| {
+        visite_controllate.collect()
+    })?
 }
 
 /// Il vicino piu' prossimo esatto di ogni riga sinistra fra le righe destre:
@@ -363,37 +372,40 @@ fn nearest_matches_impl(
         validate_geometries(left, "left")?;
         validate_geometries(right, "right")?;
     }
-    let usable_right: Vec<_> = right
-        .iter()
-        .enumerate()
-        .filter_map(|(index, geometry)| {
-            geometry
-                .as_ref()
-                .filter(|value| value.coords_count() > 0)
-                .map(|value| (index, value))
-        })
-        .collect();
-    let comparisons = u64::try_from(left.iter().flatten().count())
-        .map_err(|_| AnalysisError::IndexOverflow)?
-        .checked_mul(u64::try_from(usable_right.len()).map_err(|_| AnalysisError::IndexOverflow)?)
-        .ok_or(AnalysisError::WorkLimitExceeded {
-            limit: max_comparisons,
+    let usable_right: Vec<_> =
+        plenora_core::avanzamento::con_iter(right.iter(), |visite_controllate| {
+            visite_controllate
+                .enumerate()
+                .filter_map(|(index, geometry)| {
+                    geometry
+                        .as_ref()
+                        .filter(|value| value.coords_count() > 0)
+                        .map(|value| (index, value))
+                })
+                .collect()
         })?;
+    let comparisons = u64::try_from(plenora_core::avanzamento::con_iter(
+        left.iter(),
+        |visite_controllate| visite_controllate.flatten().count(),
+    )?)
+    .map_err(|_| AnalysisError::IndexOverflow)?
+    .checked_mul(u64::try_from(usable_right.len()).map_err(|_| AnalysisError::IndexOverflow)?)
+    .ok_or(AnalysisError::WorkLimitExceeded {
+        limit: max_comparisons,
+    })?;
     if comparisons > max_comparisons {
         return Err(AnalysisError::WorkLimitExceeded {
             limit: max_comparisons,
         });
     }
 
-    let indice = IndiceVicini::nuovo(&usable_right);
+    let indice = IndiceVicini::nuovo(&usable_right)?;
     let result_count = AtomicU64::new(0);
     // Determinismo: i `Result` sono raccolti per riga (ordine preservato) e
     // il primo errore IN ORDINE DI RIGA e' selezionato dal collect
     // sequenziale; il collect parallelo diretto sarebbe non deterministico.
-    let groups: Vec<Result<Vec<NearestMatch>, AnalysisError>> = left
-        .par_iter()
-        .enumerate()
-        .map(|(left_index, geometry)| {
+    let groups: Vec<Result<Vec<NearestMatch>, AnalysisError>> =
+        crate::arrow_adapter::map_indexed(left, |left_index, geometry| {
             let Some(geometry) = geometry.as_ref().filter(|value| value.coords_count() > 0) else {
                 return Ok(Vec::new());
             };
@@ -466,26 +478,27 @@ fn nearest_matches_impl(
                         "i due giri dei vicini non trovano gli stessi pari",
                     ));
                 }
-                trovati.sort_unstable_by_key(|trovato| trovato.right);
+                plenora_core::avanzamento::ordina(&mut trovati, |a, b| a.right.cmp(&b.right))?;
             }
             Ok(trovati)
-        })
-        .collect();
+        })?;
     // Quale riga supera `max_results` dipende dall'ordine dei thread (il
     // contatore e' condiviso), l'esistenza del superamento no: ogni altro
     // errore vince quindi sul limite dei risultati, il primo in ordine di
     // riga, e l'esito resta deterministico.
     // Capacita' esatta: anche il risultato e' nel conto per abbinamento.
-    let totale = groups
-        .iter()
-        .map(|group| group.as_ref().map_or(0, Vec::len))
-        .sum();
+    let totale = plenora_core::avanzamento::con_iter(groups.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|group| group.as_ref().map_or(0, Vec::len))
+            .sum()
+    })?;
     let mut matches = Vec::new();
     matches
         .try_reserve_exact(totale)
         .map_err(|_| AnalysisError::CalcoloNonConcluso("allocazione dei vicini"))?;
     let mut limite_superato = None;
     for group in groups {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         match group {
             Ok(group) => matches.extend(group),
             Err(
@@ -570,11 +583,12 @@ struct IndiceVicini {
 }
 
 impl IndiceVicini {
-    fn nuovo(usable_right: &[(usize, &Geometry<f64>)]) -> Self {
+    fn nuovo(usable_right: &[(usize, &Geometry<f64>)]) -> Result<Self, AnalysisError> {
         let mut involucri = Vec::new();
         let mut sempre = Vec::new();
         let mut modulo_right = 0.0_f64;
         for (posizione, (_, geometria)) in usable_right.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             match involucro_regolare(geometria) {
                 Some((envelope, modulo)) => {
                     modulo_right = modulo_right.max(modulo);
@@ -586,12 +600,22 @@ impl IndiceVicini {
                 None => sempre.push(posizione),
             }
         }
-        Self {
-            albero: RTree::bulk_load(involucri),
+        let albero = if plenora_core::avanzamento::attivo() {
+            let mut albero = RTree::new();
+            for involucro in involucri {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
+                albero.insert(involucro);
+            }
+            albero
+        } else {
+            RTree::bulk_load(involucri)
+        };
+        Ok(Self {
+            albero,
             sempre,
             modulo_right,
             totale: usable_right.len(),
-        }
+        })
     }
 
     /// Visita le posizioni di [`Self::candidati`] (lo stesso insieme, ogni
@@ -611,7 +635,10 @@ impl IndiceVicini {
         mut visita: impl FnMut(usize) -> Result<(), AnalysisError>,
     ) -> Result<(), AnalysisError> {
         let tutti = |visita: &mut dyn FnMut(usize) -> Result<(), AnalysisError>| {
-            (0..self.totale).try_for_each(visita)
+            (0..self.totale).try_for_each(|i| {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
+                visita(i)
+            })
         };
         let Some((involucro, modulo_left)) = involucro_regolare(geometria) else {
             return tutti(&mut visita);
@@ -639,10 +666,12 @@ impl IndiceVicini {
         );
         let mut primo_visto = false;
         for candidato in self.albero.locate_in_envelope_intersecting(&finestra) {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             primo_visto |= candidato.posizione == primo.posizione;
             visita(candidato.posizione)?;
         }
         for posizione in &self.sempre {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             visita(*posizione)?;
         }
         if !primo_visto {
@@ -772,7 +801,9 @@ pub fn within_indexes(
     max_pairs: u64,
 ) -> Result<Vec<u64>, AnalysisError> {
     let pairs = spatial_join_nullable(left, right, JoinPredicate::Within, max_pairs)?;
-    let mut indexes: Vec<_> = pairs.into_iter().map(|pair| pair.left).collect();
+    let mut indexes: Vec<_> = plenora_core::avanzamento::con_iter(pairs, |visite_controllate| {
+        visite_controllate.map(|pair| pair.left).collect()
+    })?;
     indexes.dedup();
     Ok(indexes)
 }
@@ -813,7 +844,9 @@ pub fn within_indexes_validated_con_margine(
         max_pairs,
         margine,
     )?;
-    let mut indexes: Vec<_> = pairs.into_iter().map(|pair| pair.left).collect();
+    let mut indexes: Vec<_> = plenora_core::avanzamento::con_iter(pairs, |visite_controllate| {
+        visite_controllate.map(|pair| pair.left).collect()
+    })?;
     indexes.dedup();
     Ok(indexes)
 }
@@ -843,6 +876,7 @@ pub fn count_points_in_polygons(
     let pairs = spatial_join_nullable(points, polygons, JoinPredicate::Within, max_pairs)?;
     let mut counts = vec![0_u64; polygons.len()];
     for pair in pairs {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let index = usize::try_from(pair.right).map_err(|_| AnalysisError::IndexOverflow)?;
         counts[index] = counts[index]
             .checked_add(1)
@@ -900,6 +934,7 @@ pub fn count_points_in_polygons_validated_con_margine(
     )?;
     let mut counts = vec![0_u64; polygons.len()];
     for pair in pairs {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let index = usize::try_from(pair.right).map_err(|_| AnalysisError::IndexOverflow)?;
         counts[index] = counts[index]
             .checked_add(1)

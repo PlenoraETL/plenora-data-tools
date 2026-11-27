@@ -119,6 +119,7 @@ fn prepare_elements(
     let mut elements = Vec::with_capacity(geometries.len());
     let mut envelopes = Vec::with_capacity(geometries.len());
     for (index, geometry) in geometries.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let Some(geometry) = geometry else {
             elements.push(None);
             continue;
@@ -163,6 +164,7 @@ fn candidate_pairs(
     };
     let mut totale = 0_usize;
     for (a, element) in elements.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         if let Some(element) = element {
             totale = totale.saturating_add(altri(a, element).count());
         }
@@ -179,6 +181,7 @@ fn candidate_pairs(
         .try_reserve_exact(totale)
         .map_err(|_| ExtensionError::Internal("allocazione delle coppie candidate"))?;
     for (a, element) in elements.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let Some(element) = element else {
             continue;
         };
@@ -268,19 +271,22 @@ fn coverage_validate_elements(
     let mut issues = Vec::new();
     // Gli elementi preparati (copie degli ingressi, in un vettore a
     // capacita' esatta: `prepare_elements`) restano vivi per tutto il kernel.
-    let byte_elementi = elements.iter().fold(
-        u64::try_from(
-            elements
-                .len()
-                .saturating_mul(std::mem::size_of::<Option<CoverageElement>>()),
-        )
-        .unwrap_or(u64::MAX),
-        |totale, element| {
-            totale.saturating_add(element.as_ref().map_or(0, |element| {
-                crate::margine::byte_multipoligono(&element.polygons)
-            }))
-        },
-    );
+    let byte_elementi =
+        plenora_core::avanzamento::con_iter(elements.iter(), |visite_controllate| {
+            visite_controllate.fold(
+                u64::try_from(
+                    elements
+                        .len()
+                        .saturating_mul(std::mem::size_of::<Option<CoverageElement>>()),
+                )
+                .unwrap_or(u64::MAX),
+                |totale, element| {
+                    totale.saturating_add(element.as_ref().map_or(0, |element| {
+                        crate::margine::byte_multipoligono(&element.polygons)
+                    }))
+                },
+            )
+        })?;
     margine
         .verifica(byte_elementi)
         .map_err(ExtensionError::MargineMemoria)?;
@@ -307,6 +313,7 @@ fn coverage_validate_elements(
         .aggiungi_senza_uscita(0)
         .map_err(ExtensionError::MargineMemoria)?;
     for (a, b) in pairs {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let left = &elements[a]
             .as_ref()
             .ok_or(ExtensionError::Internal("coppia indicizzata"))?
@@ -384,7 +391,10 @@ pub fn coverage_validate(
     max_issues: usize,
     precision: Precision,
 ) -> Result<Vec<CoverageIssue>, ExtensionError> {
-    let refs: Vec<Option<Geometry<f64>>> = geometries.iter().cloned().map(Some).collect();
+    let refs: Vec<Option<Geometry<f64>>> =
+        plenora_core::avanzamento::con_iter(geometries.iter(), |visite_controllate| {
+            visite_controllate.cloned().map(Some).collect()
+        })?;
     coverage_validate_nullable(&refs, tolerance, max_issues, precision)
 }
 
@@ -509,21 +519,24 @@ pub fn coverage_validate_rows_con_margine(
     plenora_core::valida_arrow::array(cells)?;
     let geometries = map_nullable(cells, |payload| decode_geometry_cell(payload).map(Some))?;
     // Le geometrie decodificate restano vive per tutto il kernel.
-    let decodificate = geometries.iter().fold(
-        u64::try_from(
-            geometries
-                .capacity()
-                .saturating_mul(std::mem::size_of::<Option<Geometry<f64>>>()),
-        )
-        .unwrap_or(u64::MAX),
-        |totale, geometria| {
-            totale.saturating_add(
-                geometria
-                    .as_ref()
-                    .map_or(0, crate::margine::byte_heap_geometria),
+    let decodificate =
+        plenora_core::avanzamento::con_iter(geometries.iter(), |visite_controllate| {
+            visite_controllate.fold(
+                u64::try_from(
+                    geometries
+                        .capacity()
+                        .saturating_mul(std::mem::size_of::<Option<Geometry<f64>>>()),
+                )
+                .unwrap_or(u64::MAX),
+                |totale, geometria| {
+                    totale.saturating_add(
+                        geometria
+                            .as_ref()
+                            .map_or(0, crate::margine::byte_heap_geometria),
+                    )
+                },
             )
-        },
-    );
+        })?;
     margine
         .verifica(decodificate)
         .map_err(|superato| coverage_error(&ExtensionError::MargineMemoria(superato)))?;
@@ -536,18 +549,19 @@ pub fn coverage_validate_rows_con_margine(
         margine,
     )
     .map_err(|error| coverage_error(&error))?;
-    issues
-        .iter()
-        .map(|issue| {
-            Ok(CoverageIssueRow {
-                issue_type: issue.issue_type.name(),
-                index_a: issue.index_a,
-                index_b: issue.index_b,
-                area: issue.area,
-                wkb: encode_geometry(&issue.geometry)?,
+    plenora_core::avanzamento::con_iter(issues.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|issue| {
+                Ok(CoverageIssueRow {
+                    issue_type: issue.issue_type.name(),
+                    index_a: issue.index_a,
+                    index_b: issue.index_b,
+                    area: issue.area,
+                    wkb: encode_geometry(&issue.geometry)?,
+                })
             })
-        })
-        .collect()
+            .collect()
+    })?
 }
 
 // ---------------------------------------------------------------------------
@@ -647,7 +661,10 @@ pub fn shared_paths(
     tolerance: f64,
     min_length: f64,
 ) -> Result<Vec<SharedPath>, ExtensionError> {
-    let refs: Vec<Option<Geometry<f64>>> = geometries.iter().cloned().map(Some).collect();
+    let refs: Vec<Option<Geometry<f64>>> =
+        plenora_core::avanzamento::con_iter(geometries.iter(), |visite_controllate| {
+            visite_controllate.cloned().map(Some).collect()
+        })?;
     shared_paths_nullable(&refs, tolerance, min_length)
 }
 
@@ -674,6 +691,7 @@ pub fn shared_paths_nullable(
     let mut paths = Vec::new();
     let pairs = protetto(|| candidate_pairs(&elements, &tree, MargineMemoria::ILLIMITATO))??;
     for (a, b) in pairs {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let left = &elements[a]
             .as_ref()
             .ok_or(ExtensionError::Internal("coppia indicizzata"))?
@@ -683,7 +701,10 @@ pub fn shared_paths_nullable(
             .ok_or(ExtensionError::Internal("coppia indicizzata"))?
             .polygons;
         let segments = protetto(|| shared_boundary_segments(left, right, tolerance))?;
-        let shared_length: f64 = segments.iter().map(segment_length).sum();
+        let shared_length: f64 =
+            plenora_core::avanzamento::con_iter(segments.iter(), |visite_controllate| {
+                visite_controllate.map(segment_length).sum()
+            })?;
         if shared_length < min_length || shared_length == 0.0 {
             continue;
         }
@@ -691,12 +712,14 @@ pub fn shared_paths_nullable(
             let segment = segments[0];
             Geometry::LineString(LineString::new(vec![segment.start, segment.end]))
         } else {
-            Geometry::MultiLineString(MultiLineString::new(
-                segments
-                    .iter()
-                    .map(|segment| LineString::new(vec![segment.start, segment.end]))
-                    .collect(),
-            ))
+            Geometry::MultiLineString(MultiLineString::new(plenora_core::avanzamento::con_iter(
+                segments.iter(),
+                |visite_controllate| {
+                    visite_controllate
+                        .map(|segment| LineString::new(vec![segment.start, segment.end]))
+                        .collect()
+                },
+            )?))
         };
         geometry.validazione_protetta().map_err(|esito| {
             esito.separa(
@@ -755,17 +778,18 @@ pub fn shared_paths_rows(
     let geometries = map_nullable(cells, |payload| decode_geometry_cell(payload).map(Some))?;
     let paths = shared_paths_nullable(&geometries, tolerance, min_length)
         .map_err(|error| shared_paths_error(&error))?;
-    paths
-        .iter()
-        .map(|path| {
-            Ok(SharedPathRow {
-                index_a: path.index_a,
-                index_b: path.index_b,
-                shared_length: path.shared_length,
-                wkb: encode_geometry(&path.geometry)?,
+    plenora_core::avanzamento::con_iter(paths.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|path| {
+                Ok(SharedPathRow {
+                    index_a: path.index_a,
+                    index_b: path.index_b,
+                    shared_length: path.shared_length,
+                    wkb: encode_geometry(&path.geometry)?,
+                })
             })
-        })
-        .collect()
+            .collect()
+    })?
 }
 
 #[deny(clippy::disallowed_methods)]

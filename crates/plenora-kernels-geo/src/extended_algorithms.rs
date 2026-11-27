@@ -32,6 +32,9 @@ use thiserror::Error;
 /// o valori delle righe.
 #[derive(Debug, Error)]
 pub enum ExtendedAlgorithmError {
+    /// Interruzione cooperativa del passo.
+    #[error(transparent)]
+    Avanzamento(#[from] plenora_core::avanzamento::Interruzione),
     /// Un parametro fuori dal suo dominio: `name` lo nomina, `reason` dice
     /// quale vincolo viola.
     #[error("parametro {name} non valido: {reason}")]
@@ -163,6 +166,7 @@ fn checked_densified_line_count(
     }
     let mut total = 1_u64;
     for segment in line.lines() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let dx = segment.end.x - segment.start.x;
         let dy = segment.end.y - segment.start.y;
         let length = dx.hypot(dy);
@@ -200,6 +204,7 @@ fn densified_count(
         Geometry::Polygon(polygon) => {
             let mut total = checked_densified_line_count(polygon.exterior(), max_segment_length)?;
             for ring in polygon.interiors() {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 total = total
                     .checked_add(checked_densified_line_count(ring, max_segment_length)?)
                     .ok_or(ExtendedAlgorithmError::IndexOverflow)?;
@@ -433,14 +438,15 @@ pub fn delaunay(
             limit: max_triangles,
         });
     }
-    triangoli
-        .into_iter()
-        .map(|triangle| {
-            let polygon = triangle.to_polygon();
-            validate_output(Geometry::Polygon(polygon.clone()))?;
-            Ok(polygon)
-        })
-        .collect()
+    plenora_core::avanzamento::con_iter(triangoli, |visite_controllate| {
+        visite_controllate
+            .map(|triangle| {
+                let polygon = triangle.to_polygon();
+                validate_output(Geometry::Polygon(polygon.clone()))?;
+                Ok(polygon)
+            })
+            .collect()
+    })?
 }
 
 /// Le facce interne come triangoli nell'ordine canonico di [`delaunay`]:
@@ -580,6 +586,7 @@ pub fn line_substring(
     let mut coordinates = vec![start.0];
     let mut traversed = 0.0;
     for segment in line.lines() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let segment_length =
             (segment.end.x - segment.start.x).hypot(segment.end.y - segment.start.y);
         traversed += segment_length;
@@ -792,12 +799,12 @@ pub fn geodesic_area_m2(
         Geometry::MultiPolygon(MultiPolygon(polygons)) => polygons,
         _ => &[],
     };
-    if poligoni
-        .iter()
-        .flat_map(|polygon| std::iter::once(polygon.exterior()).chain(polygon.interiors()))
-        .flat_map(LineString::lines)
-        .any(|lato| (lato.end.x - lato.start.x).abs() >= 180.0)
-    {
+    if plenora_core::avanzamento::con_iter(poligoni.iter(), |visite_controllate| {
+        visite_controllate
+            .flat_map(|polygon| std::iter::once(polygon.exterior()).chain(polygon.interiors()))
+            .flat_map(LineString::lines)
+            .any(|lato| (lato.end.x - lato.start.x).abs() >= 180.0)
+    })? {
         return Err(ExtendedAlgorithmError::InvalidInput(
             "lato di almeno 180 gradi di longitudine (antimeridiano o polo): interno ambiguo"
                 .to_owned(),
@@ -807,10 +814,12 @@ pub fn geodesic_area_m2(
     // l'esterno, parti disgiunte) deve essere quella del piano lon/lat, dove
     // la validazione OGC l'ha verificata: altrimenti l'area sommerebbe o
     // sottrarrebbe regioni sbagliate, in silenzio.
-    let anelli: Vec<&LineString<f64>> = poligoni
-        .iter()
-        .flat_map(|polygon| std::iter::once(polygon.exterior()).chain(polygon.interiors()))
-        .collect();
+    let anelli: Vec<&LineString<f64>> =
+        plenora_core::avanzamento::con_iter(poligoni.iter(), |visite_controllate| {
+            visite_controllate
+                .flat_map(|polygon| std::iter::once(polygon.exterior()).chain(polygon.interiors()))
+                .collect()
+        })?;
     protetto(|| crate::geodetica::verifica_topologia_geodetica(&anelli, ellissoide))?
         .map_err(|motivo| ExtendedAlgorithmError::InvalidInput(motivo.to_owned()))?;
     let area = match geometry {
@@ -820,14 +829,22 @@ pub fn geodesic_area_m2(
         }
         Geometry::MultiPolygon(MultiPolygon(polygons)) => {
             // Stessa somma di prima (`Iterator::sum`), sui valori protetti.
-            let aree = polygons
-                .iter()
-                .map(|polygon| {
-                    protetto(|| area_poligono(&polygon.orient(Direction::Default), ellissoide))?
-                        .map_err(|motivo| ExtendedAlgorithmError::InvalidInput(motivo.to_owned()))
-                })
-                .collect::<Result<Vec<f64>, _>>()?;
-            aree.into_iter().sum()
+            let aree =
+                plenora_core::avanzamento::con_iter(polygons.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(|polygon| {
+                            protetto(|| {
+                                area_poligono(&polygon.orient(Direction::Default), ellissoide)
+                            })?
+                            .map_err(|motivo| {
+                                ExtendedAlgorithmError::InvalidInput(motivo.to_owned())
+                            })
+                        })
+                        .collect::<Result<Vec<f64>, _>>()
+                })??;
+            plenora_core::avanzamento::con_iter(aree, |visite_controllate| {
+                visite_controllate.sum()
+            })?
         }
         _ => {
             return Err(ExtendedAlgorithmError::UnsupportedGeometry {
@@ -1126,6 +1143,7 @@ pub fn line_merge(
     // l'ordine delle linee, non l'hash.
     let mut adjacency: HashMap<EndpointKey, Vec<usize>> = HashMap::new();
     for line in lines {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let start = EndpointKey::new(line.0[0]);
         let end = EndpointKey::new(
             *line
@@ -1144,6 +1162,7 @@ pub fn line_merge(
     let mut used = vec![false; edges.len()];
     let mut output = Vec::new();
     for index in 0..edges.len() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         if used[index] {
             continue;
         }
@@ -1167,6 +1186,7 @@ pub fn line_merge(
         }
     }
     for index in 0..edges.len() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         if used[index] {
             continue;
         }
@@ -1184,6 +1204,7 @@ pub fn line_merge(
         });
     }
     for line in &output {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         validate_output(Geometry::LineString(line.clone()))?;
     }
     Ok(output)
@@ -1200,22 +1221,26 @@ fn splitter_primitives(
         Geometry::LineString(line) => lines.extend(line.lines()),
         Geometry::MultiLineString(multi) => {
             for line in &multi.0 {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 lines.extend(line.lines());
             }
         }
         Geometry::Polygon(polygon) => {
             lines.extend(polygon.exterior().lines());
             for ring in polygon.interiors() {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 lines.extend(ring.lines());
             }
         }
         Geometry::MultiPolygon(multi) => {
             for polygon in &multi.0 {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 splitter_primitives(&Geometry::Polygon(polygon.clone()), points, lines)?;
             }
         }
         Geometry::GeometryCollection(collection) => {
             for child in &collection.0 {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 splitter_primitives(child, points, lines)?;
             }
         }
@@ -1464,6 +1489,7 @@ pub fn split_line(
     #[allow(clippy::suboptimal_flops)]
     let query_tolerance = (tolerance + coordinate_scale * f64::EPSILON * 16.0).min(f64::MAX);
     for point in points {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let envelope = expanded_point_envelope(point, query_tolerance);
         let vicini: Vec<&IndexedSegment> = protetto(|| {
             source_tree
@@ -1476,19 +1502,23 @@ pub fn split_line(
             }),
         );
     }
-    let splitter_indexed: Vec<IndexedSegment> = splitter_segments
-        .iter()
-        .copied()
-        .map(|line| IndexedSegment::new(line, 0.0))
-        .collect();
+    let splitter_indexed: Vec<IndexedSegment> =
+        plenora_core::avanzamento::con_iter(splitter_segments.iter(), |visite_controllate| {
+            visite_controllate
+                .copied()
+                .map(|line| IndexedSegment::new(line, 0.0))
+                .collect()
+        })?;
     let splitter_tree = protetto(|| RTree::bulk_load(splitter_indexed))?;
     for source_segment in &source_segments {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let incroci: Vec<&IndexedSegment> = protetto(|| {
             splitter_tree
                 .locate_in_envelope_intersecting(&source_segment.envelope)
                 .collect()
         })?;
         for splitter_segment in incroci {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             let (sorgente, taglio) = (source_segment.line, splitter_segment.line);
             match protetto(|| line_intersection(sorgente, taglio))? {
                 Some(LineIntersection::SinglePoint { intersection, .. }) => {
@@ -1539,6 +1569,7 @@ pub fn split_line(
     boundaries.push(1.0);
     let mut output = Vec::with_capacity(boundaries.len() - 1);
     for window in boundaries.windows(2) {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let Some(piece) = line_substring(source, window[0], window[1])? else {
             continue;
         };
@@ -1547,10 +1578,12 @@ pub fn split_line(
         };
         output.push(piece);
     }
-    let output_length: f64 = output
-        .iter()
-        .map(|line| protetto(|| Euclidean.length(line)))
-        .collect::<Result<Vec<f64>, _>>()?
+    let output_length: f64 =
+        plenora_core::avanzamento::con_iter(output.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|line| protetto(|| Euclidean.length(line)))
+                .collect::<Result<Vec<f64>, _>>()
+        })??
         .into_iter()
         .sum();
     let allowed_error = total_length.abs().max(1.0) * 1e-10;

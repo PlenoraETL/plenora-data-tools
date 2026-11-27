@@ -51,6 +51,7 @@ impl DropColumns {
         }
         let mut visti = HashSet::new();
         for name in &self.columns {
+            plenora_core::avanzamento::checkpoint(1)?;
             if !visti.insert(name.as_str()) {
                 return Err(PlenoraError::InvalidPlan(format!(
                     "columns: colonna ripetuta: {name}"
@@ -78,10 +79,14 @@ pub fn drop_columns(batch: &RecordBatch, config: &DropColumns) -> Result<RecordB
     plenora_core::valida_arrow::batch(batch)?;
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
-    let removed: HashSet<&str> = config.columns.iter().map(String::as_str).collect();
+    let removed: HashSet<&str> =
+        plenora_core::avanzamento::con_iter(config.columns.iter(), |visite_controllate| {
+            visite_controllate.map(String::as_str).collect()
+        })?;
     let mut fields = Vec::new();
     let mut columns = Vec::new();
     for (field, column) in batch.schema().fields().iter().zip(batch.columns()) {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !removed.contains(field.name().as_str()) {
             fields.push(field.as_ref().clone());
             columns.push(Arc::clone(column));
@@ -128,6 +133,7 @@ pub fn select_columns(batch: &RecordBatch, config: &SelectColumns) -> Result<Rec
     let mut fields = Vec::with_capacity(config.columns.len());
     let mut columns = Vec::with_capacity(config.columns.len());
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !seen.insert(name.as_str()) {
             return Err(PlenoraError::InvalidPlan(format!(
                 "colonna ripetuta nella proiezione: {name}"
@@ -464,6 +470,7 @@ pub fn align_schema(batch: &RecordBatch, config: &AlignSchema) -> Result<RecordB
     let mut fields = Vec::with_capacity(config.columns.len());
     let mut columns: Vec<ArrayRef> = Vec::with_capacity(config.columns.len());
     for declared in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         validate_output_name(&declared.name)?;
         if !seen.insert(declared.name.as_str()) {
             return Err(PlenoraError::InvalidPlan(format!(
@@ -498,6 +505,7 @@ pub fn align_schema(batch: &RecordBatch, config: &AlignSchema) -> Result<RecordB
     }
     if config.tiene_extra() {
         for (field, column) in schema.fields().iter().zip(batch.columns()) {
+            plenora_core::avanzamento::checkpoint(1)?;
             if !seen.contains(field.name().as_str()) {
                 fields.push(field.as_ref().clone());
                 columns.push(Arc::clone(column));
@@ -554,6 +562,7 @@ impl Rename {
         let mut visti = HashSet::new();
         let mut destinazioni = HashSet::new();
         for pair in &self.renames {
+            plenora_core::avanzamento::checkpoint(1)?;
             if !visti.insert(pair.old_name.as_str()) {
                 return Err(PlenoraError::InvalidPlan(format!(
                     "rename origine: colonna ripetuta: {}",
@@ -597,14 +606,16 @@ pub fn rename(batch: &RecordBatch, config: &Rename) -> Result<RecordBatch> {
     plenora_core::valida_arrow::batch(batch)?;
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
-    let mapping: HashMap<&str, &str> = config
-        .renames
-        .iter()
-        .map(|item| (item.old_name.as_str(), item.new_name.as_str()))
-        .collect();
+    let mapping: HashMap<&str, &str> =
+        plenora_core::avanzamento::con_iter(config.renames.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|item| (item.old_name.as_str(), item.new_name.as_str()))
+                .collect()
+        })?;
     let mut names = HashSet::new();
     let mut fields = Vec::with_capacity(batch.num_columns());
     for field in batch.schema().fields() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let name = mapping
             .get(field.name().as_str())
             .copied()
@@ -620,11 +631,14 @@ pub fn rename(batch: &RecordBatch, config: &Rename) -> Result<RecordBatch> {
     let schema = crate::geometry_provenance::compose(
         &[&batch.schema()],
         fields,
-        &(0..batch.num_columns())
-            .map(|i| (0, i, i))
-            .collect::<Vec<_>>(),
+        &plenora_core::avanzamento::con_iter(0..batch.num_columns(), |visite_controllate| {
+            visite_controllate.map(|i| (0, i, i)).collect::<Vec<_>>()
+        })?,
         false,
-        batch.schema().metadata().clone().into_iter().collect(),
+        plenora_core::avanzamento::con_iter(
+            batch.schema().metadata().clone(),
+            |visite_controllate| visite_controllate.collect(),
+        )?,
     )?;
     // Righe DICHIARATE: la lista di colonne deriva dall'input e puo'
     // essere vuota (batch a zero colonne, legittimi in Arrow).
@@ -698,6 +712,7 @@ pub fn reorder_columns(batch: &RecordBatch, config: &ReorderColumns) -> Result<R
     let mut selected = Vec::with_capacity(batch.num_columns());
     let mut seen = HashSet::new();
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !seen.insert(name.as_str()) {
             return Err(PlenoraError::InvalidPlan(format!(
                 "colonna ripetuta nel riordino: {name}"
@@ -709,21 +724,28 @@ pub fn reorder_columns(batch: &RecordBatch, config: &ReorderColumns) -> Result<R
         selected.push(index);
     }
     config.verifica_parametri()?;
-    let mut remaining: Vec<usize> = (0..batch.num_columns())
-        .filter(|index| !selected.contains(index))
-        .collect();
+    let mut remaining: Vec<usize> =
+        plenora_core::avanzamento::con_iter(0..batch.num_columns(), |visite_controllate| {
+            visite_controllate
+                .filter(|index| !selected.contains(index))
+                .collect()
+        })?;
     if config.alfabetico() {
         remaining.sort_by_key(|index| schema.field(*index).name().to_lowercase());
     }
     selected.extend(remaining);
-    let fields: Vec<Field> = selected
-        .iter()
-        .map(|index| schema.field(*index).clone())
-        .collect();
-    let columns: Vec<ArrayRef> = selected
-        .iter()
-        .map(|index| Arc::clone(batch.column(*index)))
-        .collect();
+    let fields: Vec<Field> =
+        plenora_core::avanzamento::con_iter(selected.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| schema.field(*index).clone())
+                .collect()
+        })?;
+    let columns: Vec<ArrayRef> =
+        plenora_core::avanzamento::con_iter(selected.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| Arc::clone(batch.column(*index)))
+                .collect()
+        })?;
     // Righe DICHIARATE: la lista di colonne deriva dall'input e puo'
     // essere vuota (batch a zero colonne, legittimi in Arrow).
     crate::batch_with_rows(
@@ -817,20 +839,23 @@ pub fn concat_columns(
     validate_output_name(&config.output_column)?;
     config.verifica_parametri()?;
     let separator = config.separatore();
-    let arrays = config
-        .columns
-        .iter()
-        .map(|name| utf8_column(batch, name))
-        .collect::<Result<Vec<_>>>()?;
+    let arrays =
+        plenora_core::avanzamento::con_iter(config.columns.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| utf8_column(batch, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     let mut output = Vec::with_capacity(batch.num_rows());
     // String di lavoro riusata fra le righe (hot path minimale): stessi byte di
     // `parts.join(separator)` — separatore solo FRA le parti incluse —
     // senza il `Vec` di parti e il join allocati a ogni riga.
     let mut joined = String::new();
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         joined.clear();
         let mut included = 0_usize;
         for array in &arrays {
+            plenora_core::avanzamento::checkpoint(1)?;
             if array.is_null(row) && config.skip_null {
                 continue;
             }
@@ -960,13 +985,17 @@ pub fn split_column(
             "split_column supera max_split_columns".into(),
         ));
     }
-    let unique: HashSet<_> = config.new_columns.iter().collect();
+    let unique: HashSet<_> =
+        plenora_core::avanzamento::con_iter(config.new_columns.iter(), |visite_controllate| {
+            visite_controllate.collect()
+        })?;
     if unique.len() != config.new_columns.len() {
         return Err(PlenoraError::Schema(
             "split_column contiene nomi output duplicati".into(),
         ));
     }
     for name in &config.new_columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         validate_output_name(name)?;
     }
     config.verifica_parametri()?;
@@ -984,18 +1013,24 @@ pub fn split_column(
     // d'ingresso ai buffer, senza una `String` per cella ne' un `Vec` di
     // parti per riga. Le parti oltre `split_limit` (e le colonne senza una
     // parte) sono null, come nel `Vec` di parti indicizzato di prima.
-    let mut outputs = (0..requested_parts)
-        .map(|_| StringBuilder::with_capacity(batch.num_rows(), 0))
-        .collect::<Vec<_>>();
+    let mut outputs =
+        plenora_core::avanzamento::con_iter(0..requested_parts, |visite_controllate| {
+            visite_controllate
+                .map(|_| StringBuilder::with_capacity(batch.num_rows(), 0))
+                .collect::<Vec<_>>()
+        })?;
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if input.is_null(row) {
             for output in &mut outputs {
+                plenora_core::avanzamento::checkpoint(1)?;
                 output.append_null();
             }
             continue;
         }
         let mut parts = input.value(row).splitn(split_limit, delimiter);
         for output in &mut outputs {
+            plenora_core::avanzamento::checkpoint(1)?;
             match parts.next() {
                 Some(part) => output.append_value(part),
                 None => output.append_null(),
@@ -1004,6 +1039,7 @@ pub fn split_column(
     }
     let mut result = batch.clone();
     for (name, mut output) in config.new_columns.iter().zip(outputs) {
+        plenora_core::avanzamento::checkpoint(1)?;
         result = replace_or_append(
             &result,
             name,

@@ -116,6 +116,7 @@ pub fn string_pad(batch: &RecordBatch, config: &StringPad, limits: &Limits) -> R
     let input = utf8_column(batch, &config.column)?;
     let mut output = Vec::with_capacity(batch.num_rows());
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if input.is_null(row) {
             output.push(None);
             continue;
@@ -184,17 +185,21 @@ pub fn string_length(batch: &RecordBatch, config: &StringLength) -> Result<Recor
         .unwrap_or_else(|| format!("{}_length", config.column));
     validate_output_name(&output_name)?;
     let input = utf8_column(batch, &config.column)?;
-    let values: Result<Vec<Option<i64>>> = (0..batch.num_rows())
-        .map(|row| {
-            if input.is_null(row) {
-                Ok(None)
-            } else {
-                i64::try_from(input.value(row).chars().count())
-                    .map(Some)
-                    .map_err(|_| PlenoraError::ResourceLimit("stringa troppo lunga".into()))
-            }
-        })
-        .collect();
+    let values: Result<Vec<Option<i64>>> =
+        plenora_core::avanzamento::con_iter(0..batch.num_rows(), |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    plenora_core::avanzamento::checkpoint(1)?;
+                    if input.is_null(row) {
+                        Ok(None)
+                    } else {
+                        i64::try_from(input.value(row).chars().count())
+                            .map(Some)
+                            .map_err(|_| PlenoraError::ResourceLimit("stringa troppo lunga".into()))
+                    }
+                })
+                .collect()
+        })?;
     replace_or_append(
         batch,
         &output_name,
@@ -317,18 +322,23 @@ pub fn string_extract(
         // generico: la costruzione dei valori non puo' fallire, quindi il
         // primo nome non valido produce lo stesso errore nei due percorsi.
         for (_, name) in &named {
+            plenora_core::avanzamento::checkpoint(1)?;
             validate_output_name(name)?;
         }
         let per_group_capacity = utf8_data_len(input) / named.len() + 16;
-        let mut builders: Vec<StringBuilder> = named
-            .iter()
-            .map(|_| StringBuilder::with_capacity(batch.num_rows(), per_group_capacity))
-            .collect();
+        let mut builders: Vec<StringBuilder> =
+            plenora_core::avanzamento::con_iter(named.iter(), |visite_controllate| {
+                visite_controllate
+                    .map(|_| StringBuilder::with_capacity(batch.num_rows(), per_group_capacity))
+                    .collect()
+            })?;
         let mut locations = regex.capture_locations();
         for value in input {
+            plenora_core::avanzamento::checkpoint(1)?;
             match value {
                 Some(text) if regex.captures_read(&mut locations, text).is_some() => {
                     for (builder, (capture_index, _)) in builders.iter_mut().zip(&named) {
+                        plenora_core::avanzamento::checkpoint(1)?;
                         match locations.get(*capture_index) {
                             Some((start, end)) => builder.append_value(&text[start..end]),
                             None => builder.append_null(),
@@ -340,6 +350,7 @@ pub fn string_extract(
         }
         let mut result = batch.clone();
         for ((_, name), mut builder) in named.iter().zip(builders) {
+            plenora_core::avanzamento::checkpoint(1)?;
             result = replace_or_append(
                 &result,
                 name,
@@ -360,12 +371,14 @@ pub fn string_extract(
     if config.extract_all {
         let mut scratch = String::new();
         for value in input {
+            plenora_core::avanzamento::checkpoint(1)?;
             match value {
                 None => builder.append_null(),
                 Some(text) => {
                     scratch.clear();
                     let mut matched = false;
                     for captures in regex.captures_iter(text) {
+                        plenora_core::avanzamento::checkpoint(1)?;
                         if let Some(value) = captures.get(capture_index) {
                             if matched {
                                 scratch.push(',');
@@ -388,6 +401,7 @@ pub fn string_extract(
     } else {
         let mut locations = regex.capture_locations();
         for value in input {
+            plenora_core::avanzamento::checkpoint(1)?;
             match value {
                 Some(text) if regex.captures_read(&mut locations, text).is_some() => {
                     match locations.get(capture_index) {
@@ -559,6 +573,7 @@ pub fn text_normalize(
     }
     let mut result = batch.clone();
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         let input = utf8_column(&result, name)?;
         let output_name = if config.overwrite {
             name.clone()
@@ -569,6 +584,7 @@ pub fn text_normalize(
         let mut values = Vec::with_capacity(result.num_rows());
         let mut scratch = String::new();
         for row in 0..result.num_rows() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if input.is_null(row) {
                 values.push(None);
                 continue;

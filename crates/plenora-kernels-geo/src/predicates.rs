@@ -454,6 +454,18 @@ fn exact_predicate_validated(
 mod baseline_600;
 
 #[deny(clippy::disallowed_methods)]
+impl From<plenora_core::avanzamento::Interruzione> for PredicateError {
+    fn from(error: plenora_core::avanzamento::Interruzione) -> Self {
+        use plenora_core::avanzamento::Interruzione as I;
+        match error {
+            I::Annullata => Self::Cancelled,
+            I::Scaduta => Self::DeadlineExceeded,
+            I::Conteggio => Self::WorkLimit,
+            I::Interna => Self::CalcoloNonConcluso("checkpoint"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

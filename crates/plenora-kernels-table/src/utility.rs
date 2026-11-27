@@ -111,19 +111,23 @@ pub fn add_row_number(batch: &RecordBatch, config: &AddRowNumber) -> Result<Reco
         // dopo averlo reso fallirebbe sull'ultimo rappresentabile
         // (`i64::MAX`), che invece e' un numero valido.
         let mut positions: HashMap<Option<String>, usize> = HashMap::new();
-        (0..batch.num_rows())
-            .map(|row| {
-                let key = crate::scalar_partition_key(source.as_ref(), row)?;
-                let position = positions.entry(key).or_insert(0);
-                let current = numero_di_riga(config.start, *position)?;
-                *position += 1;
-                Ok(Some(current))
-            })
-            .collect::<Result<Vec<_>>>()?
+        plenora_core::avanzamento::con_iter(0..batch.num_rows(), |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    let key = crate::scalar_partition_key(source.as_ref(), row)?;
+                    let position = positions.entry(key).or_insert(0);
+                    let current = numero_di_riga(config.start, *position)?;
+                    *position += 1;
+                    Ok(Some(current))
+                })
+                .collect::<Result<Vec<_>>>()
+        })??
     } else {
-        (0..batch.num_rows())
-            .map(|row| numero_di_riga(config.start, row).map(Some))
-            .collect::<Result<Vec<_>>>()?
+        plenora_core::avanzamento::con_iter(0..batch.num_rows(), |visite_controllate| {
+            visite_controllate
+                .map(|row| numero_di_riga(config.start, row).map(Some))
+                .collect::<Result<Vec<_>>>()
+        })??
     };
     replace_or_append(
         batch,
@@ -222,6 +226,7 @@ impl DateExtract {
             ));
         }
         for (posizione, parte) in self.parts.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             let discriminante = std::mem::discriminant(parte);
             if self.parts[..posizione]
                 .iter()
@@ -262,25 +267,26 @@ pub fn nomi_date_extract(config: &DateExtract) -> Result<Vec<String>> {
     } else {
         config.prefix.clone()
     };
-    let nomi = config
-        .parts
-        .iter()
-        .map(|part| {
-            let suffix = match part {
-                DatePart::Year => "year",
-                DatePart::Month => "month",
-                DatePart::Day => "day",
-                DatePart::Quarter => "quarter",
-                DatePart::Weekday => "weekday",
-                DatePart::Week => "week",
-                DatePart::Hour => "hour",
-                DatePart::Minute => "minute",
-                DatePart::Second => "second",
-            };
-            format!("{prefix}{suffix}")
-        })
-        .collect::<Vec<_>>();
+    let nomi = plenora_core::avanzamento::con_iter(config.parts.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|part| {
+                let suffix = match part {
+                    DatePart::Year => "year",
+                    DatePart::Month => "month",
+                    DatePart::Day => "day",
+                    DatePart::Quarter => "quarter",
+                    DatePart::Weekday => "weekday",
+                    DatePart::Week => "week",
+                    DatePart::Hour => "hour",
+                    DatePart::Minute => "minute",
+                    DatePart::Second => "second",
+                };
+                format!("{prefix}{suffix}")
+            })
+            .collect::<Vec<_>>()
+    })?;
     for nome in &nomi {
+        plenora_core::avanzamento::checkpoint(1)?;
         validate_output_name(nome)?;
     }
     crate::verifica_nomi_distinti("date_extract", nomi.iter().map(String::as_str))?;
@@ -345,13 +351,17 @@ pub fn date_extract(batch: &RecordBatch, config: &DateExtract) -> Result<RecordB
     let source = batch.column(index);
     if let Some(temporale) = crate::temporale::ColonnaTemporale::new(source)? {
         verifica_date_extract_temporale(config)?;
-        let parsed = (0..batch.num_rows())
-            .map(|row| Ok(temporale.momento(row)?.map(|momento| momento.locale)))
-            .collect::<Result<Vec<_>>>()?;
+        let parsed =
+            plenora_core::avanzamento::con_iter(0..batch.num_rows(), |visite_controllate| {
+                visite_controllate
+                    .map(|row| Ok(temporale.momento(row)?.map(|momento| momento.locale)))
+                    .collect::<Result<Vec<_>>>()
+            })??;
         return scrivi_parti(batch, config, &nomi, &parsed);
     }
     let mut rejections = Vec::new();
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if scalar_as_string(source.as_ref(), row)?
             .is_some_and(|value| parse_datetime(&value, config.date_format.as_deref()).is_none())
         {
@@ -371,6 +381,7 @@ pub fn date_extract(batch: &RecordBatch, config: &DateExtract) -> Result<RecordB
             let explicit_items = config.date_format.as_deref().map(compile_items);
             let mut parsed = Vec::with_capacity(column.len());
             for row in 0..column.len() {
+                plenora_core::avanzamento::checkpoint(1)?;
                 if column.is_null(row) {
                     parsed.push(None);
                     continue;
@@ -392,19 +403,21 @@ pub fn date_extract(batch: &RecordBatch, config: &DateExtract) -> Result<RecordB
             }
             parsed
         } else {
-            (0..batch.num_rows())
-                .map(|row| {
-                    let Some(value) = scalar_as_string(source.as_ref(), row)? else {
-                        return Ok(None);
-                    };
-                    match parse_datetime(&value, config.date_format.as_deref()) {
-                        Some(parsed) => Ok(Some(parsed)),
-                        None => Err(PlenoraError::Internal(
-                            "prevalidazione row-scoped incoerente in date_extract".into(),
-                        )),
-                    }
-                })
-                .collect::<Result<Vec<_>>>()?
+            plenora_core::avanzamento::con_iter(0..batch.num_rows(), |visite_controllate| {
+                visite_controllate
+                    .map(|row| {
+                        let Some(value) = scalar_as_string(source.as_ref(), row)? else {
+                            return Ok(None);
+                        };
+                        match parse_datetime(&value, config.date_format.as_deref()) {
+                            Some(parsed) => Ok(Some(parsed)),
+                            None => Err(PlenoraError::Internal(
+                                "prevalidazione row-scoped incoerente in date_extract".into(),
+                            )),
+                        }
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })??
         };
     scrivi_parti(batch, config, &nomi, &parsed)
 }
@@ -418,22 +431,24 @@ fn scrivi_parti(
 ) -> Result<RecordBatch> {
     let mut result = batch.clone();
     for (part, name) in config.parts.iter().zip(nomi) {
-        let values = parsed
-            .iter()
-            .map(|value| {
-                value.map(|value| match part {
-                    DatePart::Year => i64::from(value.year()),
-                    DatePart::Month => i64::from(value.month()),
-                    DatePart::Day => i64::from(value.day()),
-                    DatePart::Quarter => i64::from((value.month() - 1) / 3 + 1),
-                    DatePart::Weekday => i64::from(value.weekday().num_days_from_monday()),
-                    DatePart::Week => i64::from(value.iso_week().week()),
-                    DatePart::Hour => i64::from(value.hour()),
-                    DatePart::Minute => i64::from(value.minute()),
-                    DatePart::Second => i64::from(value.second()),
+        plenora_core::avanzamento::checkpoint(1)?;
+        let values = plenora_core::avanzamento::con_iter(parsed.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|value| {
+                    value.map(|value| match part {
+                        DatePart::Year => i64::from(value.year()),
+                        DatePart::Month => i64::from(value.month()),
+                        DatePart::Day => i64::from(value.day()),
+                        DatePart::Quarter => i64::from((value.month() - 1) / 3 + 1),
+                        DatePart::Weekday => i64::from(value.weekday().num_days_from_monday()),
+                        DatePart::Week => i64::from(value.iso_week().week()),
+                        DatePart::Hour => i64::from(value.hour()),
+                        DatePart::Minute => i64::from(value.minute()),
+                        DatePart::Second => i64::from(value.second()),
+                    })
                 })
-            })
-            .collect::<Vec<_>>();
+                .collect::<Vec<_>>()
+        })?;
         result = replace_or_append(
             &result,
             name,
@@ -543,9 +558,11 @@ pub fn uuid_generator(batch: &RecordBatch, config: &UuidGenerator) -> Result<Rec
     plenora_core::valida_arrow::batch(batch)?;
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
-    let values = (0..batch.num_rows())
-        .map(|_| Uuid::new_v4().hyphenated().to_string())
-        .collect::<Vec<_>>();
+    let values = plenora_core::avanzamento::con_iter(0..batch.num_rows(), |visite_controllate| {
+        visite_controllate
+            .map(|_| Uuid::new_v4().hyphenated().to_string())
+            .collect::<Vec<_>>()
+    })?;
     replace_or_append(
         batch,
         &config.output_column,

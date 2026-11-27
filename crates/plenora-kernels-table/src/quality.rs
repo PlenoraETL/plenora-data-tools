@@ -180,6 +180,7 @@ pub fn assert_schema(batch: &RecordBatch, config: &AssertSchema) -> Result<Recor
         )));
     }
     for (position, expectation) in config.fields.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let index = if config.ordered {
             position
         } else {
@@ -244,6 +245,7 @@ pub fn assert_not_null(batch: &RecordBatch, config: &AssertNotNull) -> Result<Re
     crate::require_geometry_support(&batch.schema())?;
     let mut rejections = Vec::new();
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         let index = column_index(batch, name)?;
         // Null LOGICO: per una dictionary una chiave valida puo' puntare a
         // una entry nulla, e `is_null` non la vedrebbe — `assert_not_null`
@@ -251,6 +253,7 @@ pub fn assert_not_null(batch: &RecordBatch, config: &AssertNotNull) -> Result<Re
         for row in (0..batch.num_rows())
             .filter(|row| crate::is_logically_null(batch.column(index).as_ref(), *row))
         {
+            plenora_core::avanzamento::checkpoint(1)?;
             rejections.push(RowRejection {
                 row,
                 cause: "validation.required_value_missing",
@@ -283,6 +286,7 @@ pub fn assert_not_null(batch: &RecordBatch, config: &AssertNotNull) -> Result<Re
 pub fn key_for_row(batch: &RecordBatch, indices: &[usize], row: usize) -> Result<Vec<u8>> {
     let mut key = Vec::new();
     for index in indices {
+        plenora_core::avanzamento::checkpoint(1)?;
         let column = batch.column(*index);
         let type_name = column.data_type().to_string();
         let type_len = type_name.len() as u64;
@@ -341,11 +345,12 @@ pub struct AssertUnique {
 pub fn assert_unique(batch: &RecordBatch, config: &AssertUnique) -> Result<RecordBatch> {
     plenora_core::valida_arrow::batch(batch)?;
     crate::require_geometry_support(&batch.schema())?;
-    let indices = config
-        .columns
-        .iter()
-        .map(|name| column_index(batch, name))
-        .collect::<Result<Vec<_>>>()?;
+    let indices =
+        plenora_core::avanzamento::con_iter(config.columns.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(batch, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     // Una sola passata con indici di chiave (`visit_key_ids_where`: stessa
     // identita' di `key_for_row` salvo i `Binary` non UTF-8, valore nativo
     // su colonna singola, chiave binaria altrimenti). Con `nulls_equal=false` le righe con un null
@@ -547,6 +552,7 @@ pub fn assert_range(batch: &RecordBatch, config: &AssertRange) -> Result<RecordB
     let array = batch.column(index).as_ref();
     let mut rejections = Vec::new();
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         // `None` = riga null (gestita sotto); `Some(true)` = fuori intervallo.
         // Un vincolo e' una DECISIONE sui dati: il confronto non passa mai da
         // `f64` (che oltre 2^53 collassa interi distinti e sui decimal
@@ -641,6 +647,7 @@ pub fn assert_regex(batch: &RecordBatch, config: &AssertRegex) -> Result<RecordB
     })?;
     let mut rejections = Vec::new();
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         match scalar_as_string(batch.column(index).as_ref(), row)? {
             Some(value) if pattern.is_match(&value) => {}
             None if config.allow_null => {}
@@ -706,26 +713,27 @@ pub fn coalesce(batch: &RecordBatch, config: &Coalesce) -> Result<RecordBatch> {
             "coalesce richiede almeno una colonna".into(),
         ));
     }
-    let indices = config
-        .columns
-        .iter()
-        .map(|name| column_index(batch, name))
-        .collect::<Result<Vec<_>>>()?;
+    let indices =
+        plenora_core::avanzamento::con_iter(config.columns.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(batch, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     let data_type = batch.column(indices[0]).data_type().clone();
-    if indices
-        .iter()
-        .any(|index| batch.column(*index).data_type() != &data_type)
-    {
+    if plenora_core::avanzamento::con_iter(indices.iter(), |visite_controllate| {
+        visite_controllate.any(|index| batch.column(*index).data_type() != &data_type)
+    })? {
         return Err(PlenoraError::Schema(
             "coalesce richiede colonne con tipi Arrow identici".into(),
         ));
     }
     let schema = batch.schema();
     let metadata = plenora_core::contract::arrow_metadata::merged_geometry_metadata(
-        &indices
-            .iter()
-            .map(|index| schema.field(*index))
-            .collect::<Vec<_>>(),
+        &plenora_core::avanzamento::con_iter(indices.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| schema.field(*index))
+                .collect::<Vec<_>>()
+        })?,
         &[],
     )?;
     // Percorso veloce tipizzato: copre Int64,
@@ -736,17 +744,18 @@ pub fn coalesce(batch: &RecordBatch, config: &Coalesce) -> Result<RecordBatch> {
     };
     let output = replace_or_append(batch, &config.output_column, data_type, true, values)?;
     let schema = output.schema();
-    let fields = schema
-        .fields()
-        .iter()
-        .map(|field| {
-            if field.name() == &config.output_column {
-                field.as_ref().clone().with_metadata(metadata.clone())
-            } else {
-                field.as_ref().clone()
-            }
-        })
-        .collect::<Vec<_>>();
+    let fields =
+        plenora_core::avanzamento::con_iter(schema.fields().iter(), |visite_controllate| {
+            visite_controllate
+                .map(|field| {
+                    if field.name() == &config.output_column {
+                        field.as_ref().clone().with_metadata(metadata.clone())
+                    } else {
+                        field.as_ref().clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+        })?;
     crate::batch_with_rows(
         std::sync::Arc::new(crate::geometry_provenance::unary(&batch.schema(), fields)?),
         output.columns().to_vec(),
@@ -757,30 +766,38 @@ pub fn coalesce(batch: &RecordBatch, config: &Coalesce) -> Result<RecordBatch> {
 /// Percorso generico (concat + take): fallback per i tipi non
 /// coperti da `cleansing::coalesce_fast` e oracolo dei test di equivalenza.
 pub(crate) fn coalesce_generic(batch: &RecordBatch, indices: &[usize]) -> Result<ArrayRef> {
-    let arrays = indices
-        .iter()
-        .map(|index| batch.column(*index).as_ref())
-        .collect::<Vec<_>>();
+    let arrays = plenora_core::avanzamento::con_iter(indices.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|index| batch.column(*index).as_ref())
+            .collect::<Vec<_>>()
+    })?;
     let combined = plenora_core::arrow::select::concat::concat(&arrays)?;
-    let take_indices = (0..batch.num_rows())
-        .map(|row| {
-            indices
-                .iter()
-                .position(|index| !crate::is_logically_null(batch.column(*index).as_ref(), row))
-                .map(|position| {
-                    position
-                        .checked_mul(batch.num_rows())
-                        .and_then(|offset| offset.checked_add(row))
-                        .ok_or_else(|| {
-                            PlenoraError::ResourceLimit("overflow indice coalesce".into())
+    let take_indices =
+        plenora_core::avanzamento::con_iter(0..batch.num_rows(), |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    indices
+                        .iter()
+                        .position(|index| {
+                            !crate::is_logically_null(batch.column(*index).as_ref(), row)
+                        })
+                        .map(|position| {
+                            position
+                                .checked_mul(batch.num_rows())
+                                .and_then(|offset| offset.checked_add(row))
+                                .ok_or_else(|| {
+                                    PlenoraError::ResourceLimit("overflow indice coalesce".into())
+                                })
+                        })
+                        .transpose()?
+                        .map(u64::try_from)
+                        .transpose()
+                        .map_err(|_| {
+                            PlenoraError::ResourceLimit("indice coalesce oltre u64".into())
                         })
                 })
-                .transpose()?
-                .map(u64::try_from)
-                .transpose()
-                .map_err(|_| PlenoraError::ResourceLimit("indice coalesce oltre u64".into()))
-        })
-        .collect::<Result<Vec<_>>>()?;
+                .collect::<Result<Vec<_>>>()
+        })??;
     Ok(plenora_core::arrow::select::take::take(
         combined.as_ref(),
         &UInt64Array::from(take_indices),

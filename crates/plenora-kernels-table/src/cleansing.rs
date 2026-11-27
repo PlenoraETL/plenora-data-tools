@@ -541,10 +541,13 @@ pub fn fill_na(batch: &RecordBatch, config: &FillNa) -> Result<RecordBatch> {
     let targets: Vec<usize> = if let Some(name) = &config.column {
         vec![column_index(batch, name)?]
     } else {
-        (0..batch.num_columns()).collect()
+        plenora_core::avanzamento::con_iter(0..batch.num_columns(), |visite_controllate| {
+            visite_controllate.collect()
+        })?
     };
     let mut out = batch.clone();
     for index in targets {
+        plenora_core::avanzamento::checkpoint(1)?;
         let name = out.schema().field(index).name().clone();
         let array = fill_array(out.column(index).as_ref(), &config.method, config.valore())?;
         out = replace_keeping_field_metadata(&out, &name, array.data_type().clone(), true, array)?;
@@ -592,6 +595,9 @@ where
 /// Limite: `docs/limiti.md#helper-arrow-con-precondizione`; gli ingressi
 /// operativi validano i dati prima di chiamare questo helper.
 pub fn coalesce_fast(batch: &RecordBatch, indices: &[usize]) -> Option<ArrayRef> {
+    if plenora_core::avanzamento::attivo() {
+        return None;
+    }
     let first = batch.column(indices[0]);
     // La scorciatoia «nessun null, restituisco la prima colonna» guarda i
     // null LOGICI: `null_count()` conta solo la bitmap di primo livello, e
@@ -696,30 +702,36 @@ pub fn replace_con_limiti(
         .then(|| Regex::new(&config.old_value))
         .transpose()
         .map_err(|e| PlenoraError::InvalidPlan(crate::motivo_regex_non_valida(&e).into()))?;
-    let out: StringArray = values
-        .iter()
-        .map(|item| {
-            item.map(|text| {
-                regex.as_ref().map_or_else(
-                    || {
-                        Ok(if text == config.old_value {
-                            config.new_value.clone()
-                        } else {
-                            text.to_owned()
-                        })
-                    },
-                    |pattern| {
-                        let sostituito = pattern
-                            .replace_all(text, config.new_value.as_str())
-                            .into_owned();
-                        crate::verifica_testo_prodotto("replace", sostituito.len(), limits)?;
-                        Ok(sostituito)
-                    },
-                )
-            })
-            .transpose()
-        })
-        .collect::<Result<StringArray>>()?;
+    let out: StringArray =
+        plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|item| {
+                    item.map(|text| {
+                        regex.as_ref().map_or_else(
+                            || {
+                                Ok(if text == config.old_value {
+                                    config.new_value.clone()
+                                } else {
+                                    text.to_owned()
+                                })
+                            },
+                            |pattern| {
+                                let sostituito = pattern
+                                    .replace_all(text, config.new_value.as_str())
+                                    .into_owned();
+                                crate::verifica_testo_prodotto(
+                                    "replace",
+                                    sostituito.len(),
+                                    limits,
+                                )?;
+                                Ok(sostituito)
+                            },
+                        )
+                    })
+                    .transpose()
+                })
+                .collect::<Result<StringArray>>()
+        })??;
     replace_keeping_field_metadata(batch, &config.column, DataType::Utf8, true, Arc::new(out))
 }
 
@@ -848,9 +860,11 @@ fn parse_decimal128(value: &str, precision: u8, scale: i8) -> Option<i128> {
 }
 
 fn source_strings(source: &ArrayRef) -> Result<Vec<Option<String>>> {
-    (0..source.len())
-        .map(|row| scalar_as_string(source.as_ref(), row))
-        .collect()
+    plenora_core::avanzamento::con_iter(0..source.len(), |visite_controllate| {
+        visite_controllate
+            .map(|row| scalar_as_string(source.as_ref(), row))
+            .collect()
+    })?
 }
 
 // ---------------------------------------------------------------------------
@@ -996,45 +1010,52 @@ fn cast_to_int(source: &ArrayRef, errors: CastErrors) -> Result<Option<ArrayRef>
     let len = source.len();
     let out: Vec<Option<i64>> = if let Some(values) = source.as_any().downcast_ref::<UInt64Array>()
     {
-        (0..len)
-            .map(|row| {
-                if values.is_null(row) {
-                    Ok(None)
-                } else {
-                    cast_or_failure(i64::try_from(values.value(row)).ok(), errors, MESSAGE)
-                }
-            })
-            .collect::<Result<_>>()?
-    } else if let Some(values) = source.as_any().downcast_ref::<Float64Array>() {
-        (0..len)
-            .map(|row| {
-                if values.is_null(row) {
-                    Ok(None)
-                } else {
-                    cast_or_failure(cast_f64_i64(values.value(row)), errors, MESSAGE)
-                }
-            })
-            .collect::<Result<_>>()?
-    } else if let Some(values) = source.as_any().downcast_ref::<StringArray>() {
-        values
-            .iter()
-            .map(|value| {
-                value.map_or(Ok(None), |value| {
-                    cast_or_failure(value.trim().parse::<i64>().ok(), errors, MESSAGE)
+        plenora_core::avanzamento::con_iter(0..len, |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    if values.is_null(row) {
+                        Ok(None)
+                    } else {
+                        cast_or_failure(i64::try_from(values.value(row)).ok(), errors, MESSAGE)
+                    }
                 })
-            })
-            .collect::<Result<_>>()?
+                .collect::<Result<_>>()
+        })??
+    } else if let Some(values) = source.as_any().downcast_ref::<Float64Array>() {
+        plenora_core::avanzamento::con_iter(0..len, |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    if values.is_null(row) {
+                        Ok(None)
+                    } else {
+                        cast_or_failure(cast_f64_i64(values.value(row)), errors, MESSAGE)
+                    }
+                })
+                .collect::<Result<_>>()
+        })??
+    } else if let Some(values) = source.as_any().downcast_ref::<StringArray>() {
+        plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|value| {
+                    value.map_or(Ok(None), |value| {
+                        cast_or_failure(value.trim().parse::<i64>().ok(), errors, MESSAGE)
+                    })
+                })
+                .collect::<Result<_>>()
+        })??
     } else if let Some(values) = source.as_any().downcast_ref::<BooleanArray>() {
         // "true"/"false" non parsano come i64: ogni riga non nulla fallisce.
-        (0..len)
-            .map(|row| {
-                if values.is_null(row) {
-                    Ok(None)
-                } else {
-                    cast_failure(errors, MESSAGE)
-                }
-            })
-            .collect::<Result<_>>()?
+        plenora_core::avanzamento::con_iter(0..len, |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    if values.is_null(row) {
+                        Ok(None)
+                    } else {
+                        cast_failure(errors, MESSAGE)
+                    }
+                })
+                .collect::<Result<_>>()
+        })??
     } else {
         return Ok(None);
     };
@@ -1057,51 +1078,58 @@ fn cast_to_float(source: &ArrayRef, errors: CastErrors) -> Result<Option<ArrayRe
     }
     let len = source.len();
     let out: Vec<Option<f64>> = if let Some(values) = source.as_any().downcast_ref::<Int64Array>() {
-        (0..len)
-            .map(|row| {
-                Ok(if values.is_null(row) {
-                    None
-                } else {
-                    Some(values.value(row) as f64)
-                })
-            })
-            .collect::<Result<_>>()?
-    } else if let Some(values) = source.as_any().downcast_ref::<UInt64Array>() {
-        (0..len)
-            .map(|row| {
-                Ok(if values.is_null(row) {
-                    None
-                } else {
-                    Some(values.value(row) as f64)
-                })
-            })
-            .collect::<Result<_>>()?
-    } else if let Some(values) = source.as_any().downcast_ref::<StringArray>() {
-        values
-            .iter()
-            .map(|value| {
-                value.map_or(Ok(None), |value| {
-                    let trimmed = value.trim();
-                    let parsed = if trimmed.contains(',') {
-                        trimmed.replace(',', ".").parse::<f64>()
+        plenora_core::avanzamento::con_iter(0..len, |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    Ok(if values.is_null(row) {
+                        None
                     } else {
-                        trimmed.parse::<f64>()
-                    };
-                    cast_or_failure(parsed.ok(), errors, MESSAGE)
+                        Some(values.value(row) as f64)
+                    })
                 })
-            })
-            .collect::<Result<_>>()?
+                .collect::<Result<_>>()
+        })??
+    } else if let Some(values) = source.as_any().downcast_ref::<UInt64Array>() {
+        plenora_core::avanzamento::con_iter(0..len, |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    Ok(if values.is_null(row) {
+                        None
+                    } else {
+                        Some(values.value(row) as f64)
+                    })
+                })
+                .collect::<Result<_>>()
+        })??
+    } else if let Some(values) = source.as_any().downcast_ref::<StringArray>() {
+        plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|value| {
+                    value.map_or(Ok(None), |value| {
+                        let trimmed = value.trim();
+                        let parsed = if trimmed.contains(',') {
+                            trimmed.replace(',', ".").parse::<f64>()
+                        } else {
+                            trimmed.parse::<f64>()
+                        };
+                        cast_or_failure(parsed.ok(), errors, MESSAGE)
+                    })
+                })
+                .collect::<Result<_>>()
+        })??
     } else if let Some(values) = source.as_any().downcast_ref::<BooleanArray>() {
         // "true"/"false" non parsano come f64: ogni riga non nulla fallisce.
-        (0..len)
-            .map(|row| {
-                if values.is_null(row) {
-                    Ok(None)
-                } else {
-                    cast_failure(errors, MESSAGE)
-                }
-            })
-            .collect::<Result<_>>()?
+        plenora_core::avanzamento::con_iter(0..len, |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    if values.is_null(row) {
+                        Ok(None)
+                    } else {
+                        cast_failure(errors, MESSAGE)
+                    }
+                })
+                .collect::<Result<_>>()
+        })??
     } else {
         return Ok(None);
     };
@@ -1118,70 +1146,77 @@ fn cast_to_bool(source: &ArrayRef, errors: CastErrors) -> Result<Option<ArrayRef
     let out: Vec<Option<bool>> = if let Some(values) = source.as_any().downcast_ref::<Int64Array>()
     {
         // Il generico parsa la stringa: "1" -> true, "0" -> false, altro fallisce.
-        (0..len)
-            .map(|row| {
-                if values.is_null(row) {
-                    Ok(None)
-                } else {
-                    match values.value(row) {
-                        1 => Ok(Some(true)),
-                        0 => Ok(Some(false)),
-                        _ => cast_failure(errors, MESSAGE),
-                    }
-                }
-            })
-            .collect::<Result<_>>()?
-    } else if let Some(values) = source.as_any().downcast_ref::<UInt64Array>() {
-        (0..len)
-            .map(|row| {
-                if values.is_null(row) {
-                    Ok(None)
-                } else {
-                    match values.value(row) {
-                        1 => Ok(Some(true)),
-                        0 => Ok(Some(false)),
-                        _ => cast_failure(errors, MESSAGE),
-                    }
-                }
-            })
-            .collect::<Result<_>>()?
-    } else if let Some(values) = source.as_any().downcast_ref::<Float64Array>() {
-        // to_string: "1" -> true, "0" -> false; "-0" (da -0.0) fallisce.
-        (0..len)
-            .map(|row| {
-                if values.is_null(row) {
-                    Ok(None)
-                } else {
-                    let value = values.value(row);
-                    // Uguaglianze esatte volute: riproducono il parse di
-                    // "1"/"0" ("-0" fallisce), vedi commento sopra il ciclo.
-                    #[allow(clippy::float_cmp)]
-                    if value == 1.0 {
-                        Ok(Some(true))
-                    } else if value == 0.0 && value.is_sign_positive() {
-                        Ok(Some(false))
+        plenora_core::avanzamento::con_iter(0..len, |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    if values.is_null(row) {
+                        Ok(None)
                     } else {
-                        cast_failure(errors, MESSAGE)
-                    }
-                }
-            })
-            .collect::<Result<_>>()?
-    } else if let Some(values) = source.as_any().downcast_ref::<StringArray>() {
-        values
-            .iter()
-            .map(|value| {
-                value.map_or(Ok(None), |value| {
-                    let lower = value.trim().to_lowercase();
-                    match lower.as_str() {
-                        "true" | "1" | "yes" | "si" | "sì" | "vero" | "t" | "y" | "s" => {
-                            Ok(Some(true))
+                        match values.value(row) {
+                            1 => Ok(Some(true)),
+                            0 => Ok(Some(false)),
+                            _ => cast_failure(errors, MESSAGE),
                         }
-                        "false" | "0" | "no" | "falso" | "f" | "n" => Ok(Some(false)),
-                        _ => cast_failure(errors, MESSAGE),
                     }
                 })
-            })
-            .collect::<Result<_>>()?
+                .collect::<Result<_>>()
+        })??
+    } else if let Some(values) = source.as_any().downcast_ref::<UInt64Array>() {
+        plenora_core::avanzamento::con_iter(0..len, |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    if values.is_null(row) {
+                        Ok(None)
+                    } else {
+                        match values.value(row) {
+                            1 => Ok(Some(true)),
+                            0 => Ok(Some(false)),
+                            _ => cast_failure(errors, MESSAGE),
+                        }
+                    }
+                })
+                .collect::<Result<_>>()
+        })??
+    } else if let Some(values) = source.as_any().downcast_ref::<Float64Array>() {
+        // to_string: "1" -> true, "0" -> false; "-0" (da -0.0) fallisce.
+        plenora_core::avanzamento::con_iter(0..len, |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    if values.is_null(row) {
+                        Ok(None)
+                    } else {
+                        let value = values.value(row);
+                        // Uguaglianze esatte volute: riproducono il parse di
+                        // "1"/"0" ("-0" fallisce), vedi commento sopra il ciclo.
+                        #[allow(clippy::float_cmp)]
+                        if value == 1.0 {
+                            Ok(Some(true))
+                        } else if value == 0.0 && value.is_sign_positive() {
+                            Ok(Some(false))
+                        } else {
+                            cast_failure(errors, MESSAGE)
+                        }
+                    }
+                })
+                .collect::<Result<_>>()
+        })??
+    } else if let Some(values) = source.as_any().downcast_ref::<StringArray>() {
+        plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|value| {
+                    value.map_or(Ok(None), |value| {
+                        let lower = value.trim().to_lowercase();
+                        match lower.as_str() {
+                            "true" | "1" | "yes" | "si" | "sì" | "vero" | "t" | "y" | "s" => {
+                                Ok(Some(true))
+                            }
+                            "false" | "0" | "no" | "falso" | "f" | "n" => Ok(Some(false)),
+                            _ => cast_failure(errors, MESSAGE),
+                        }
+                    })
+                })
+                .collect::<Result<_>>()
+        })??
     } else {
         return Ok(None);
     };
@@ -1196,45 +1231,52 @@ fn cast_to_uint64(source: &ArrayRef, errors: CastErrors) -> Result<Option<ArrayR
     }
     let len = source.len();
     let out: Vec<Option<u64>> = if let Some(values) = source.as_any().downcast_ref::<Int64Array>() {
-        (0..len)
-            .map(|row| {
-                if values.is_null(row) {
-                    Ok(None)
-                } else {
-                    cast_or_failure(u64::try_from(values.value(row)).ok(), errors, MESSAGE)
-                }
-            })
-            .collect::<Result<_>>()?
-    } else if let Some(values) = source.as_any().downcast_ref::<Float64Array>() {
-        (0..len)
-            .map(|row| {
-                if values.is_null(row) {
-                    Ok(None)
-                } else {
-                    cast_or_failure(cast_f64_u64(values.value(row)), errors, MESSAGE)
-                }
-            })
-            .collect::<Result<_>>()?
-    } else if let Some(values) = source.as_any().downcast_ref::<StringArray>() {
-        values
-            .iter()
-            .map(|value| {
-                value.map_or(Ok(None), |value| {
-                    cast_or_failure(value.trim().parse::<u64>().ok(), errors, MESSAGE)
+        plenora_core::avanzamento::con_iter(0..len, |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    if values.is_null(row) {
+                        Ok(None)
+                    } else {
+                        cast_or_failure(u64::try_from(values.value(row)).ok(), errors, MESSAGE)
+                    }
                 })
-            })
-            .collect::<Result<_>>()?
+                .collect::<Result<_>>()
+        })??
+    } else if let Some(values) = source.as_any().downcast_ref::<Float64Array>() {
+        plenora_core::avanzamento::con_iter(0..len, |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    if values.is_null(row) {
+                        Ok(None)
+                    } else {
+                        cast_or_failure(cast_f64_u64(values.value(row)), errors, MESSAGE)
+                    }
+                })
+                .collect::<Result<_>>()
+        })??
+    } else if let Some(values) = source.as_any().downcast_ref::<StringArray>() {
+        plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|value| {
+                    value.map_or(Ok(None), |value| {
+                        cast_or_failure(value.trim().parse::<u64>().ok(), errors, MESSAGE)
+                    })
+                })
+                .collect::<Result<_>>()
+        })??
     } else if let Some(values) = source.as_any().downcast_ref::<BooleanArray>() {
         // "true"/"false" non parsano come u64: ogni riga non nulla fallisce.
-        (0..len)
-            .map(|row| {
-                if values.is_null(row) {
-                    Ok(None)
-                } else {
-                    cast_failure(errors, MESSAGE)
-                }
-            })
-            .collect::<Result<_>>()?
+        plenora_core::avanzamento::con_iter(0..len, |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    if values.is_null(row) {
+                        Ok(None)
+                    } else {
+                        cast_failure(errors, MESSAGE)
+                    }
+                })
+                .collect::<Result<_>>()
+        })??
     } else {
         return Ok(None);
     };
@@ -1274,60 +1316,65 @@ fn type_cast_fast(source: &ArrayRef, config: &TypeCast) -> Result<Option<ArrayRe
                 return Ok(None);
             };
             let datetime = matches!(config.target_type, TargetType::Datetime);
-            Arc::new(StringArray::from(
-                values
-                    .iter()
-                    .map(|value| {
-                        value.map_or(Ok(None), |value| {
-                            cast_or_failure(
-                                parse_date(value, &config.date_format, datetime),
-                                config.errori(),
-                                "conversione data fallita",
-                            )
+            Arc::new(StringArray::from(plenora_core::avanzamento::con_iter(
+                values.iter(),
+                |visite_controllate| {
+                    visite_controllate
+                        .map(|value| {
+                            value.map_or(Ok(None), |value| {
+                                cast_or_failure(
+                                    parse_date(value, &config.date_format, datetime),
+                                    config.errori(),
+                                    "conversione data fallita",
+                                )
+                            })
                         })
-                    })
-                    .collect::<Result<Vec<_>>>()?,
-            ))
+                        .collect::<Result<Vec<_>>>()
+                },
+            )??))
         }
         TargetType::Date32 => {
             let Some(values) = source.as_any().downcast_ref::<StringArray>() else {
                 return Ok(None);
             };
-            Arc::new(Date32Array::from(
-                values
-                    .iter()
-                    .map(|value| {
-                        value.map_or(Ok(None), |value| {
-                            cast_or_failure(
-                                parse_date32_fast(value, &config.date_format),
-                                config.errori(),
-                                "conversione date32 fallita",
-                            )
+            Arc::new(Date32Array::from(plenora_core::avanzamento::con_iter(
+                values.iter(),
+                |visite_controllate| {
+                    visite_controllate
+                        .map(|value| {
+                            value.map_or(Ok(None), |value| {
+                                cast_or_failure(
+                                    parse_date32_fast(value, &config.date_format),
+                                    config.errori(),
+                                    "conversione date32 fallita",
+                                )
+                            })
                         })
-                    })
-                    .collect::<Result<Vec<_>>>()?,
-            ))
+                        .collect::<Result<Vec<_>>>()
+                },
+            )??))
         }
         TargetType::TimestampMillis => {
             let Some(values) = source.as_any().downcast_ref::<StringArray>() else {
                 return Ok(None);
             };
-            let out = values
-                .iter()
-                .map(|value| {
-                    value.map_or(Ok(None), |value| {
-                        cast_or_failure(
-                            parse_timestamp_millis(
-                                value,
-                                &config.date_format,
-                                config.timezone.as_deref(),
-                            ),
-                            config.errori(),
-                            "conversione timestamp fallita",
-                        )
+            let out = plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+                visite_controllate
+                    .map(|value| {
+                        value.map_or(Ok(None), |value| {
+                            cast_or_failure(
+                                parse_timestamp_millis(
+                                    value,
+                                    &config.date_format,
+                                    config.timezone.as_deref(),
+                                ),
+                                config.errori(),
+                                "conversione timestamp fallita",
+                            )
+                        })
                     })
-                })
-                .collect::<Result<Vec<_>>>()?;
+                    .collect::<Result<Vec<_>>>()
+            })??;
             Arc::new(
                 TimestampMillisecondArray::from(out).with_timezone_opt(config.timezone.clone()),
             )
@@ -1342,18 +1389,19 @@ fn type_cast_fast(source: &ArrayRef, config: &TypeCast) -> Result<Option<ArrayRe
             let scale = config
                 .scale
                 .ok_or_else(|| PlenoraError::InvalidPlan("decimal128 richiede scale".into()))?;
-            let out = values
-                .iter()
-                .map(|value| {
-                    value.map_or(Ok(None), |value| {
-                        cast_or_failure(
-                            parse_decimal128(value, precision, scale),
-                            config.errori(),
-                            "conversione decimal128 fallita",
-                        )
+            let out = plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+                visite_controllate
+                    .map(|value| {
+                        value.map_or(Ok(None), |value| {
+                            cast_or_failure(
+                                parse_decimal128(value, precision, scale),
+                                config.errori(),
+                                "conversione decimal128 fallita",
+                            )
+                        })
                     })
-                })
-                .collect::<Result<Vec<_>>>()?;
+                    .collect::<Result<Vec<_>>>()
+            })??;
             Arc::new(Decimal128Array::from(out).with_precision_and_scale(precision, scale)?)
         }
         TargetType::BinaryUtf8 => {
@@ -1362,6 +1410,7 @@ fn type_cast_fast(source: &ArrayRef, config: &TypeCast) -> Result<Option<ArrayRe
             };
             let mut builder = BinaryBuilder::new();
             for value in values {
+                plenora_core::avanzamento::checkpoint(1)?;
                 if let Some(value) = value {
                     builder.append_value(value);
                 } else {
@@ -1376,6 +1425,7 @@ fn type_cast_fast(source: &ArrayRef, config: &TypeCast) -> Result<Option<ArrayRe
             };
             let mut builder = StringDictionaryBuilder::<Int32Type>::new();
             for value in values {
+                plenora_core::avanzamento::checkpoint(1)?;
                 if let Some(value) = value {
                     builder.append(value)?;
                 } else {
@@ -1497,6 +1547,7 @@ fn diagnostica_cast(
     let mut counts = BTreeMap::new();
     let mut examples = Vec::new();
     for row in 0..righe {
+        plenora_core::avanzamento::checkpoint(1)?;
         let Some(cause) = causa_di(row)? else {
             continue;
         };
@@ -1634,9 +1685,11 @@ fn type_cast_temporale(
         )
         .with_row_diagnostics(report));
     }
-    let momenti = (0..source.len())
-        .map(|row| temporale.momento(row))
-        .collect::<Result<Vec<_>>>()?;
+    let momenti = plenora_core::avanzamento::con_iter(0..source.len(), |visite_controllate| {
+        visite_controllate
+            .map(|row| temporale.momento(row))
+            .collect::<Result<Vec<_>>>()
+    })??;
     let rese_testuali = || -> Result<Vec<Option<String>>> {
         (0..source.len()).map(|row| temporale.testo(row)).collect()
     };
@@ -1646,6 +1699,7 @@ fn type_cast_temporale(
         TargetType::BinaryUtf8 => {
             let mut builder = BinaryBuilder::new();
             for testo in rese_testuali()? {
+                plenora_core::avanzamento::checkpoint(1)?;
                 match testo {
                     Some(testo) => builder.append_value(testo),
                     None => builder.append_null(),
@@ -1656,6 +1710,7 @@ fn type_cast_temporale(
         TargetType::DictionaryUtf8 => {
             let mut builder = StringDictionaryBuilder::<Int32Type>::new();
             for testo in rese_testuali()? {
+                plenora_core::avanzamento::checkpoint(1)?;
                 match testo {
                     Some(testo) => {
                         builder.append(testo)?;
@@ -1665,41 +1720,53 @@ fn type_cast_temporale(
             }
             Arc::new(builder.finish())
         }
-        TargetType::Date => Arc::new(StringArray::from(
-            momenti
-                .iter()
-                .map(|momento| momento.map(|momento| momento.locale.format("%Y-%m-%d").to_string()))
-                .collect::<Vec<_>>(),
-        )),
-        TargetType::Datetime => Arc::new(StringArray::from(
-            momenti
-                .iter()
-                .map(|momento| {
-                    momento.map(|momento| crate::temporale::testo_datetime(&momento.locale))
-                })
-                .collect::<Vec<_>>(),
-        )),
-        TargetType::Date32 => Arc::new(Date32Array::from(
-            momenti
-                .iter()
-                .map(|momento| {
-                    momento
-                        .map(|momento| giorni_dall_epoca(&momento.locale).ok_or_else(interna))
-                        .transpose()
-                })
-                .collect::<Result<Vec<_>>>()?,
-        )),
-        TargetType::TimestampMillis => Arc::new(
-            TimestampMillisecondArray::from(
-                momenti
-                    .iter()
+        TargetType::Date => Arc::new(StringArray::from(plenora_core::avanzamento::con_iter(
+            momenti.iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|momento| {
+                        momento.map(|momento| momento.locale.format("%Y-%m-%d").to_string())
+                    })
+                    .collect::<Vec<_>>()
+            },
+        )?)),
+        TargetType::Datetime => Arc::new(StringArray::from(plenora_core::avanzamento::con_iter(
+            momenti.iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|momento| {
+                        momento.map(|momento| crate::temporale::testo_datetime(&momento.locale))
+                    })
+                    .collect::<Vec<_>>()
+            },
+        )?)),
+        TargetType::Date32 => Arc::new(Date32Array::from(plenora_core::avanzamento::con_iter(
+            momenti.iter(),
+            |visite_controllate| {
+                visite_controllate
                     .map(|momento| {
                         momento
-                            .map(|momento| millisecondi_di(&momento, timezone).ok_or_else(interna))
+                            .map(|momento| giorni_dall_epoca(&momento.locale).ok_or_else(interna))
                             .transpose()
                     })
-                    .collect::<Result<Vec<_>>>()?,
-            )
+                    .collect::<Result<Vec<_>>>()
+            },
+        )??)),
+        TargetType::TimestampMillis => Arc::new(
+            TimestampMillisecondArray::from(plenora_core::avanzamento::con_iter(
+                momenti.iter(),
+                |visite_controllate| {
+                    visite_controllate
+                        .map(|momento| {
+                            momento
+                                .map(|momento| {
+                                    millisecondi_di(&momento, timezone).ok_or_else(interna)
+                                })
+                                .transpose()
+                        })
+                        .collect::<Result<Vec<_>>>()
+                },
+            )??)
             .with_timezone_opt(timezone.map(ToOwned::to_owned)),
         ),
         TargetType::Int
@@ -1773,77 +1840,96 @@ fn string_cast_rejection(value: &str, config: &TypeCast) -> Option<&'static str>
 #[allow(clippy::too_many_lines)] // Un dispatcher esaustivo tiene revisionabili insieme tutte le politiche di cast.
 fn type_cast_generic(source: &ArrayRef, config: &TypeCast) -> Result<ArrayRef> {
     let array: ArrayRef = match config.target_type {
-        TargetType::Str => Arc::new(StringArray::from(
-            (0..source.len())
-                .map(|row| scalar_as_string(source.as_ref(), row))
-                .collect::<Result<Vec<_>>>()?,
-        )),
-        TargetType::Int => Arc::new(Int64Array::from(
-            (0..source.len())
-                .map(|row| {
-                    scalar_as_string(source.as_ref(), row)?.map_or_else(
-                        || Ok(None),
-                        |value| {
-                            value.trim().parse::<i64>().map_or_else(
-                                |_| cast_failure(config.errori(), "conversione int fallita"),
-                                |value| Ok(Some(value)),
-                            )
-                        },
-                    )
-                })
-                .collect::<Result<Vec<_>>>()?,
-        )),
-        TargetType::Float => Arc::new(Float64Array::from(
-            (0..source.len())
-                .map(|row| {
-                    scalar_as_string(source.as_ref(), row)?.map_or_else(
-                        || Ok(None),
-                        |value| {
-                            value.trim().replace(',', ".").parse::<f64>().map_or_else(
-                                |_| cast_failure(config.errori(), "conversione float fallita"),
-                                |value| Ok(Some(value)),
-                            )
-                        },
-                    )
-                })
-                .collect::<Result<Vec<_>>>()?,
-        )),
-        TargetType::Bool => Arc::new(BooleanArray::from(
-            (0..source.len())
-                .map(|row| {
-                    scalar_as_string(source.as_ref(), row)?.map_or_else(
-                        || Ok(None),
-                        |value| {
-                            let lower = value.trim().to_lowercase();
-                            match lower.as_str() {
-                                "true" | "1" | "yes" | "si" | "sì" | "vero" | "t" | "y" | "s" => {
-                                    Ok(Some(true))
-                                }
-                                "false" | "0" | "no" | "falso" | "f" | "n" => Ok(Some(false)),
-                                _ => cast_failure(config.errori(), "conversione bool fallita"),
-                            }
-                        },
-                    )
-                })
-                .collect::<Result<Vec<_>>>()?,
-        )),
-        TargetType::Date | TargetType::Datetime => {
-            let datetime = matches!(config.target_type, TargetType::Datetime);
-            Arc::new(StringArray::from(
-                (0..source.len())
+        TargetType::Str => Arc::new(StringArray::from(plenora_core::avanzamento::con_iter(
+            0..source.len(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|row| scalar_as_string(source.as_ref(), row))
+                    .collect::<Result<Vec<_>>>()
+            },
+        )??)),
+        TargetType::Int => Arc::new(Int64Array::from(plenora_core::avanzamento::con_iter(
+            0..source.len(),
+            |visite_controllate| {
+                visite_controllate
                     .map(|row| {
                         scalar_as_string(source.as_ref(), row)?.map_or_else(
                             || Ok(None),
                             |value| {
-                                parse_date(&value, &config.date_format, datetime).map_or_else(
-                                    || cast_failure(config.errori(), "conversione data fallita"),
+                                value.trim().parse::<i64>().map_or_else(
+                                    |_| cast_failure(config.errori(), "conversione int fallita"),
                                     |value| Ok(Some(value)),
                                 )
                             },
                         )
                     })
-                    .collect::<Result<Vec<_>>>()?,
-            ))
+                    .collect::<Result<Vec<_>>>()
+            },
+        )??)),
+        TargetType::Float => Arc::new(Float64Array::from(plenora_core::avanzamento::con_iter(
+            0..source.len(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|row| {
+                        scalar_as_string(source.as_ref(), row)?.map_or_else(
+                            || Ok(None),
+                            |value| {
+                                value.trim().replace(',', ".").parse::<f64>().map_or_else(
+                                    |_| cast_failure(config.errori(), "conversione float fallita"),
+                                    |value| Ok(Some(value)),
+                                )
+                            },
+                        )
+                    })
+                    .collect::<Result<Vec<_>>>()
+            },
+        )??)),
+        TargetType::Bool => Arc::new(BooleanArray::from(plenora_core::avanzamento::con_iter(
+            0..source.len(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|row| {
+                        scalar_as_string(source.as_ref(), row)?.map_or_else(
+                            || Ok(None),
+                            |value| {
+                                let lower = value.trim().to_lowercase();
+                                match lower.as_str() {
+                                    "true" | "1" | "yes" | "si" | "sì" | "vero" | "t" | "y"
+                                    | "s" => Ok(Some(true)),
+                                    "false" | "0" | "no" | "falso" | "f" | "n" => Ok(Some(false)),
+                                    _ => cast_failure(config.errori(), "conversione bool fallita"),
+                                }
+                            },
+                        )
+                    })
+                    .collect::<Result<Vec<_>>>()
+            },
+        )??)),
+        TargetType::Date | TargetType::Datetime => {
+            let datetime = matches!(config.target_type, TargetType::Datetime);
+            Arc::new(StringArray::from(plenora_core::avanzamento::con_iter(
+                0..source.len(),
+                |visite_controllate| {
+                    visite_controllate
+                        .map(|row| {
+                            scalar_as_string(source.as_ref(), row)?.map_or_else(
+                                || Ok(None),
+                                |value| {
+                                    parse_date(&value, &config.date_format, datetime).map_or_else(
+                                        || {
+                                            cast_failure(
+                                                config.errori(),
+                                                "conversione data fallita",
+                                            )
+                                        },
+                                        |value| Ok(Some(value)),
+                                    )
+                                },
+                            )
+                        })
+                        .collect::<Result<Vec<_>>>()
+                },
+            )??))
         }
         TargetType::Date32 => Arc::new(Date32Array::from(
             source_strings(source)?
@@ -1902,6 +1988,7 @@ fn type_cast_generic(source: &ArrayRef, config: &TypeCast) -> Result<ArrayRef> {
         TargetType::BinaryUtf8 => {
             let mut builder = BinaryBuilder::new();
             for value in source_strings(source)? {
+                plenora_core::avanzamento::checkpoint(1)?;
                 if let Some(value) = value {
                     builder.append_value(value);
                 } else {
@@ -1926,6 +2013,7 @@ fn type_cast_generic(source: &ArrayRef, config: &TypeCast) -> Result<ArrayRef> {
         TargetType::DictionaryUtf8 => {
             let mut builder = StringDictionaryBuilder::<Int32Type>::new();
             for value in source_strings(source)? {
+                plenora_core::avanzamento::checkpoint(1)?;
                 if let Some(value) = value {
                     builder.append(value)?;
                 } else {

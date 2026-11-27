@@ -112,7 +112,7 @@ impl Lato {
             batch.schema().field(self.indice),
         )?;
         let celle = self.celle(batch)?;
-        verifica_tipi_dichiarati(celle, self.tipi.as_deref()).map_err(|()| {
+        verifica_tipi_dichiarati(celle, self.tipi.as_deref())?.map_err(|()| {
             PlenoraError::Schema(format!(
                 "{op}: una geometria della colonna `{}` ha un tipo che il contratto \
                  dell'ingresso non dichiara",
@@ -178,20 +178,21 @@ fn tipo_wkb(cella: &[u8]) -> Option<GeometryType> {
 fn verifica_tipi_dichiarati(
     celle: &BinaryArray,
     ammessi: Option<&[GeometryType]>,
-) -> std::result::Result<(), ()> {
+) -> Result<std::result::Result<(), ()>> {
     let Some(ammessi) = ammessi else {
-        return Ok(());
+        return Ok(Ok(()));
     };
     for riga in 0..celle.len() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if celle.is_null(riga) {
             continue;
         }
         match tipo_wkb(celle.value(riga)) {
             Some(tipo) if ammessi.contains(&tipo) => {}
-            _ => return Err(()),
+            _ => return Ok(Err(())),
         }
     }
-    Ok(())
+    Ok(Ok(()))
 }
 
 /// Monta le colonne calcolate sullo schema del contratto d'uscita.
@@ -213,6 +214,7 @@ fn monta(
         )));
     }
     for geometria in &uscita.geometries {
+        plenora_core::avanzamento::checkpoint(1)?;
         let indice = uscita.schema.index_of(&geometria.name).map_err(|_| {
             PlenoraError::Internal(format!(
                 "{op}: geometria del contratto assente dallo schema"
@@ -231,7 +233,7 @@ fn monta(
                 geometria.name
             )));
         }
-        verifica_tipi_dichiarati(celle, tipi_con_elenco(geometria).as_deref()).map_err(|()| {
+        verifica_tipi_dichiarati(celle, tipi_con_elenco(geometria).as_deref())?.map_err(|()| {
             PlenoraError::Internal(format!(
                 "{op}: una geometria prodotta ha un tipo che il contratto d'uscita non \
                      dichiara (analisi e kernel divergono)"
@@ -259,8 +261,11 @@ fn sostituisci(
 }
 
 /// Una colonna `Binary` di celle WKB.
-fn binaria(celle: &[Option<Vec<u8>>]) -> ArrayRef {
-    Arc::new(celle.iter().map(Option::as_deref).collect::<BinaryArray>())
+fn binaria(celle: &[Option<Vec<u8>>]) -> Result<ArrayRef> {
+    Ok(Arc::new(plenora_core::avanzamento::con_iter(
+        celle,
+        |it| it.map(Option::as_deref).collect::<BinaryArray>(),
+    )?))
 }
 
 /// La config nei tipi dell'analisi: l'analisi l'ha gia' accettata con lo
@@ -324,15 +329,16 @@ impl PassoGeo {
         let (operands, kernel_config) =
             plenora_kernels_geo::analyze::resolve_operands(descrittore, ingressi, valore)?;
         let valore = &kernel_config;
-        let lati = ingressi
-            .iter()
-            .zip(operands)
-            .map(|(contratto, geometry)| {
-                geometry
-                    .map(|geometry| Lato::di(op, contratto, geometry))
-                    .transpose()
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let lati = plenora_core::avanzamento::con_iter(ingressi.iter(), |visite_controllate| {
+            visite_controllate
+                .zip(operands)
+                .map(|(contratto, geometry)| {
+                    geometry
+                        .map(|geometry| Lato::di(op, contratto, geometry))
+                        .transpose()
+                })
+                .collect::<Result<Vec<_>>>()
+        })??;
         let righe = righe_massime(limiti, uscita_del_piano);
         let kernel = if let Some(unario) =
             KernelUnario::prepara(op, valore, &lati, ingressi, uscita, righe)?
@@ -382,6 +388,7 @@ impl PassoGeo {
         parti_scartate: &mut Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>,
     ) -> Result<RecordBatch> {
         for batch_arrow in ingressi {
+            plenora_core::avanzamento::checkpoint(1)?;
             plenora_core::valida_arrow::batch(batch_arrow)?;
         }
         let margine = MargineMemoria::byte(u64::try_from(margine).unwrap_or(u64::MAX));
@@ -392,6 +399,7 @@ impl PassoGeo {
             )));
         }
         for (lato, batch) in self.lati.iter().zip(ingressi) {
+            plenora_core::avanzamento::checkpoint(1)?;
             if let Some(lato) = lato {
                 lato.verifica(self.op, batch)?;
             }

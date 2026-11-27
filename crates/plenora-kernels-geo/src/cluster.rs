@@ -36,6 +36,9 @@ use crate::arrow_adapter::{decode_geometry_cell, map_nullable};
 /// Errori del kernel DBSCAN.
 #[derive(Debug, Error)]
 pub enum ClusterError {
+    /// Interruzione cooperativa del passo.
+    #[error(transparent)]
+    Avanzamento(#[from] plenora_core::avanzamento::Interruzione),
     /// `eps` non finito o non positivo, o `min_points` zero.
     #[error("parametro {name} non valido: {reason}")]
     InvalidParameter {
@@ -133,7 +136,7 @@ fn coordinate_key(coords: [f64; 2]) -> (u64, u64) {
     (bits(coords[0]), bits(coords[1]))
 }
 
-fn coordinate_groups(points: &[[f64; 2]]) -> (Vec<usize>, Vec<usize>) {
+fn coordinate_groups(points: &[[f64; 2]]) -> Result<(Vec<usize>, Vec<usize>), ClusterError> {
     // Gli indici dei gruppi seguono la prima occorrenza nella colonna; la
     // HashMap serve solo per lookup e non viene mai iterata, preservando il
     // determinismo delle label.
@@ -141,6 +144,7 @@ fn coordinate_groups(points: &[[f64; 2]]) -> (Vec<usize>, Vec<usize>) {
     let mut group_of_point = Vec::with_capacity(points.len());
     let mut representatives = Vec::new();
     for (index, &coords) in points.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let key = coordinate_key(coords);
         let group = if let Some(&group) = group_by_coordinate.get(&key) {
             group
@@ -152,7 +156,7 @@ fn coordinate_groups(points: &[[f64; 2]]) -> (Vec<usize>, Vec<usize>) {
         };
         group_of_point.push(group);
     }
-    (group_of_point, representatives)
+    Ok((group_of_point, representatives))
 }
 
 #[derive(Clone, Copy)]
@@ -187,13 +191,14 @@ fn load_core_neighbors(
     }
     let representative = representatives[group];
     let centro = points[representative];
-    let mut found: Vec<usize> = crate::calcolo_protetto(|| {
-        tree.locate_within_distance(centro, parameters.radius_2)
-            .map(|element| element.index)
-            .collect()
+    let mut found = crate::calcolo_protetto(|| {
+        plenora_core::avanzamento::con_iter(
+            tree.locate_within_distance(centro, parameters.radius_2),
+            |it| it.map(|element| element.index).collect::<Vec<_>>(),
+        )
     })
-    .map_err(ClusterError::CalcoloNonConcluso)?;
-    found.sort_unstable();
+    .map_err(ClusterError::CalcoloNonConcluso)??;
+    plenora_core::avanzamento::ordina(&mut found, Ord::cmp)?;
     *range_queries += 1;
     if found.len() < parameters.min_points {
         cache[group] = Some(NeighborhoodClass::NonCore);
@@ -212,19 +217,18 @@ fn dbscan_core_with_query_count(
     eps: f64,
     min_points: usize,
 ) -> Result<(Vec<Option<u64>>, usize, usize), ClusterError> {
-    let elementi: Vec<IndexedPoint> = points
-        .iter()
-        .enumerate()
-        .map(|(index, &coords)| IndexedPoint { index, coords })
-        .collect();
-    let tree = crate::calcolo_protetto(|| RTree::bulk_load(elementi))
-        .map_err(ClusterError::CalcoloNonConcluso)?;
+    let mut tree = RTree::new();
+    for (index, &coords) in points.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
+        crate::calcolo_protetto(|| tree.insert(IndexedPoint { index, coords }))
+            .map_err(ClusterError::CalcoloNonConcluso)?;
+    }
     let neighborhood_parameters = NeighborhoodParameters {
         radius_2: eps * eps,
         min_points,
     };
 
-    let (group_of_point, representatives) = coordinate_groups(points);
+    let (group_of_point, representatives) = coordinate_groups(points)?;
 
     let mut neighborhood_class = vec![None; representatives.len()];
     let mut range_queries = 0;
@@ -236,6 +240,7 @@ fn dbscan_core_with_query_count(
     let mut expanded_group = vec![false; representatives.len()];
     let mut next_cluster = 0_u64;
     for index in 0..points.len() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         if visited[index] {
             continue;
         }
@@ -263,12 +268,14 @@ fn dbscan_core_with_query_count(
         expanded_group[group] = true;
         let mut queue: VecDeque<usize> = VecDeque::new();
         for &member in &seed {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             if member != index {
                 queued[member] = true;
                 queue.push_back(member);
             }
         }
         while let Some(member) = queue.pop_front() {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             if !visited[member] {
                 visited[member] = true;
                 let member_group = group_of_point[member];
@@ -286,6 +293,7 @@ fn dbscan_core_with_query_count(
                         peak_retained_neighbor_indices =
                             peak_retained_neighbor_indices.max(expanded.len());
                         for &reach in &expanded {
+                            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                             if !queued[reach] {
                                 queued[reach] = true;
                                 queue.push_back(reach);
@@ -323,6 +331,7 @@ fn prepare_points(geometries: &[Option<Geometry<f64>>]) -> Result<PreparedPoints
     let mut row_of_point = Vec::with_capacity(geometries.len());
     let mut points = Vec::with_capacity(geometries.len());
     for (index, geometry) in geometries.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         let Some(geometry) = geometry else {
             row_of_point.push(None);
             continue;
@@ -382,10 +391,14 @@ pub fn dbscan_nullable(
             "etichette in numero diverso dai punti",
         ));
     }
-    Ok(row_of_point
-        .iter()
-        .map(|slot| slot.and_then(|point| point_labels[point]))
-        .collect())
+    Ok(plenora_core::avanzamento::con_iter(
+        row_of_point.iter(),
+        |visite_controllate| {
+            visite_controllate
+                .map(|slot| slot.and_then(|point| point_labels[point]))
+                .collect()
+        },
+    )?)
 }
 
 /// Clustering DBSCAN di punti (shortcut non nullable).
@@ -399,10 +412,12 @@ pub fn dbscan(
     eps: f64,
     min_points: usize,
 ) -> Result<Vec<Option<u64>>, ClusterError> {
-    let geometries: Vec<Option<Geometry<f64>>> = points
-        .iter()
-        .map(|point| Some(Geometry::Point(*point)))
-        .collect();
+    let geometries: Vec<Option<Geometry<f64>>> =
+        plenora_core::avanzamento::con_iter(points.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|point| Some(Geometry::Point(*point)))
+                .collect()
+        })?;
     dbscan_nullable(&geometries, eps, min_points)
 }
 
@@ -410,6 +425,7 @@ pub fn dbscan(
 /// validazione che non ha concluso. Il resto e' `InvalidPlan`.
 fn cluster_error(error: &ClusterError) -> PlenoraError {
     match error {
+        ClusterError::Avanzamento(e) => (*e).into(),
         ClusterError::InternalInvariant(reason) => {
             PlenoraError::Internal(format!("geo.cluster_dbscan: {reason}"))
         }
@@ -453,6 +469,59 @@ mod tests {
     use super::*;
     use crate::test_support::{to_wkb, wkb_column_with};
     use plenora_core::arrow::array::BinaryArray;
+
+    #[test]
+    fn adapter_conserva_interruzione_dentro_dbscan() {
+        use plenora_core::{avanzamento::nel_passo, ErrorCategory};
+        use std::sync::{
+            atomic::{AtomicBool, AtomicU64, Ordering},
+            Arc,
+        };
+        for (interruzione, categoria) in [
+            (
+                plenora_core::avanzamento::Interruzione::Annullata,
+                ErrorCategory::Cancelled,
+            ),
+            (
+                plenora_core::avanzamento::Interruzione::Scaduta,
+                ErrorCategory::Timeout,
+            ),
+        ] {
+            assert_eq!(
+                cluster_error(&ClusterError::Avanzamento(interruzione)).category(),
+                categoria
+            );
+        }
+        let payload = to_wkb(&Geometry::Point(Point::new(0.0, 0.0)));
+        let cells: BinaryArray = (0..8200).map(|_| Some(payload.as_slice())).collect();
+        let token = Arc::new(AtomicBool::new(false));
+        let cancella = token.clone();
+        let ultima = Arc::new(AtomicU64::new(0));
+        let ricevuta = ultima.clone();
+        // La prima scansione WKB termina a 8200; annullare nella preparazione
+        // DBSCAN, osservando l'errore dell'adapter prima del guard finale.
+        let risultato = nel_passo(
+            0,
+            None,
+            Some(token),
+            Some(Arc::new(move |e| {
+                ricevuta.store(e.righe_elaborate, Ordering::Relaxed);
+                if e.righe_elaborate >= 12300 {
+                    cancella.store(true, Ordering::Release);
+                }
+            })),
+            || {
+                let errore = dbscan_column(&cells, 1.0, 1).expect_err("interruzione interna");
+                assert_eq!(errore.category(), ErrorCategory::Cancelled);
+                Err::<(), _>(errore)
+            },
+        );
+        assert_eq!(
+            risultato.expect_err("annullata").category(),
+            ErrorCategory::Cancelled
+        );
+        assert_eq!(ultima.load(Ordering::Relaxed), 12300);
+    }
 
     fn points(coords: &[(f64, f64)]) -> Vec<Point<f64>> {
         coords.iter().map(|&(x, y)| Point::new(x, y)).collect()

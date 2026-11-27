@@ -261,6 +261,7 @@ fn errore_topologico(error: &crate::topology::TopologyError) -> PlenoraError {
     use crate::topology::TopologyError as E;
     let message = format!("geo.dissolve: {error}");
     match error {
+        E::Avanzamento(error) => (*error).into(),
         E::ValidazioneNonConclusa(_) | E::CalcoloNonConcluso(_) => PlenoraError::Internal(message),
         E::PrecisionInsufficient => PlenoraError::Unsupported(message),
         E::ResourceLimit { .. } => PlenoraError::ResourceLimit(message),

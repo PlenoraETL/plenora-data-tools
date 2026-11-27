@@ -37,10 +37,12 @@ fn function(name: Function, args: Vec<Scalar>) -> Result<Scalar> {
                     "coalesce richiede argomenti".into(),
                 ));
             }
-            Ok(args
-                .into_iter()
-                .find(|value| value != &Scalar::Null)
-                .unwrap_or(Scalar::Null))
+            Ok(
+                plenora_core::avanzamento::con_iter(args, |visite_controllate| {
+                    visite_controllate.find(|value| value != &Scalar::Null)
+                })?
+                .unwrap_or(Scalar::Null),
+            )
         }
         Function::NullIf => {
             exact_args(&args, 2, "null_if")?;
@@ -87,6 +89,7 @@ fn function(name: Function, args: Vec<Scalar>) -> Result<Scalar> {
             }
             let mut output = String::new();
             for value in args {
+                plenora_core::avanzamento::checkpoint(1)?;
                 let Some(value) = text(value, "concat")? else {
                     return Ok(Scalar::Null);
                 };
@@ -230,6 +233,7 @@ fn function(name: Function, args: Vec<Scalar>) -> Result<Scalar> {
             }
             let mut best = args[0].clone();
             for value in &args[1..] {
+                plenora_core::avanzamento::checkpoint(1)?;
                 let Some(ordering) = compare(best.clone(), value.clone())? else {
                     // Null propagato come nei confronti binari.
                     return Ok(Scalar::Null);
@@ -354,10 +358,12 @@ pub fn evaluate(
             Function::DateTrunc => date_trunc_generic(args, batch, row),
             Function::In => in_generic(args, batch, row, ctx),
             _ => {
-                let args = args
-                    .iter()
-                    .map(|arg| evaluate(arg, batch, row, ctx))
-                    .collect::<Result<Vec<_>>>()?;
+                let args =
+                    plenora_core::avanzamento::con_iter(args.iter(), |visite_controllate| {
+                        visite_controllate
+                            .map(|arg| evaluate(arg, batch, row, ctx))
+                            .collect::<Result<Vec<_>>>()
+                    })??;
                 // Pattern calcolato di `regex_replace` contro
                 // `max_regex_bytes`, dove la funzione lo compilerebbe: con
                 // i tre argomenti testo (un null da' null prima).
@@ -391,6 +397,7 @@ pub fn evaluate(
             else_value,
         } => {
             for branch in branches {
+                plenora_core::avanzamento::checkpoint(1)?;
                 if boolean(&evaluate(&branch.when, batch, row, ctx)?, "case when")? == Some(true) {
                     return evaluate(&branch.then, batch, row, ctx);
                 }
@@ -494,6 +501,7 @@ fn audit(expression: &Expression, depth: usize, nodes: &mut usize, max_nodes: us
                         value: Value::Array(items),
                     } => {
                         for item in items {
+                            plenora_core::avanzamento::checkpoint(1)?;
                             literal(item)?;
                         }
                     }
@@ -506,6 +514,7 @@ fn audit(expression: &Expression, depth: usize, nodes: &mut usize, max_nodes: us
                 return audit(&args[0], depth + 1, nodes, max_nodes);
             }
             for arg in args {
+                plenora_core::avanzamento::checkpoint(1)?;
                 audit(arg, depth + 1, nodes, max_nodes)?;
             }
             Ok(())
@@ -520,6 +529,7 @@ fn audit(expression: &Expression, depth: usize, nodes: &mut usize, max_nodes: us
                 ));
             }
             for branch in branches {
+                plenora_core::avanzamento::checkpoint(1)?;
                 audit(&branch.when, depth + 1, nodes, max_nodes)?;
                 audit(&branch.then, depth + 1, nodes, max_nodes)?;
             }
@@ -721,6 +731,7 @@ fn expression_generic_kind(
     let mut values = Vec::with_capacity(batch.num_rows());
     let mut rejections = Vec::new();
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let esito = evaluate(&config.expression, batch, row, ctx);
         if ctx.chiudi_riga() && esito.is_ok() {
             effetti.conta_divisione_per_zero()?;
@@ -752,48 +763,56 @@ fn expression_generic_kind(
             &config.output_column,
             DataType::Float64,
             true,
-            Arc::new(Float64Array::from(
-                values
-                    .into_iter()
-                    .map(|value| number(&value, "output_type=number"))
-                    .collect::<Result<Vec<_>>>()?,
-            )),
+            Arc::new(Float64Array::from(plenora_core::avanzamento::con_iter(
+                values,
+                |visite_controllate| {
+                    visite_controllate
+                        .map(|value| number(&value, "output_type=number"))
+                        .collect::<Result<Vec<_>>>()
+                },
+            )??)),
         ),
         Kind::Boolean => replace_or_append(
             batch,
             &config.output_column,
             DataType::Boolean,
             true,
-            Arc::new(BooleanArray::from(
-                values
-                    .into_iter()
-                    .map(|value| boolean(&value, "output_type=boolean"))
-                    .collect::<Result<Vec<_>>>()?,
-            )),
+            Arc::new(BooleanArray::from(plenora_core::avanzamento::con_iter(
+                values,
+                |visite_controllate| {
+                    visite_controllate
+                        .map(|value| boolean(&value, "output_type=boolean"))
+                        .collect::<Result<Vec<_>>>()
+                },
+            )??)),
         ),
         Kind::Text => replace_or_append(
             batch,
             &config.output_column,
             DataType::Utf8,
             true,
-            Arc::new(StringArray::from(
-                values
-                    .into_iter()
-                    .map(|value| text(value, "output_type=text"))
-                    .collect::<Result<Vec<_>>>()?,
-            )),
+            Arc::new(StringArray::from(plenora_core::avanzamento::con_iter(
+                values,
+                |visite_controllate| {
+                    visite_controllate
+                        .map(|value| text(value, "output_type=text"))
+                        .collect::<Result<Vec<_>>>()
+                },
+            )??)),
         ),
         Kind::Date32 => replace_or_append(
             batch,
             &config.output_column,
             DataType::Date32,
             true,
-            Arc::new(Date32Array::from(
-                values
-                    .into_iter()
-                    .map(|value| scalar_date32(&value, "output_type=date32"))
-                    .collect::<Result<Vec<_>>>()?,
-            )),
+            Arc::new(Date32Array::from(plenora_core::avanzamento::con_iter(
+                values,
+                |visite_controllate| {
+                    visite_controllate
+                        .map(|value| scalar_date32(&value, "output_type=date32"))
+                        .collect::<Result<Vec<_>>>()
+                },
+            )??)),
         ),
         // Timestamp timezone-aware rifiutati in ingresso da `date_trunc`:
         // l'output e' sempre Timestamp(ms) senza timezone.
@@ -803,10 +822,11 @@ fn expression_generic_kind(
             DataType::Timestamp(TimeUnit::Millisecond, None),
             true,
             Arc::new(TimestampMillisecondArray::from(
-                values
-                    .into_iter()
-                    .map(|value| scalar_timestamp_ms(&value, "output_type=timestamp_ms"))
-                    .collect::<Result<Vec<_>>>()?,
+                plenora_core::avanzamento::con_iter(values, |visite_controllate| {
+                    visite_controllate
+                        .map(|value| scalar_timestamp_ms(&value, "output_type=timestamp_ms"))
+                        .collect::<Result<Vec<_>>>()
+                })??,
             )),
         ),
     }

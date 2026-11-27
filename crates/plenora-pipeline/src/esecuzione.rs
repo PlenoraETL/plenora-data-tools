@@ -178,6 +178,7 @@ fn validate_batch(batch: &RecordBatch, limits: &plenora_kernels_table::Limits) -
     }
     let mut names = HashSet::new();
     for field in batch.schema().fields() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !names.insert(field.name()) {
             return Err(PlenoraError::Schema(format!(
                 "nome colonna duplicato: {}",
@@ -199,38 +200,51 @@ fn normalize_large_utf8(batch: RecordBatch) -> Result<RecordBatch> {
     }
     let mut columns: Vec<ArrayRef> = Vec::with_capacity(batch.num_columns());
     for (field, column) in batch.schema().fields().iter().zip(batch.columns()) {
+        plenora_core::avanzamento::checkpoint(1)?;
         if field.data_type() == &DataType::LargeUtf8 {
             let strings = column
                 .as_any()
                 .downcast_ref::<LargeStringArray>()
                 .ok_or_else(|| PlenoraError::Schema("downcast LargeUtf8 fallito".into()))?;
-            let bytes = strings.iter().flatten().try_fold(0_usize, |total, value| {
-                total.checked_add(value.len()).ok_or_else(|| {
-                    PlenoraError::ResourceLimit("overflow dimensione colonna LargeUtf8".into())
+            let bytes = plenora_core::avanzamento::con_iter(strings.iter(), |it| {
+                it.flatten().try_fold(0_usize, |total, value| {
+                    total.checked_add(value.len()).ok_or_else(|| {
+                        PlenoraError::ResourceLimit("overflow dimensione colonna LargeUtf8".into())
+                    })
                 })
-            })?;
+            })??;
             if bytes > i32::MAX as usize {
                 return Err(PlenoraError::ResourceLimit(
                     "colonna LargeUtf8 oltre il limite sicuro Utf8 di Arrow".into(),
                 ));
             }
-            columns.push(Arc::new(strings.iter().collect::<StringArray>()));
+            columns.push(Arc::new(plenora_core::avanzamento::con_iter(
+                strings.iter(),
+                |visite_controllate| visite_controllate.collect::<StringArray>(),
+            )?));
         } else if geometria_large_binary(field) {
             let celle = column
                 .as_any()
                 .downcast_ref::<LargeBinaryArray>()
                 .ok_or_else(|| PlenoraError::Schema("downcast LargeBinary fallito".into()))?;
-            let bytes = celle.iter().flatten().try_fold(0_usize, |total, value| {
-                total.checked_add(value.len()).ok_or_else(|| {
-                    PlenoraError::ResourceLimit("overflow dimensione colonna LargeBinary".into())
+            let bytes = plenora_core::avanzamento::con_iter(celle.iter(), |it| {
+                it.flatten().try_fold(0_usize, |total, value| {
+                    total.checked_add(value.len()).ok_or_else(|| {
+                        PlenoraError::ResourceLimit(
+                            "overflow dimensione colonna LargeBinary".into(),
+                        )
+                    })
                 })
-            })?;
+            })??;
             if bytes > i32::MAX as usize {
                 return Err(PlenoraError::ResourceLimit(
                     "colonna geometria LargeBinary oltre il limite sicuro Binary di Arrow".into(),
                 ));
             }
-            columns.push(Arc::new(celle.iter().collect::<BinaryArray>()));
+            columns.push(Arc::new(plenora_core::avanzamento::con_iter(
+                celle.iter(),
+                |visite_controllate| visite_controllate.collect::<BinaryArray>(),
+            )?));
         } else {
             columns.push(column.clone());
         }
@@ -369,6 +383,7 @@ fn esegui_kernel(
 )> {
     #[cfg(test)]
     CHIAMATE_KERNEL.with(|chiamate| chiamate.set(chiamate.get() + 1));
+    plenora_core::avanzamento::checkpoint_kernel(passo.descrittore.id)?;
     let nessuno = |uscita| (uscita, EffettiKernel::default());
     let mut parti_scartate = None;
     let chiamata = || match (&passo.kernel, ingressi) {
@@ -404,8 +419,13 @@ fn esegui_kernel(
         })?;
     if matches!(passo.kernel, KernelPasso::Tabellare(_)) {
         use plenora_core::contract::geometry_metadata_policy as policy;
-        let schemas = ingressi.iter().map(|b| b.schema()).collect::<Vec<_>>();
-        let references = schemas.iter().map(AsRef::as_ref).collect::<Vec<_>>();
+        let schemas = plenora_core::avanzamento::con_iter(ingressi.iter(), |visite_controllate| {
+            visite_controllate.map(|b| b.schema()).collect::<Vec<_>>()
+        })?;
+        let references =
+            plenora_core::avanzamento::con_iter(schemas.iter(), |visite_controllate| {
+                visite_controllate.map(AsRef::as_ref).collect::<Vec<_>>()
+            })?;
         let schema = policy::schema_effect(
             &output.schema(),
             &references,
@@ -480,9 +500,11 @@ fn con_contesto_sotto_la_fase(contesto: &str, errore: PlenoraError) -> PlenoraEr
 /// (ogni allocazione una volta) e il costo di una copia (colonne che sono lo
 /// stesso array contano ciascuna: i kernel le copiano ciascuna).
 fn byte_ingresso(ingressi: &[&RecordBatch]) -> Result<u64> {
-    let copia = ingressi.iter().fold(0_u64, |totale, tabella| {
-        totale.saturating_add(u64::try_from(byte_dati(tabella)).unwrap_or(u64::MAX))
-    });
+    let copia = plenora_core::avanzamento::con_iter(ingressi.iter(), |visite_controllate| {
+        visite_controllate.fold(0_u64, |totale, tabella| {
+            totale.saturating_add(u64::try_from(byte_dati(tabella)).unwrap_or(u64::MAX))
+        })
+    })?;
     Ok(byte_vivi(ingressi.iter().copied())?.max(copia))
 }
 
@@ -562,12 +584,40 @@ impl PipelineValidata {
     /// Esegue il piano con notifiche sincrone delle scansioni strumentate.
     /// Le visite alle righe sono cumulative per passo (indice da zero).
     /// Non costituiscono una percentuale: uno stesso passo puo' leggere piu' volte.
-    /// I kernel collettivi non strumentati restano interrompibili ai confini.
+    /// Ogni visita strumentata controlla il contesto; una chiamata atomica
+    /// a una dipendenza termina prima del checkpoint successivo.
     ///
     /// # Errors
     /// Quelli di [`Self::run_interrompibile`].
     #[allow(clippy::too_many_lines, clippy::needless_pass_by_value)] // Il runner possiede la callback per tutta l'esecuzione.
     pub fn run_con_avanzamento(
+        self,
+        tables: Vec<(String, RecordBatch)>,
+        interruzione: &Interruzione,
+        osservatore: Option<plenora_core::avanzamento::Osservatore>,
+    ) -> Result<Esito> {
+        if let Some(passo) = self.passi.first() {
+            interruzione.verifica(&format!(
+                "prima del passo `{}` ({})",
+                passo.out, passo.descrittore.id
+            ))?;
+        } else {
+            interruzione
+                .verifica("prima di consegnare gli output")
+                .map_err(|e| e.with_phase(plenora_core::ErrorPhase::Finalize))?;
+        }
+        plenora_core::avanzamento::nel_passo(
+            0,
+            interruzione.scadenza,
+            interruzione.annullamento.clone(),
+            None,
+            || self.run_con_avanzamento_impl(tables, interruzione, osservatore),
+        )
+    }
+
+    #[allow(clippy::too_many_lines)] // Esecuzione lineare del piano con budget e rilascio degli archi.
+    #[allow(clippy::needless_pass_by_value)] // Il contesto conserva copie per i passi.
+    fn run_con_avanzamento_impl(
         self,
         tables: Vec<(String, RecordBatch)>,
         interruzione: &Interruzione,
@@ -620,7 +670,11 @@ impl PipelineValidata {
                 )));
             }
         }
-        if let Some(mancante) = self.inputs.iter().find(|nome| !vivi.contains_key(*nome)) {
+        if let Some(mancante) =
+            plenora_core::avanzamento::con_iter(self.inputs.iter(), |visite_controllate| {
+                visite_controllate.find(|nome| !vivi.contains_key(*nome))
+            })?
+        {
             return Err(PlenoraError::InvalidPlan(format!(
                 "manca la tabella dell'input `{mancante}`"
             )));
@@ -640,12 +694,13 @@ impl PipelineValidata {
             ultimo_uso.entry(&passo.out).or_insert(indice);
         }
 
-        let liberati_all_avvio: Vec<String> = self
-            .inputs
-            .iter()
-            .filter(|nome| !ultimo_uso.contains_key(nome.as_str()))
-            .cloned()
-            .collect();
+        let liberati_all_avvio: Vec<String> =
+            plenora_core::avanzamento::con_iter(self.inputs.iter(), |visite_controllate| {
+                visite_controllate
+                    .filter(|nome| !ultimo_uso.contains_key(nome.as_str()))
+                    .cloned()
+                    .collect()
+            })?;
         for nome in &liberati_all_avvio {
             vivi.remove(nome);
         }
@@ -668,18 +723,22 @@ impl PipelineValidata {
             }
             interruzione.verifica(&format!("prima del passo `{}` ({op})", passo.out))?;
             let nel = |errore: PlenoraError| nel_passo(&passo.out, errore);
-            let ingressi: Vec<&RecordBatch> = passo
-                .inputs
-                .iter()
-                .map(|sorgente| {
-                    vivi.get(sorgente).ok_or_else(|| {
-                        PlenoraError::Internal(format!(
-                            "`{sorgente}` non residente al passo che lo usa"
-                        ))
-                    })
-                })
-                .collect::<Result<_>>()?;
-            let righe_in: Vec<u64> = ingressi.iter().map(|t| righe(t)).collect::<Result<_>>()?;
+            let ingressi: Vec<&RecordBatch> =
+                plenora_core::avanzamento::con_iter(passo.inputs.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(|sorgente| {
+                            vivi.get(sorgente).ok_or_else(|| {
+                                PlenoraError::Internal(format!(
+                                    "`{sorgente}` non residente al passo che lo usa"
+                                ))
+                            })
+                        })
+                        .collect::<Result<_>>()
+                })??;
+            let righe_in: Vec<u64> =
+                plenora_core::avanzamento::con_iter(ingressi.iter(), |visite_controllate| {
+                    visite_controllate.map(|t| righe(t)).collect::<Result<_>>()
+                })??;
             let contratto = self.contratti.get(&passo.out).ok_or_else(|| {
                 PlenoraError::Internal(format!("contratto di `{}` assente", passo.out))
             })?;
@@ -715,20 +774,22 @@ impl PipelineValidata {
                     interruzione.scadenza,
                     interruzione.annullamento.clone(),
                     osservatore.clone(),
-                    || esegui_kernel(passo, &ingressi, &limiti_kernel, contratto),
+                    || {
+                        esegui_kernel(passo, &ingressi, &limiti_kernel, contratto)
+                            .map_err(|errore| diagnostica_nella_base(errore, passo))
+                            .and_then(|(uscita, effetti, perse)| {
+                                validate_batch(&uscita, &self.limiti_kernel)?;
+                                let righe_out = righe(&uscita)?;
+                                // Come a `190c493` (`blocking.rs`), l'arco d'uscita del
+                                // piano ha solo `max_output_rows`, controllato alla fine.
+                                if !self.outputs.contains(&passo.out) {
+                                    check_edge_counts(&self.limiti, righe_out)?;
+                                }
+                                check_expansion(passo, &self.limiti, &righe_in, righe_out)?;
+                                conforma(&uscita, contratto).map(|uscita| (uscita, effetti, perse))
+                            })
+                    },
                 )
-                .map_err(|errore| diagnostica_nella_base(errore, passo))
-                .and_then(|(uscita, effetti, perse)| {
-                    validate_batch(&uscita, &self.limiti_kernel)?;
-                    let righe_out = righe(&uscita)?;
-                    // Come a `190c493` (`blocking.rs`), l'arco d'uscita del
-                    // piano ha solo `max_output_rows`, controllato alla fine.
-                    if !self.outputs.contains(&passo.out) {
-                        check_edge_counts(&self.limiti, righe_out)?;
-                    }
-                    check_expansion(passo, &self.limiti, &righe_in, righe_out)?;
-                    conforma(&uscita, contratto).map(|uscita| (uscita, effetti, perse))
-                })
                 .map_err(nel)?;
             let righe_out = righe(&uscita)?;
 
@@ -744,11 +805,13 @@ impl PipelineValidata {
             }
             vivi.insert(passo.out.clone(), uscita);
 
-            let liberati: Vec<String> = ultimo_uso
-                .iter()
-                .filter(|(_, ultimo)| **ultimo == indice)
-                .map(|(nome, _)| (*nome).to_owned())
-                .collect();
+            let liberati: Vec<String> =
+                plenora_core::avanzamento::con_iter(ultimo_uso.iter(), |visite_controllate| {
+                    visite_controllate
+                        .filter(|(_, ultimo)| **ultimo == indice)
+                        .map(|(nome, _)| (*nome).to_owned())
+                        .collect()
+                })?;
             for nome in &liberati {
                 vivi.remove(nome);
             }

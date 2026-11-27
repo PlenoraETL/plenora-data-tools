@@ -226,17 +226,20 @@ impl KernelCollettivo {
             }
             "geo.collect" => {
                 let letta: CollectConfig = config(op, valore)?;
-                let chiavi = letta
-                    .group_by
-                    .iter()
-                    .map(|nome| {
-                        contratto.schema.index_of(nome).map_err(|_| {
-                            PlenoraError::Internal(format!(
-                                "{op}: colonna chiave assente dopo l'analisi"
-                            ))
-                        })
-                    })
-                    .collect::<Result<Vec<_>>>()?;
+                let chiavi = plenora_core::avanzamento::con_iter(
+                    letta.group_by.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|nome| {
+                                contratto.schema.index_of(nome).map_err(|_| {
+                                    PlenoraError::Internal(format!(
+                                        "{op}: colonna chiave assente dopo l'analisi"
+                                    ))
+                                })
+                            })
+                            .collect::<Result<Vec<_>>>()
+                    },
+                )??;
                 Self::Raccogli(chiavi)
             }
             "geo.voronoi" => {
@@ -317,7 +320,10 @@ impl KernelCollettivo {
                 tolleranza,
                 precisione,
             } => {
-                let lame: BinaryArray = (0..righe).map(|_| Some(lama.as_slice())).collect();
+                let lame: BinaryArray =
+                    plenora_core::avanzamento::con_iter(0..righe, |visite_controllate| {
+                        visite_controllate.map(|_| Some(lama.as_slice())).collect()
+                    })?;
                 let (_, uscite) = split_batches(
                     &batch.schema(),
                     std::slice::from_ref(batch),
@@ -384,12 +390,13 @@ impl KernelCollettivo {
                     righe_massime,
                 )
                 .map_err(|e| del_kernel(op, &e))?;
-                let celle = fuse
-                    .into_iter()
-                    .map(|linea| encode_geometry(&Geometry::LineString(linea)).map(Some))
-                    .collect::<Result<Vec<_>>>()?;
+                let celle = plenora_core::avanzamento::con_iter(fuse, |visite_controllate| {
+                    visite_controllate
+                        .map(|linea| encode_geometry(&Geometry::LineString(linea)).map(Some))
+                        .collect::<Result<Vec<_>>>()
+                })??;
                 let righe = celle.len();
-                Ok((vec![binaria(&celle)], righe))
+                Ok((vec![binaria(&celle)?], righe))
             }
             Self::Poligonizza(parametri, precisione) => {
                 let (_, uscite) = polygonize_batches(
@@ -449,9 +456,12 @@ impl KernelCollettivo {
                 let righe = problemi.len();
                 Ok((
                     vec![
-                        Arc::new(StringArray::from(
-                            problemi.iter().map(|p| p.issue_type).collect::<Vec<_>>(),
-                        )),
+                        Arc::new(StringArray::from(plenora_core::avanzamento::con_iter(
+                            problemi.iter(),
+                            |visite_controllate| {
+                                visite_controllate.map(|p| p.issue_type).collect::<Vec<_>>()
+                            },
+                        )?)),
                         Arc::new(UInt64Array::from_iter_values(
                             problemi.iter().map(|p| p.index_a),
                         )),
@@ -461,12 +471,14 @@ impl KernelCollettivo {
                         Arc::new(Float64Array::from_iter_values(
                             problemi.iter().map(|p| p.area),
                         )),
-                        Arc::new(
-                            problemi
-                                .iter()
-                                .map(|p| Some(p.wkb.as_slice()))
-                                .collect::<BinaryArray>(),
-                        ),
+                        Arc::new(plenora_core::avanzamento::con_iter(
+                            problemi.iter(),
+                            |visite_controllate| {
+                                visite_controllate
+                                    .map(|p| Some(p.wkb.as_slice()))
+                                    .collect::<BinaryArray>()
+                            },
+                        )?),
                     ],
                     righe,
                 ))
@@ -488,12 +500,14 @@ impl KernelCollettivo {
                         Arc::new(Float64Array::from_iter_values(
                             tratti.iter().map(|t| t.shared_length),
                         )),
-                        Arc::new(
-                            tratti
-                                .iter()
-                                .map(|t| Some(t.wkb.as_slice()))
-                                .collect::<BinaryArray>(),
-                        ),
+                        Arc::new(plenora_core::avanzamento::con_iter(
+                            tratti.iter(),
+                            |visite_controllate| {
+                                visite_controllate
+                                    .map(|t| Some(t.wkb.as_slice()))
+                                    .collect::<BinaryArray>()
+                            },
+                        )?),
                     ],
                     righe,
                 ))
@@ -513,7 +527,7 @@ pub(super) fn decodifica(celle: &BinaryArray) -> Result<Vec<Option<Geometry<f64>
 /// Una riga con una sola colonna geometria (null se non c'e').
 fn una_geometria(geometria: Option<&Geometry<f64>>) -> Result<(Vec<ArrayRef>, usize)> {
     let cella = geometria.map(encode_geometry).transpose()?;
-    Ok((vec![binaria(&[cella])], 1))
+    Ok((vec![binaria(&[cella])?], 1))
 }
 
 /// Le colonne dell'unico batch reso da un adapter dei kernel.
@@ -594,8 +608,9 @@ fn espandi(
     let indici = UInt64Array::from(madri);
     let mut colonne = Vec::with_capacity(batch.num_columns() + 1);
     for (indice, colonna) in batch.columns().iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if indice == lato.indice {
-            colonne.push(binaria(&celle));
+            colonne.push(binaria(&celle)?);
         } else {
             colonne.push(take(colonna.as_ref(), &indici, None)?);
         }
@@ -639,7 +654,7 @@ fn allineate_alle_righe(
         *cella = risultato.as_ref().map(encode_geometry).transpose()?;
     }
     let mut colonne = batch.columns().to_vec();
-    sostituisci(op, &mut colonne, lato.indice, vec![binaria(&celle)])?;
+    sostituisci(op, &mut colonne, lato.indice, vec![binaria(&celle)?])?;
     Ok((colonne, batch.num_rows()))
 }
 
@@ -688,8 +703,9 @@ fn raccogli(
     }
     let indici = UInt64Array::from(rappresentanti);
     let mut colonne: Vec<ArrayRef> = Vec::with_capacity(chiavi.len() + 1);
-    colonne.push(binaria(&raccolte));
+    colonne.push(binaria(&raccolte)?);
     for &indice in chiavi {
+        plenora_core::avanzamento::checkpoint(1)?;
         let colonna = batch.columns().get(indice).ok_or_else(|| {
             PlenoraError::Internal(format!("{op}: colonna chiave oltre lo schema"))
         })?;
@@ -708,12 +724,14 @@ fn griglia(
 ) -> Result<(Vec<ArrayRef>, usize)> {
     let celle = extensions2::generate_grid_rows(estensione, lato, forma)?;
     let mut colonne: Vec<ArrayRef> = vec![
-        Arc::new(
-            celle
-                .iter()
-                .map(|cella| Some(cella.wkb.as_slice()))
-                .collect::<BinaryArray>(),
-        ),
+        Arc::new(plenora_core::avanzamento::con_iter(
+            celle.iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|cella| Some(cella.wkb.as_slice()))
+                    .collect::<BinaryArray>()
+            },
+        )?),
         Arc::new(UInt64Array::from_iter_values(
             celle.iter().map(|c| c.cell_i),
         )),

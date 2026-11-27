@@ -254,33 +254,38 @@ impl Aggregate {
     pub fn nomi_uscita(&self) -> Result<Vec<String>> {
         let mut occorrenze: HashMap<&str, usize> = HashMap::new();
         for aggregation in &self.aggregations {
+            plenora_core::avanzamento::checkpoint(1)?;
             *occorrenze.entry(aggregation.column.as_str()).or_insert(0) += 1;
         }
         let nomi = if self.aggregations.is_empty() {
             vec!["count".to_owned()]
         } else {
-            self.aggregations
-                .iter()
-                .map(|aggregation| {
-                    if !aggregation.alias.is_empty() {
-                        aggregation.alias.clone()
-                    } else if occorrenze
-                        .get(aggregation.column.as_str())
-                        .is_some_and(|volte| *volte > 1)
-                    {
-                        format!("{}_{}", aggregation.column, aggregation.function.nome())
-                    } else {
-                        aggregation.column.clone()
-                    }
-                })
-                .collect::<Vec<_>>()
+            plenora_core::avanzamento::con_iter(self.aggregations.iter(), |visite_controllate| {
+                visite_controllate
+                    .map(|aggregation| {
+                        if !aggregation.alias.is_empty() {
+                            aggregation.alias.clone()
+                        } else if occorrenze
+                            .get(aggregation.column.as_str())
+                            .is_some_and(|volte| *volte > 1)
+                        {
+                            format!("{}_{}", aggregation.column, aggregation.function.nome())
+                        } else {
+                            aggregation.column.clone()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })?
         };
         for nome in &nomi {
+            plenora_core::avanzamento::checkpoint(1)?;
             validate_output_name(nome)?;
         }
         // Due messaggi distinti per i due casi, senza nomi: la chiave che
         // sparirebbe e l'aggregazione che sparirebbe.
-        if nomi.iter().any(|nome| self.group_by.contains(nome)) {
+        if plenora_core::avanzamento::con_iter(nomi.iter(), |visite_controllate| {
+            visite_controllate.any(|nome| self.group_by.contains(nome))
+        })? {
             return Err(PlenoraError::InvalidPlan(
                 "aggregate: nome d'uscita uguale a una colonna di group_by: la chiave                  sparirebbe"
                     .into(),
@@ -307,7 +312,11 @@ fn reduce_numeric_streaming(raw: &[Option<f64>], aggregation: &Aggregation) -> R
     // (per preservare il segno dello zero); la parita' bit-a-bit con il
     // percorso materializzato include il segno dello zero della somma.
     let mut sum = -0.0_f64;
-    for value in raw.iter().flatten() {
+    for value in raw {
+        plenora_core::avanzamento::checkpoint(1)?;
+        let Some(value) = value else {
+            continue;
+        };
         sum += *value;
         len += 1;
     }
@@ -321,18 +330,18 @@ fn reduce_numeric_streaming(raw: &[Option<f64>], aggregation: &Aggregation) -> R
                 PlenoraError::ResourceLimit("dimensione gruppo non rappresentabile".into())
             })?
         }
-        AggFunction::Min => raw
-            .iter()
-            .flatten()
-            .copied()
-            .reduce(f64::min)
-            .unwrap_or_default(),
-        AggFunction::Max => raw
-            .iter()
-            .flatten()
-            .copied()
-            .reduce(f64::max)
-            .unwrap_or_default(),
+        AggFunction::Min => {
+            plenora_core::avanzamento::con_iter(raw.iter(), |visite_controllate| {
+                visite_controllate.flatten().copied().reduce(f64::min)
+            })?
+            .unwrap_or_default()
+        }
+        AggFunction::Max => {
+            plenora_core::avanzamento::con_iter(raw.iter(), |visite_controllate| {
+                visite_controllate.flatten().copied().reduce(f64::max)
+            })?
+            .unwrap_or_default()
+        }
         AggFunction::Variance | AggFunction::Stddev => {
             if len <= aggregation.ddof() {
                 return Ok(None);
@@ -344,12 +353,12 @@ fn reduce_numeric_streaming(raw: &[Option<f64>], aggregation: &Aggregation) -> R
             let divisor = (len - aggregation.ddof()).to_f64().ok_or_else(|| {
                 PlenoraError::ResourceLimit("divisore statistico non rappresentabile".into())
             })?;
-            let variance = raw
-                .iter()
-                .flatten()
-                .map(|value| (value - mean).powi(2))
-                .sum::<f64>()
-                / divisor;
+            let variance = plenora_core::avanzamento::con_iter(raw.iter(), |visite_controllate| {
+                visite_controllate
+                    .flatten()
+                    .map(|value| (value - mean).powi(2))
+                    .sum::<f64>()
+            })? / divisor;
             if matches!(aggregation.function, AggFunction::Stddev) {
                 variance.sqrt()
             } else {
@@ -381,6 +390,7 @@ pub(super) fn distinti_esatti(array: &ArrayRef, rows: &[usize]) -> Result<Vec<Op
     let mut nulli = 0_usize;
     let mut numeri = Vec::with_capacity(rows.len());
     for row in rows {
+        plenora_core::avanzamento::checkpoint(1)?;
         match scalar_as_numero(array.as_ref(), *row)? {
             Some(cella) => numeri.push(cella),
             None => nulli += 1,
@@ -393,7 +403,7 @@ pub(super) fn distinti_esatti(array: &ArrayRef, rows: &[usize]) -> Result<Vec<Op
             ordine_esatto(sinistra.1, destra.1)
         }
     };
-    numeri.sort_by(ordine);
+    plenora_core::avanzamento::ordina_stabile(&mut numeri, |a, b| Ok(ordine(a, b)))?;
     numeri.dedup_by(|destra, sinistra| ordine(sinistra, destra) == Ordering::Equal);
     Ok(std::iter::repeat_n(None, nulli)
         .chain(numeri.into_iter().map(|(valore, _)| Some(valore)))
@@ -401,7 +411,11 @@ pub(super) fn distinti_esatti(array: &ArrayRef, rows: &[usize]) -> Result<Vec<Op
 }
 
 fn reduce_numeric(raw: Vec<Option<f64>>, aggregation: &Aggregation) -> Result<Option<f64>> {
-    if !aggregation.skip_null() && raw.iter().any(Option::is_none) {
+    if !aggregation.skip_null()
+        && plenora_core::avanzamento::con_iter(raw.iter(), |visite_controllate| {
+            visite_controllate.any(Option::is_none)
+        })?
+    {
         return Ok(None);
     }
     // Solo `distinct` e `quantile` hanno bisogno del gruppo materializzato
@@ -412,11 +426,15 @@ fn reduce_numeric(raw: Vec<Option<f64>>, aggregation: &Aggregation) -> Result<Op
         return reduce_numeric_streaming(&raw, aggregation);
     }
     // Con `distinct` i valori arrivano gia' distinti (`distinti_esatti`).
-    let mut values = raw.into_iter().flatten().collect::<Vec<_>>();
+    let mut values = plenora_core::avanzamento::con_iter(raw, |visite_controllate| {
+        visite_controllate.flatten().collect::<Vec<_>>()
+    })?;
     if values.is_empty() {
         return Ok(None);
     }
-    let sum: f64 = values.iter().sum();
+    let sum: f64 = plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+        visite_controllate.sum()
+    })?;
     Ok(Some(match aggregation.function {
         AggFunction::Sum => sum,
         AggFunction::Avg | AggFunction::Mean => {
@@ -424,8 +442,18 @@ fn reduce_numeric(raw: Vec<Option<f64>>, aggregation: &Aggregation) -> Result<Op
                 PlenoraError::ResourceLimit("dimensione gruppo non rappresentabile".into())
             })?
         }
-        AggFunction::Min => values.iter().copied().reduce(f64::min).unwrap_or_default(),
-        AggFunction::Max => values.iter().copied().reduce(f64::max).unwrap_or_default(),
+        AggFunction::Min => {
+            plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+                visite_controllate.copied().reduce(f64::min)
+            })?
+            .unwrap_or_default()
+        }
+        AggFunction::Max => {
+            plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+                visite_controllate.copied().reduce(f64::max)
+            })?
+            .unwrap_or_default()
+        }
         AggFunction::Variance | AggFunction::Stddev => {
             if values.len() <= aggregation.ddof() {
                 return Ok(None);
@@ -439,11 +467,12 @@ fn reduce_numeric(raw: Vec<Option<f64>>, aggregation: &Aggregation) -> Result<Op
                 .ok_or_else(|| {
                     PlenoraError::ResourceLimit("divisore statistico non rappresentabile".into())
                 })?;
-            let variance = values
-                .iter()
-                .map(|value| (value - mean).powi(2))
-                .sum::<f64>()
-                / divisor;
+            let variance =
+                plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(|value| (value - mean).powi(2))
+                        .sum::<f64>()
+                })? / divisor;
             if matches!(aggregation.function, AggFunction::Stddev) {
                 variance.sqrt()
             } else {
@@ -454,7 +483,7 @@ fn reduce_numeric(raw: Vec<Option<f64>>, aggregation: &Aggregation) -> Result<Op
             let quantile = aggregation.quantile.ok_or_else(|| {
                 PlenoraError::InvalidPlan("quantile richiede il parametro quantile".into())
             })?;
-            values.sort_by(f64::total_cmp);
+            plenora_core::avanzamento::ordina_instabile(&mut values, |a, b| Ok(a.total_cmp(b)))?;
             let last = (values.len() - 1).to_f64().ok_or_else(|| {
                 PlenoraError::ResourceLimit("dimensione quantile non rappresentabile".into())
             })?;
@@ -513,20 +542,21 @@ fn valori_interi(
     interi: &ColonnaIntera<'_>,
     rows: &[usize],
     aggregation: &Aggregation,
-) -> Option<Vec<i128>> {
+) -> Result<Option<Vec<i128>>> {
     let mut letti = Vec::with_capacity(rows.len());
     for row in rows {
+        plenora_core::avanzamento::checkpoint(1)?;
         match interi.value(*row) {
             Some(numero) => letti.push(numero),
-            None if !aggregation.skip_null() => return None,
+            None if !aggregation.skip_null() => return Ok(None),
             None => {}
         }
     }
     if aggregation.distinct() {
-        letti.sort_unstable();
+        plenora_core::avanzamento::ordina_instabile(&mut letti, |a, b| Ok(a.cmp(b)))?;
         letti.dedup();
     }
-    Some(letti)
+    Ok(Some(letti))
 }
 
 /// Somma esatta di un gruppo del dominio intero, come `Int64`.
@@ -539,7 +569,7 @@ fn somma_intera(
     rows: &[usize],
     aggregation: &Aggregation,
 ) -> Result<Option<i64>> {
-    let Some(valori) = valori_interi(interi, rows, aggregation) else {
+    let Some(valori) = valori_interi(interi, rows, aggregation)? else {
         return Ok(None);
     };
     if valori.is_empty() {
@@ -547,6 +577,7 @@ fn somma_intera(
     }
     let mut somma = SommaEsatta::default();
     for valore in valori {
+        plenora_core::avanzamento::checkpoint(1)?;
         somma.aggiungi(valore)?;
     }
     somma.in_int64().map(Some)
@@ -565,11 +596,12 @@ fn statistica_intera(
     rows: &[usize],
     aggregation: &Aggregation,
 ) -> Result<Option<f64>> {
-    let Some(valori) = valori_interi(interi, rows, aggregation) else {
+    let Some(valori) = valori_interi(interi, rows, aggregation)? else {
         return Ok(None);
     };
     let mut somma = SommaEsatta::default();
     for valore in &valori {
+        plenora_core::avanzamento::checkpoint(1)?;
         somma.aggiungi(*valore)?;
     }
     let Some(media) = somma.media() else {
@@ -602,17 +634,18 @@ fn riga_estremo(
     colonna: &ColonnaEsatta<'_>,
     rows: &[usize],
     aggregation: &Aggregation,
-) -> Option<usize> {
+) -> Result<Option<usize>> {
     let massimo = matches!(aggregation.function, AggFunction::Max);
     let mut estremo = None;
     for row in rows {
+        plenora_core::avanzamento::checkpoint(1)?;
         match colonna.value(*row) {
             Some(valore) => estremo = ColonnaEsatta::aggiorna(estremo, *row, valore, massimo),
-            None if !aggregation.skip_null() => return None,
+            None if !aggregation.skip_null() => return Ok(None),
             None => {}
         }
     }
-    estremo.map(|(riga, _)| riga)
+    Ok(estremo.map(|(riga, _)| riga))
 }
 
 /// `table.aggregate`: una riga per chiave di gruppo distinta di `group_by`,
@@ -675,11 +708,12 @@ pub fn aggregate_con_limiti(
 ) -> Result<RecordBatch> {
     plenora_core::valida_arrow::batch(batch)?;
     crate::require_geometry_support(&batch.schema())?;
-    let group_indices = config
-        .group_by
-        .iter()
-        .map(|name| column_index(batch, name))
-        .collect::<Result<Vec<_>>>()?;
+    let group_indices =
+        plenora_core::avanzamento::con_iter(config.group_by.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(batch, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     if group_indices.is_empty() {
         return Err(PlenoraError::InvalidPlan(
             "aggregate richiede group_by".into(),
@@ -689,6 +723,7 @@ pub fn aggregate_con_limiti(
     // produrrebbe indici oltre il gruppo ordinato — errore esplicito, mai
     // indexing out-of-bounds a meta' esecuzione.
     for aggregation in &config.aggregations {
+        plenora_core::avanzamento::checkpoint(1)?;
         aggregation.verifica_parametri()?;
         if matches!(aggregation.function, AggFunction::Concat) {
             crate::text_column_index(batch, &aggregation.column)?;
@@ -759,16 +794,23 @@ pub fn aggregate_con_limiti(
     let parallel = batch.num_rows() >= PARALLEL_THRESHOLD
         && groups.len() > 1
         && batch.num_rows() / groups.len() >= 8;
-    let representatives = groups.iter().map(|rows| rows[0]).collect::<Vec<_>>();
+    let representatives =
+        plenora_core::avanzamento::con_iter(groups.iter(), |visite_controllate| {
+            visite_controllate.map(|rows| rows[0]).collect::<Vec<_>>()
+        })?;
     let projected = select_rows(batch, &representatives)?;
-    let group_columns = group_indices
-        .iter()
-        .map(|index| projected.column(*index).clone())
-        .collect::<Vec<_>>();
-    let group_fields = group_indices
-        .iter()
-        .map(|index| batch.schema().field(*index).as_ref().clone())
-        .collect::<Vec<_>>();
+    let group_columns =
+        plenora_core::avanzamento::con_iter(group_indices.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| projected.column(*index).clone())
+                .collect::<Vec<_>>()
+        })?;
+    let group_fields =
+        plenora_core::avanzamento::con_iter(group_indices.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| batch.schema().field(*index).as_ref().clone())
+                .collect::<Vec<_>>()
+        })?;
     let righe_gruppi = group_columns
         .first()
         .map_or(0, plenora_core::arrow::array::Array::len);
@@ -781,10 +823,11 @@ pub fn aggregate_con_limiti(
         righe_gruppi,
     )?;
     if config.aggregations.is_empty() {
-        let counts = groups
-            .iter()
-            .map(|rows| conteggio_gruppo(rows.len()))
-            .collect::<Result<Vec<_>>>()?;
+        let counts = plenora_core::avanzamento::con_iter(groups.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|rows| conteggio_gruppo(rows.len()))
+                .collect::<Result<Vec<_>>>()
+        })??;
         return replace_or_append(
             &result,
             "count",
@@ -794,6 +837,7 @@ pub fn aggregate_con_limiti(
         );
     }
     for (aggregation, name) in config.aggregations.iter().zip(&nomi) {
+        plenora_core::avanzamento::checkpoint(1)?;
         let index = column_index(batch, &aggregation.column)?;
         if matches!(aggregation.function, AggFunction::Sum) {
             crate::float64_source::verifica_somma(batch.column(index).data_type())?;
@@ -827,6 +871,7 @@ pub fn aggregate_con_limiti(
                     let mut seen = HashSet::new();
                     let mut null_seen = false;
                     for row in rows {
+                        plenora_core::avanzamento::checkpoint(1)?;
                         if let Some(value) = source.value(*row)? {
                             seen.insert(value);
                         } else {
@@ -856,16 +901,18 @@ pub fn aggregate_con_limiti(
                 let column = batch.column(index);
                 crate::validate_cella_prendibile(column.data_type(), &aggregation.column)?;
                 let first = matches!(aggregation.function, AggFunction::First);
-                let righe = groups
-                    .iter()
-                    .map(|rows| {
-                        Some(if first {
-                            rows[0]
-                        } else {
-                            *rows.last().unwrap_or(&rows[0])
-                        })
-                    })
-                    .collect::<Vec<_>>();
+                let righe =
+                    plenora_core::avanzamento::con_iter(groups.iter(), |visite_controllate| {
+                        visite_controllate
+                            .map(|rows| {
+                                Some(if first {
+                                    rows[0]
+                                } else {
+                                    *rows.last().unwrap_or(&rows[0])
+                                })
+                            })
+                            .collect::<Vec<_>>()
+                    })?;
                 result = replace_or_append(
                     &result,
                     name,
@@ -877,29 +924,38 @@ pub fn aggregate_con_limiti(
                     &[batch.schema().field(index)],
                     &[],
                 )?;
-                let output_fields = result
-                    .schema()
-                    .fields()
-                    .iter()
-                    .map(|field| {
-                        if field.name() == name {
-                            field.as_ref().clone().with_metadata(metadata.clone())
-                        } else {
-                            field.as_ref().clone()
-                        }
-                    })
-                    .collect::<Vec<_>>();
-                let mapping = group_indices
-                    .iter()
-                    .enumerate()
-                    .map(|(out, source)| (0, *source, out))
-                    .collect::<Vec<_>>();
+                let output_fields = plenora_core::avanzamento::con_iter(
+                    result.schema().fields().iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|field| {
+                                if field.name() == name {
+                                    field.as_ref().clone().with_metadata(metadata.clone())
+                                } else {
+                                    field.as_ref().clone()
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                    },
+                )?;
+                let mapping = plenora_core::avanzamento::con_iter(
+                    group_indices.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .enumerate()
+                            .map(|(out, source)| (0, *source, out))
+                            .collect::<Vec<_>>()
+                    },
+                )?;
                 let schema = crate::geometry_provenance::compose(
                     &[&batch.schema()],
                     output_fields,
                     &mapping,
                     false,
-                    batch.schema().metadata().clone().into_iter().collect(),
+                    plenora_core::avanzamento::con_iter(
+                        batch.schema().metadata().clone(),
+                        |visite_controllate| visite_controllate.collect(),
+                    )?,
                 )?;
                 result = crate::batch_with_rows(
                     Arc::new(schema),
@@ -913,6 +969,7 @@ pub fn aggregate_con_limiti(
                     let mut seen = HashSet::new();
                     let mut values = Vec::new();
                     for row in rows {
+                        plenora_core::avanzamento::checkpoint(1)?;
                         if let Some(value) = source.value(*row)? {
                             if !aggregation.distinct() || seen.insert(value.clone()) {
                                 values.push(value);
@@ -982,7 +1039,7 @@ pub fn aggregate_con_limiti(
                 let esatta = ColonnaEsatta::new(column)
                     .ok_or_else(|| PlenoraError::Internal("colonna esatta scomparsa".into()))?;
                 let righe = map_groups(&groups, parallel, |rows| {
-                    Ok(riga_estremo(&esatta, rows, aggregation))
+                    riga_estremo(&esatta, rows, aggregation)
                 })?;
                 result = replace_or_append(
                     &result,
@@ -999,7 +1056,10 @@ pub fn aggregate_con_limiti(
                         distinti_esatti(batch.column(index), rows)?
                     } else {
                         rows.iter()
-                            .map(|row| source.value(*row))
+                            .map(|row| {
+                                plenora_core::avanzamento::checkpoint(1)?;
+                                source.value(*row)
+                            })
                             .collect::<Result<Vec<_>>>()?
                     };
                     reduce_numeric(raw, aggregation)
@@ -1015,4 +1075,30 @@ pub fn aggregate_con_limiti(
         }
     }
     Ok(result)
+}
+
+#[cfg(test)]
+#[deny(clippy::disallowed_methods)]
+mod avanzamento_tests {
+    use super::*;
+
+    #[test]
+    fn distinct_conserva_il_primo_zero_testuale() {
+        let aggregation: Aggregation = serde_json::from_value(serde_json::json!({
+            "column":"v", "function":"sum", "distinct":true
+        }))
+        .expect("config");
+        for values in [["-0", "0"], ["0", "-0"]] {
+            let array: ArrayRef = Arc::new(StringArray::from(values.to_vec()));
+            let raw = distinti_esatti(&array, &[0, 1]).expect("distinti");
+            assert_eq!(raw.len(), 1);
+            let result = reduce_numeric(raw, &aggregation)
+                .expect("somma")
+                .expect("valore");
+            assert_eq!(
+                result.to_bits(),
+                values[0].parse::<f64>().expect("zero").to_bits()
+            );
+        }
+    }
 }

@@ -40,6 +40,7 @@ use plenora_core::{PlenoraError, Result};
 fn key(batch: &RecordBatch, indices: &[usize], row: usize) -> Result<Option<Vec<u8>>> {
     let mut out = Vec::new();
     for index in indices {
+        plenora_core::avanzamento::checkpoint(1)?;
         let column = batch.column(*index);
         if let Some(values) = column.as_any().downcast_ref::<BinaryArray>() {
             if values.is_null(row) {
@@ -180,16 +181,18 @@ fn take_optional(
     array: &dyn plenora_core::arrow::array::Array,
     rows: &[Option<usize>],
 ) -> Result<ArrayRef> {
-    let indices: UInt32Array = rows
-        .iter()
-        .map(|row| {
-            row.map(|row| {
-                u32::try_from(row)
-                    .map_err(|_| PlenoraError::ResourceLimit("indice oltre u32".into()))
-            })
-            .transpose()
-        })
-        .collect::<Result<Vec<_>>>()?
+    let indices: UInt32Array =
+        plenora_core::avanzamento::con_iter(rows.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|row| {
+                    row.map(|row| {
+                        u32::try_from(row)
+                            .map_err(|_| PlenoraError::ResourceLimit("indice oltre u32".into()))
+                    })
+                    .transpose()
+                })
+                .collect::<Result<Vec<_>>>()
+        })??
         .into();
     Ok(plenora_core::arrow::select::take::take(
         array, &indices, None,
@@ -212,17 +215,20 @@ fn coalesce(left: &dyn Array, right: &dyn Array) -> Result<ArrayRef> {
                 .as_any()
                 .downcast_ref::<$kind>()
                 .ok_or_else(|| PlenoraError::Schema("downcast chiave join fallito".into()))?;
-            Arc::new(<$kind>::from(
-                (0..left.len())
-                    .map(|row| {
-                        if left.is_null(row) {
-                            right.is_valid(row).then(|| right.value(row))
-                        } else {
-                            Some(left.value(row))
-                        }
-                    })
-                    .collect::<Vec<_>>(),
-            )) as ArrayRef
+            Arc::new(<$kind>::from(plenora_core::avanzamento::con_iter(
+                0..left.len(),
+                |visite_controllate| {
+                    visite_controllate
+                        .map(|row| {
+                            if left.is_null(row) {
+                                right.is_valid(row).then(|| right.value(row))
+                            } else {
+                                Some(left.value(row))
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                },
+            )?)) as ArrayRef
         }};
     }
     Ok(match left.data_type() {
@@ -235,17 +241,20 @@ fn coalesce(left: &dyn Array, right: &dyn Array) -> Result<ArrayRef> {
                 .as_any()
                 .downcast_ref::<StringArray>()
                 .ok_or_else(|| PlenoraError::Schema("downcast chiave join fallito".into()))?;
-            Arc::new(StringArray::from(
-                (0..left.len())
-                    .map(|row| {
-                        if left.is_null(row) {
-                            right.is_valid(row).then(|| right.value(row).to_owned())
-                        } else {
-                            Some(left.value(row).to_owned())
-                        }
-                    })
-                    .collect::<Vec<_>>(),
-            ))
+            Arc::new(StringArray::from(plenora_core::avanzamento::con_iter(
+                0..left.len(),
+                |visite_controllate| {
+                    visite_controllate
+                        .map(|row| {
+                            if left.is_null(row) {
+                                right.is_valid(row).then(|| right.value(row).to_owned())
+                            } else {
+                                Some(left.value(row).to_owned())
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                },
+            )?))
         }
         plenora_core::arrow::schema::DataType::Int64 => typed!(Int64Array),
         plenora_core::arrow::schema::DataType::UInt64 => typed!(UInt64Array),
@@ -391,17 +400,20 @@ fn join_impl(
     if config.left_keys.is_empty() || config.left_keys.len() != config.right_keys.len() {
         return Err(PlenoraError::InvalidPlan("chiavi join non valide".into()));
     }
-    let left_keys = config
-        .left_keys
-        .iter()
-        .map(|name| column_index(left, name))
-        .collect::<Result<Vec<_>>>()?;
-    let right_keys = config
-        .right_keys
-        .iter()
-        .map(|name| column_index(right, name))
-        .collect::<Result<Vec<_>>>()?;
+    let left_keys =
+        plenora_core::avanzamento::con_iter(config.left_keys.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(left, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
+    let right_keys =
+        plenora_core::avanzamento::con_iter(config.right_keys.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(right, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     for (left_index, right_index) in left_keys.iter().zip(&right_keys) {
+        plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::contract::arrow_metadata::require_geometry_compatibility(
             left.schema().field(*left_index),
             &[],
@@ -417,6 +429,7 @@ fn join_impl(
     }
     if matches!(config.how, JoinHow::Right | JoinHow::Outer) {
         for (l, r) in left_keys.iter().zip(&right_keys) {
+            plenora_core::avanzamento::checkpoint(1)?;
             plenora_core::contract::arrow_metadata::require_geometry_compatibility(
                 left.schema().field(*l),
                 &[],
@@ -447,6 +460,7 @@ fn join_impl(
     if matches!(config.how, JoinHow::Right | JoinHow::Outer) {
         let mut columns = output.columns().to_vec();
         for (left_index, right_index) in left_keys.iter().zip(&right_keys) {
+            plenora_core::avanzamento::checkpoint(1)?;
             let fallback = take_optional(right.column(*right_index).as_ref(), &right_rows)?;
             columns[*left_index] = coalesce(columns[*left_index].as_ref(), fallback.as_ref())?;
         }
@@ -477,6 +491,7 @@ fn join_rows_generic(
     let supera = || PlenoraError::ResourceLimit("join supera max_rows".into());
     let mut right_map: HashMap<Vec<u8>, Vec<usize>> = HashMap::new();
     for row in 0..right.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if let Some(key) = key(right, right_keys, row)? {
             right_map.entry(key).or_default().push(row);
         }
@@ -485,17 +500,22 @@ fn join_rows_generic(
 
     // Primo passo: conteggio, nessuna coppia materializzata. Le chiavi
     // sinistre si calcolano una volta sola e si riusano nel secondo.
-    let left_keys_by_row: Vec<Option<Vec<u8>>> = (0..left.num_rows())
-        .map(|row| key(left, left_keys, row))
-        .collect::<Result<_>>()?;
+    let left_keys_by_row: Vec<Option<Vec<u8>>> =
+        plenora_core::avanzamento::con_iter(0..left.num_rows(), |visite_controllate| {
+            visite_controllate
+                .map(|row| key(left, left_keys, row))
+                .collect::<Result<_>>()
+        })??;
     let mut matched_right = vec![false; right.num_rows()];
     let mut probe_total = 0_usize;
     for key_value in &left_keys_by_row {
+        plenora_core::avanzamento::checkpoint(1)?;
         match key_value.as_ref().and_then(|key| right_map.get(key)) {
             Some(matches) => {
                 probe_total = probe_total.checked_add(matches.len()).ok_or_else(supera)?;
                 if serve_destra {
                     for &right_row in matches {
+                        plenora_core::avanzamento::checkpoint(1)?;
                         if let Some(flag) = matched_right.get_mut(right_row) {
                             *flag = true;
                         }
@@ -512,7 +532,9 @@ fn join_rows_generic(
         }
     }
     let unmatched_right = if serve_destra {
-        matched_right.iter().filter(|matched| !**matched).count()
+        plenora_core::avanzamento::con_iter(matched_right.iter(), |visite_controllate| {
+            visite_controllate.filter(|matched| !**matched).count()
+        })?
     } else {
         0
     };
@@ -527,9 +549,11 @@ fn join_rows_generic(
     let mut left_rows: Vec<Option<usize>> = Vec::with_capacity(total);
     let mut right_rows: Vec<Option<usize>> = Vec::with_capacity(total);
     for (left_row, key_value) in left_keys_by_row.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         match key_value.as_ref().and_then(|key| right_map.get(key)) {
             Some(matches) => {
                 for &right_row in matches {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     left_rows.push(Some(left_row));
                     right_rows.push(Some(right_row));
                 }
@@ -543,6 +567,7 @@ fn join_rows_generic(
     }
     if serve_destra {
         for (right_row, matched) in matched_right.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if !matched {
                 left_rows.push(None);
                 right_rows.push(Some(right_row));
@@ -594,19 +619,24 @@ fn join_rows_fast_inner<'a>(
     left_keys: &FastKeys<'a>,
     right_keys: &FastKeys<'a>,
 ) -> Result<JoinRowPairs> {
-    let right_map = RightMap::build(right_keys);
+    let right_map = RightMap::build(right_keys)?;
     let parallelo = left_keys.rows >= MIN_RIGHE_PROBE_PARALLELO;
-    let chunk_size = if parallelo {
+    let chunk_size = if parallelo && !plenora_core::avanzamento::attivo() {
         CHUNK_PROBE
     } else {
         left_keys.rows.max(1)
     };
-    let ranges: Vec<std::ops::Range<usize>> = (0..left_keys.rows.div_ceil(chunk_size))
-        .map(|chunk| {
-            let start = chunk * chunk_size;
-            start..start.saturating_add(chunk_size).min(left_keys.rows)
-        })
-        .collect();
+    let ranges: Vec<std::ops::Range<usize>> = plenora_core::avanzamento::con_iter(
+        0..left_keys.rows.div_ceil(chunk_size),
+        |visite_controllate| {
+            visite_controllate
+                .map(|chunk| {
+                    let start = chunk * chunk_size;
+                    start..start.saturating_add(chunk_size).min(left_keys.rows)
+                })
+                .collect()
+        },
+    )?;
 
     // Con `right`/`outer` servono anche le righe destre SENZA match, e vanno
     // contate nel primo passo: aggiungerle dopo l'allocazione rimetterebbe il
@@ -615,36 +645,41 @@ fn join_rows_fast_inner<'a>(
     // irrilevante.
     let serve_destra = matches!(config.how, JoinHow::Right | JoinHow::Outer);
     let matched_right: Vec<AtomicBool> = if serve_destra {
-        (0..right_keys.rows)
-            .map(|_| AtomicBool::new(false))
-            .collect()
+        plenora_core::avanzamento::con_iter(0..right_keys.rows, |visite_controllate| {
+            visite_controllate.map(|_| AtomicBool::new(false)).collect()
+        })?
     } else {
         Vec::new()
     };
     let matched = serve_destra.then_some(matched_right.as_slice());
 
     // Primo passo: conteggio, nessuna coppia materializzata.
-    let counts: Vec<Result<usize>> = if parallelo {
+    let counts: Vec<Result<usize>> = if parallelo && !plenora_core::avanzamento::attivo() {
         ranges
             .par_iter()
             .map(|range| count_range(config, left_keys, &right_map, range.clone(), matched))
             .collect()
     } else {
-        ranges
-            .iter()
-            .map(|range| count_range(config, left_keys, &right_map, range.clone(), matched))
-            .collect()
+        plenora_core::avanzamento::con_iter(ranges.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|range| count_range(config, left_keys, &right_map, range.clone(), matched))
+                .collect()
+        })?
     };
-    let counts: Vec<usize> = counts.into_iter().collect::<Result<_>>()?;
+    let counts: Vec<usize> = plenora_core::avanzamento::con_iter(counts, |visite_controllate| {
+        visite_controllate.collect::<Result<_>>()
+    })??;
     let supera = || PlenoraError::ResourceLimit("join supera max_rows".into());
     let probe_total = counts
         .iter()
         .try_fold(0_usize, |acc, count| acc.checked_add(*count))
         .ok_or_else(supera)?;
-    let unmatched_right = matched_right
-        .iter()
-        .filter(|flag| !flag.load(AtomicOrdering::Relaxed))
-        .count();
+    let unmatched_right =
+        plenora_core::avanzamento::con_iter(matched_right.iter(), |visite_controllate| {
+            visite_controllate
+                .filter(|flag| !flag.load(AtomicOrdering::Relaxed))
+                .count()
+        })?;
     let total = probe_total
         .checked_add(unmatched_right)
         .ok_or_else(supera)?;
@@ -670,6 +705,7 @@ fn join_rows_fast_inner<'a>(
     // Coda: le righe destre non abbinate, in ordine di indice.
     let mut position = 0_usize;
     for (right_row, flag) in matched_right.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if flag.load(AtomicOrdering::Relaxed) {
             continue;
         }
@@ -705,25 +741,27 @@ enum RightMap<'a> {
 }
 
 impl<'a> RightMap<'a> {
-    fn build(right_keys: &FastKeys<'a>) -> Self {
+    fn build(right_keys: &FastKeys<'a>) -> Result<Self> {
         if right_keys.columns.len() == 1 {
             let mut map: HashMap<KeyVal<'a>, Vec<usize>, FastHasher> = HashMap::default();
             let column = &right_keys.columns[0];
             for row in 0..right_keys.rows {
+                plenora_core::avanzamento::checkpoint(1)?;
                 if let Some(key) = column.value(row) {
                     map.entry(key).or_default().push(row);
                 }
             }
-            return Self::One(map);
+            return Ok(Self::One(map));
         }
         let mut buffer: Vec<KeyVal<'a>> = Vec::with_capacity(right_keys.columns.len());
         let mut map: HashMap<Box<[KeyVal<'a>]>, Vec<usize>, FastHasher> = HashMap::default();
         for row in 0..right_keys.rows {
+            plenora_core::avanzamento::checkpoint(1)?;
             if let Some(key) = right_keys.get(row, &mut buffer) {
                 map.entry(key.into()).or_default().push(row);
             }
         }
-        Self::Many(map)
+        Ok(Self::Many(map))
     }
 
     fn get(
@@ -768,11 +806,13 @@ fn count_range(
     let mut buffer = Vec::with_capacity(left_keys.columns.len());
     let mut count = 0_usize;
     for left_row in range {
+        plenora_core::avanzamento::checkpoint(1)?;
         match right_map.get(left_keys, left_row, &mut buffer) {
             Some(candidate_rows) => {
                 count = count.checked_add(candidate_rows.len()).ok_or_else(supera)?;
                 if let Some(flags) = matched {
                     for &right_row in candidate_rows {
+                        plenora_core::avanzamento::checkpoint(1)?;
                         if let Some(flag) = flags.get(right_row) {
                             flag.store(true, AtomicOrdering::Relaxed);
                         }
@@ -818,9 +858,11 @@ fn fill_range(
         Ok(())
     };
     for left_row in range {
+        plenora_core::avanzamento::checkpoint(1)?;
         match right_map.get(left_keys, left_row, &mut buffer) {
             Some(matches) => {
                 for &right_row in matches {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     write(Some(left_row), Some(right_row), &mut position)?;
                 }
             }
@@ -860,6 +902,7 @@ fn fill_ranges(
     let mut left_rest: &mut [Option<usize>] = left_rows;
     let mut right_rest: &mut [Option<usize>] = right_rows;
     for count in counts {
+        plenora_core::avanzamento::checkpoint(1)?;
         if *count > left_rest.len() || *count > right_rest.len() {
             return Err(incoerente());
         }
@@ -872,8 +915,10 @@ fn fill_ranges(
     if !left_rest.is_empty() || !right_rest.is_empty() {
         return Err(incoerente());
     }
-    let jobs: Vec<_> = ranges.iter().cloned().zip(segments).collect();
-    if parallelo {
+    let jobs: Vec<_> = plenora_core::avanzamento::con_iter(ranges.iter(), |visite_controllate| {
+        visite_controllate.cloned().zip(segments).collect()
+    })?;
+    if parallelo && !plenora_core::avanzamento::attivo() {
         jobs.into_par_iter()
             .try_for_each(|(range, (left_out, right_out))| {
                 fill_range(config, left_keys, right_map, range, left_out, right_out)
@@ -903,16 +948,20 @@ pub(crate) enum HorizontalNames<'a> {
 /// `collect` preserva l'ordine delle colonne.
 fn take_columns(columns: &[ArrayRef], rows: &[Option<usize>]) -> Result<Vec<ArrayRef>> {
     const MIN_RIGHE_PARALLELO: usize = 1 << 20;
-    if rows.len() >= MIN_RIGHE_PARALLELO && columns.len() > 1 {
+    if rows.len() >= MIN_RIGHE_PARALLELO
+        && columns.len() > 1
+        && !plenora_core::avanzamento::attivo()
+    {
         columns
             .par_iter()
             .map(|column| take_optional(column.as_ref(), rows))
             .collect()
     } else {
-        columns
-            .iter()
-            .map(|column| take_optional(column.as_ref(), rows))
-            .collect()
+        plenora_core::avanzamento::con_iter(columns.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|column| take_optional(column.as_ref(), rows))
+                .collect()
+        })?
     }
 }
 
@@ -934,9 +983,12 @@ pub(crate) fn combine_horizontal(
     // `omitted_right`: non serve aver fatto un solo `take` per saperlo. Il
     // controllo stava in fondo, dopo i take di ENTRAMBI i lati — cioe' dopo
     // aver materializzato esattamente le colonne che si stava per rifiutare.
-    let colonne_destre = (0..right.num_columns())
-        .filter(|index| !omitted_right.contains(index))
-        .count();
+    let colonne_destre =
+        plenora_core::avanzamento::con_iter(0..right.num_columns(), |visite_controllate| {
+            visite_controllate
+                .filter(|index| !omitted_right.contains(index))
+                .count()
+        })?;
     let colonne_uscita = left
         .num_columns()
         .checked_add(colonne_destre)
@@ -947,39 +999,49 @@ pub(crate) fn combine_horizontal(
             limits.max_columns
         )));
     }
-    let left_source_names = left_schema
-        .fields()
-        .iter()
-        .map(|field| field.name().clone())
-        .collect::<HashSet<_>>();
-    let right_source_names = right_schema
-        .fields()
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| !omitted_right.contains(index))
-        .map(|(_, field)| field.name().clone())
-        .collect::<HashSet<_>>();
-    let mut fields = left_schema
-        .fields()
-        .iter()
-        .enumerate()
-        .map(|(index, field)| {
-            let original = field.name();
-            let name = match naming {
-                HorizontalNames::ManipolaJoin { left_keys } if !left_keys.contains(&index) => {
-                    format!("{original}_L")
-                }
-                HorizontalNames::PandasCross if right_source_names.contains(original) => {
-                    format!("{original}_x")
-                }
-                _ => original.clone(),
-            };
-            validate_output_name(&name)?;
-            Ok(field.as_ref().clone().with_name(name).with_nullable(true))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let left_source_names =
+        plenora_core::avanzamento::con_iter(left_schema.fields().iter(), |visite_controllate| {
+            visite_controllate
+                .map(|field| field.name().clone())
+                .collect::<HashSet<_>>()
+        })?;
+    let right_source_names =
+        plenora_core::avanzamento::con_iter(right_schema.fields().iter(), |visite_controllate| {
+            visite_controllate
+                .enumerate()
+                .filter(|(index, _)| !omitted_right.contains(index))
+                .map(|(_, field)| field.name().clone())
+                .collect::<HashSet<_>>()
+        })?;
+    let mut fields =
+        plenora_core::avanzamento::con_iter(left_schema.fields().iter(), |visite_controllate| {
+            visite_controllate
+                .enumerate()
+                .map(|(index, field)| {
+                    let original = field.name();
+                    let name = match naming {
+                        HorizontalNames::ManipolaJoin { left_keys }
+                            if !left_keys.contains(&index) =>
+                        {
+                            format!("{original}_L")
+                        }
+                        HorizontalNames::PandasCross if right_source_names.contains(original) => {
+                            format!("{original}_x")
+                        }
+                        _ => original.clone(),
+                    };
+                    validate_output_name(&name)?;
+                    Ok(field.as_ref().clone().with_name(name).with_nullable(true))
+                })
+                .collect::<Result<Vec<_>>>()
+        })??;
     let mut columns = take_columns(left.columns(), left_rows)?;
-    let mut names: HashSet<String> = fields.iter().map(|field| field.name().clone()).collect();
+    let mut names: HashSet<String> =
+        plenora_core::avanzamento::con_iter(fields.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|field| field.name().clone())
+                .collect()
+        })?;
     if names.len() != fields.len() {
         return Err(PlenoraError::Schema(
             "collisione nomi nelle colonne sinistre del join".into(),
@@ -988,17 +1050,22 @@ pub(crate) fn combine_horizontal(
     // Take delle colonne destre incluso una sola volta, prima del giro dei
     // nomi: l'unico errore possibile (indice oltre u32) e' irraggiungibile con
     // input reali, quindi l'anticipo non cambia il comportamento osservabile.
-    let included_right = (0..right.num_columns())
-        .filter(|index| !omitted_right.contains(index))
-        .collect::<Vec<_>>();
+    let included_right =
+        plenora_core::avanzamento::con_iter(0..right.num_columns(), |visite_controllate| {
+            visite_controllate
+                .filter(|index| !omitted_right.contains(index))
+                .collect::<Vec<_>>()
+        })?;
     let taken_right = take_columns(
-        &included_right
-            .iter()
-            .map(|index| right.column(*index).clone())
-            .collect::<Vec<_>>(),
+        &plenora_core::avanzamento::con_iter(included_right.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|index| right.column(*index).clone())
+                .collect::<Vec<_>>()
+        })?,
         right_rows,
     )?;
     for (position, index) in included_right.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let original = right_schema.field(*index).name();
         let name = match naming {
             HorizontalNames::ManipolaJoin { .. } => format!("{original}_R"),
@@ -1033,15 +1100,18 @@ pub(crate) fn combine_horizontal(
     // I metadati di schema delle due sorgenti si fondono (valori diversi
     // sulla stessa chiave -> errore), come dichiara l'analisi dei join.
     let metadata = crate::metadata_schema_input("join", &[&left_schema, &right_schema])?;
-    let mapping = (0..left_schema.fields().len())
-        .map(|i| (0, i, i))
-        .chain(
-            included_right
-                .iter()
-                .enumerate()
-                .map(|(out, source)| (1, *source, left_schema.fields().len() + out)),
-        )
-        .collect::<Vec<_>>();
+    let mapping =
+        plenora_core::avanzamento::con_iter(0..left_schema.fields().len(), |visite_controllate| {
+            visite_controllate
+                .map(|i| (0, i, i))
+                .chain(
+                    included_right
+                        .iter()
+                        .enumerate()
+                        .map(|(out, source)| (1, *source, left_schema.fields().len() + out)),
+                )
+                .collect::<Vec<_>>()
+        })?;
     let schema = crate::geometry_provenance::compose(
         &[&left_schema, &right_schema],
         fields,
@@ -1122,6 +1192,7 @@ pub fn concat(
         ));
     }
     for (a, b) in left.schema().fields().iter().zip(right.schema().fields()) {
+        plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::contract::arrow_metadata::require_geometry_compatibility(
             a,
             &[],
@@ -1143,26 +1214,27 @@ pub fn concat(
     // lunghezza variabile possono avere larghezze medie diverse.
     let byte_per_riga = crate::batch_bytes_per_row(left)?.max(crate::batch_bytes_per_row(right)?);
     crate::preflight_output_bytes("concat", rows, byte_per_riga, limits)?;
-    let columns = left
-        .columns()
-        .iter()
-        .zip(right.columns())
-        .map(|(left, right)| {
-            plenora_core::arrow::select::concat::concat(&[left.as_ref(), right.as_ref()])
-                .map_err(PlenoraError::from)
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let fields = left
-        .schema()
-        .fields()
-        .iter()
-        .zip(right.schema().fields())
-        .map(|(left, right)| {
-            left.as_ref()
-                .clone()
-                .with_nullable(left.is_nullable() || right.is_nullable())
-        })
-        .collect::<Vec<_>>();
+    let columns =
+        plenora_core::avanzamento::con_iter(left.columns().iter(), |visite_controllate| {
+            visite_controllate
+                .zip(right.columns())
+                .map(|(left, right)| {
+                    plenora_core::arrow::select::concat::concat(&[left.as_ref(), right.as_ref()])
+                        .map_err(PlenoraError::from)
+                })
+                .collect::<Result<Vec<_>>>()
+        })??;
+    let fields =
+        plenora_core::avanzamento::con_iter(left.schema().fields().iter(), |visite_controllate| {
+            visite_controllate
+                .zip(right.schema().fields())
+                .map(|(left, right)| {
+                    left.as_ref()
+                        .clone()
+                        .with_nullable(left.is_nullable() || right.is_nullable())
+                })
+                .collect::<Vec<_>>()
+        })?;
     let metadata = crate::metadata_schema_input("concat", &[&left.schema(), &right.schema()])?;
     let schema =
         crate::geometry_provenance::vertical(&[&left.schema(), &right.schema()], fields, metadata)?;
@@ -1199,12 +1271,15 @@ pub struct ConcatByName {
 /// strict mode gli schemi devono essere identici per sequenza (nome + tipo).
 fn union_schema_by_name(inputs: &[&RecordBatch], strict: bool) -> Result<Vec<Field>> {
     for input in inputs {
+        plenora_core::avanzamento::checkpoint(1)?;
         crate::require_unique_names(&input.schema())?;
     }
     let first = inputs[0];
     if strict {
         for other in &inputs[1..] {
+            plenora_core::avanzamento::checkpoint(1)?;
             for (a, b) in first.schema().fields().iter().zip(other.schema().fields()) {
+                plenora_core::avanzamento::checkpoint(1)?;
                 plenora_core::contract::arrow_metadata::require_geometry_compatibility(
                     a,
                     &[],
@@ -1229,22 +1304,26 @@ fn union_schema_by_name(inputs: &[&RecordBatch], strict: bool) -> Result<Vec<Fie
                 ));
             }
         }
-        return Ok(first
-            .schema()
-            .fields()
-            .iter()
-            .enumerate()
-            .map(|(index, field)| {
-                let nullable = inputs
-                    .iter()
-                    .any(|input| input.schema().field(index).is_nullable());
-                field.as_ref().clone().with_nullable(nullable)
-            })
-            .collect());
+        return Ok(plenora_core::avanzamento::con_iter(
+            first.schema().fields().iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .enumerate()
+                    .map(|(index, field)| {
+                        let nullable = inputs
+                            .iter()
+                            .any(|input| input.schema().field(index).is_nullable());
+                        field.as_ref().clone().with_nullable(nullable)
+                    })
+                    .collect()
+            },
+        )?);
     }
     let mut fields: Vec<Field> = Vec::new();
     for input in inputs {
+        plenora_core::avanzamento::checkpoint(1)?;
         for field in input.schema().fields() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if let Some(existing) = fields.iter_mut().find(|f| f.name() == field.name()) {
                 plenora_core::contract::arrow_metadata::require_geometry_compatibility(
                     existing,
@@ -1272,10 +1351,11 @@ fn union_schema_by_name(inputs: &[&RecordBatch], strict: bool) -> Result<Vec<Fie
     // Colonna assente in almeno un input -> nullable (le righe di quell'input
     // sono null su quella colonna).
     for field in &mut fields {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !field.is_nullable()
-            && inputs
-                .iter()
-                .any(|input| input.schema().index_of(field.name()).is_err())
+            && plenora_core::avanzamento::con_iter(inputs.iter(), |visite_controllate| {
+                visite_controllate.any(|input| input.schema().index_of(field.name()).is_err())
+            })?
         {
             *field = field.clone().with_nullable(true);
         }
@@ -1298,15 +1378,18 @@ fn union_schema_by_name(inputs: &[&RecordBatch], strict: bool) -> Result<Vec<Fie
 /// - `Schema`: nomi duplicati, con `strict` schemi non identici, tipi incompatibili per
 ///   una stessa colonna (nessun cast), metadati di schema in conflitto;
 /// - `DataMapping` (`arrow error: …`): errori Arrow di concatenazione.
+#[allow(clippy::too_many_lines)] // Guardie cooperative nei rami del dispatch.
 pub fn concat_by_name(
     inputs: &[&RecordBatch],
     config: &ConcatByName,
     limits: &Limits,
 ) -> Result<RecordBatch> {
     for batch_arrow in inputs {
+        plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::valida_arrow::batch(batch_arrow)?;
     }
     for input in inputs {
+        plenora_core::avanzamento::checkpoint(1)?;
         crate::require_geometry_support(&input.schema())?;
     }
     if inputs.is_empty() {
@@ -1316,6 +1399,7 @@ pub fn concat_by_name(
     }
     let mut rows = 0_usize;
     for input in inputs {
+        plenora_core::avanzamento::checkpoint(1)?;
         rows = rows
             .checked_add(input.num_rows())
             .ok_or_else(|| PlenoraError::ResourceLimit("overflow concat_by_name".into()))?;
@@ -1368,42 +1452,51 @@ pub fn concat_by_name(
             })
         })?;
     crate::preflight_output_bytes("concat_by_name", rows, byte_per_riga, limits)?;
-    let columns = fields
-        .iter()
-        .map(|field| {
-            let parts: Vec<ArrayRef> = inputs
-                .iter()
-                .map(|input| {
-                    input.schema().index_of(field.name()).map_or_else(
-                        |_| plenora_core::array_null(field.data_type(), input.num_rows()),
-                        |index| Ok(Arc::clone(input.column(index))),
-                    )
-                })
-                .collect::<Result<_>>()?;
-            let refs: Vec<&dyn Array> = parts.iter().map(AsRef::as_ref).collect();
-            plenora_core::arrow::select::concat::concat(&refs).map_err(PlenoraError::from)
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let sorgenti = inputs
-        .iter()
-        .map(|input| input.schema())
-        .collect::<Vec<_>>();
+    let columns = plenora_core::avanzamento::con_iter(fields.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|field| {
+                let parts: Vec<ArrayRef> = inputs
+                    .iter()
+                    .map(|input| {
+                        input.schema().index_of(field.name()).map_or_else(
+                            |_| plenora_core::array_null(field.data_type(), input.num_rows()),
+                            |index| Ok(Arc::clone(input.column(index))),
+                        )
+                    })
+                    .collect::<Result<_>>()?;
+                let refs: Vec<&dyn Array> = parts.iter().map(AsRef::as_ref).collect();
+                plenora_core::arrow::select::concat::concat(&refs).map_err(PlenoraError::from)
+            })
+            .collect::<Result<Vec<_>>>()
+    })??;
+    let sorgenti = plenora_core::avanzamento::con_iter(inputs.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|input| input.schema())
+            .collect::<Vec<_>>()
+    })?;
     let metadata = crate::metadata_schema_input(
         "concat_by_name",
-        &sorgenti.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
+        &plenora_core::avanzamento::con_iter(sorgenti.iter(), |visite_controllate| {
+            visite_controllate.map(AsRef::as_ref).collect::<Vec<_>>()
+        })?,
     )?;
-    let schemas = inputs.iter().map(|b| b.schema()).collect::<Vec<_>>();
+    let schemas = plenora_core::avanzamento::con_iter(inputs.iter(), |visite_controllate| {
+        visite_controllate.map(|b| b.schema()).collect::<Vec<_>>()
+    })?;
     let schema = crate::geometry_provenance::vertical(
-        &schemas
-            .iter()
-            .map(std::convert::AsRef::as_ref)
-            .collect::<Vec<_>>(),
+        &plenora_core::avanzamento::con_iter(schemas.iter(), |visite_controllate| {
+            visite_controllate
+                .map(std::convert::AsRef::as_ref)
+                .collect::<Vec<_>>()
+        })?,
         fields,
         metadata,
     )?;
     let schema = plenora_core::contract::geometry_metadata_policy::schema_effect(
         &schema,
-        &sorgenti.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
+        &plenora_core::avanzamento::con_iter(sorgenti.iter(), |visite_controllate| {
+            visite_controllate.map(AsRef::as_ref).collect::<Vec<_>>()
+        })?,
         plenora_core::contract::geometry_metadata_policy::Effect::Merge,
     )?;
     crate::batch_with_rows(Arc::new(schema), columns, rows)
@@ -1469,12 +1562,18 @@ pub fn cross_join(
             )
         })?;
     crate::preflight_output_bytes("cross_join", rows, byte_per_riga, limits)?;
-    let left_rows = (0..left.num_rows())
-        .flat_map(|left| std::iter::repeat_n(Some(left), right.num_rows()))
-        .collect::<Vec<_>>();
-    let right_rows = (0..left.num_rows())
-        .flat_map(|_| (0..right.num_rows()).map(Some))
-        .collect::<Vec<_>>();
+    let left_rows =
+        plenora_core::avanzamento::con_iter(0..left.num_rows(), |visite_controllate| {
+            visite_controllate
+                .flat_map(|left| std::iter::repeat_n(Some(left), right.num_rows()))
+                .collect::<Vec<_>>()
+        })?;
+    let right_rows =
+        plenora_core::avanzamento::con_iter(0..left.num_rows(), |visite_controllate| {
+            visite_controllate
+                .flat_map(|_| (0..right.num_rows()).map(Some))
+                .collect::<Vec<_>>()
+        })?;
     combine_horizontal(
         left,
         right,
@@ -1519,17 +1618,20 @@ fn membership_impl(
             "chiavi membership join non valide".into(),
         ));
     }
-    let left_keys = config
-        .left_keys
-        .iter()
-        .map(|name| column_index(left, name))
-        .collect::<Result<Vec<_>>>()?;
-    let right_keys = config
-        .right_keys
-        .iter()
-        .map(|name| column_index(right, name))
-        .collect::<Result<Vec<_>>>()?;
+    let left_keys =
+        plenora_core::avanzamento::con_iter(config.left_keys.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(left, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
+    let right_keys =
+        plenora_core::avanzamento::con_iter(config.right_keys.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(right, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     for (left_index, right_index) in left_keys.iter().zip(&right_keys) {
+        plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::contract::arrow_metadata::require_geometry_compatibility(
             left.schema().field(*left_index),
             &[],
@@ -1551,19 +1653,24 @@ fn membership_impl(
             return membership_fast(left, &left_typed, &right_typed, keep_matches);
         }
     }
-    let right_keys = (0..right.num_rows())
-        .filter_map(|row| key(right, &right_keys, row).transpose())
-        .collect::<Result<HashSet<_>>>()?;
-    let rows = (0..left.num_rows())
-        .filter_map(|row| {
-            key(left, &left_keys, row)
-                .map(|value| {
-                    (value.is_some_and(|value| right_keys.contains(&value)) == keep_matches)
-                        .then_some(row)
-                })
-                .transpose()
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let right_keys =
+        plenora_core::avanzamento::con_iter(0..right.num_rows(), |visite_controllate| {
+            visite_controllate
+                .filter_map(|row| key(right, &right_keys, row).transpose())
+                .collect::<Result<HashSet<_>>>()
+        })??;
+    let rows = plenora_core::avanzamento::con_iter(0..left.num_rows(), |visite_controllate| {
+        visite_controllate
+            .filter_map(|row| {
+                key(left, &left_keys, row)
+                    .map(|value| {
+                        (value.is_some_and(|value| right_keys.contains(&value)) == keep_matches)
+                            .then_some(row)
+                    })
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>>>()
+    })??;
     select_rows(left, &rows)
 }
 
@@ -1575,25 +1682,26 @@ fn membership_fast<'a>(
     right_keys: &FastKeys<'a>,
     keep_matches: bool,
 ) -> Result<RecordBatch> {
-    let right_set = RightSet::build(right_keys);
-    let rows = if left_keys.rows >= MIN_RIGHE_PROBE_PARALLELO {
-        // Probe in parallelo per chunk: gli indici restano in ordine crescente
-        // perche' i chunk sono concatenati in ordine.
-        let chunks = left_keys.rows.div_ceil(CHUNK_PROBE);
-        (0..chunks)
-            .into_par_iter()
-            .map(|chunk| {
-                let start = chunk * CHUNK_PROBE;
-                let end = (start + CHUNK_PROBE).min(left_keys.rows);
-                membership_range(&right_set, left_keys, start..end, keep_matches)
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-    } else {
-        membership_range(&right_set, left_keys, 0..left_keys.rows, keep_matches)
-    };
+    let right_set = RightSet::build(right_keys)?;
+    let rows =
+        if left_keys.rows >= MIN_RIGHE_PROBE_PARALLELO && !plenora_core::avanzamento::attivo() {
+            // Probe in parallelo per chunk: gli indici restano in ordine crescente
+            // perche' i chunk sono concatenati in ordine.
+            let chunks = left_keys.rows.div_ceil(CHUNK_PROBE);
+            (0..chunks)
+                .into_par_iter()
+                .map(|chunk| {
+                    let start = chunk * CHUNK_PROBE;
+                    let end = (start + CHUNK_PROBE).min(left_keys.rows);
+                    membership_range(&right_set, left_keys, start..end, keep_matches)
+                })
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+        } else {
+            membership_range(&right_set, left_keys, 0..left_keys.rows, keep_matches)?
+        };
     select_rows(left, &rows)
 }
 
@@ -1605,25 +1713,27 @@ enum RightSet<'a> {
 }
 
 impl<'a> RightSet<'a> {
-    fn build(right_keys: &FastKeys<'a>) -> Self {
+    fn build(right_keys: &FastKeys<'a>) -> Result<Self> {
         if right_keys.columns.len() == 1 {
             let mut set: HashSet<KeyVal<'a>, FastHasher> = HashSet::default();
             let column = &right_keys.columns[0];
             for row in 0..right_keys.rows {
+                plenora_core::avanzamento::checkpoint(1)?;
                 if let Some(key) = column.value(row) {
                     set.insert(key);
                 }
             }
-            return Self::One(set);
+            return Ok(Self::One(set));
         }
         let mut buffer: Vec<KeyVal<'a>> = Vec::with_capacity(right_keys.columns.len());
         let mut set: HashSet<Box<[KeyVal<'a>]>, FastHasher> = HashSet::default();
         for row in 0..right_keys.rows {
+            plenora_core::avanzamento::checkpoint(1)?;
             if let Some(key) = right_keys.get(row, &mut buffer) {
                 set.insert(key.into());
             }
         }
-        Self::Many(set)
+        Ok(Self::Many(set))
     }
 
     fn contains(&self, left_keys: &FastKeys<'a>, row: usize, buffer: &mut Vec<KeyVal<'a>>) -> bool {
@@ -1644,11 +1754,12 @@ fn membership_range(
     left_keys: &FastKeys<'_>,
     range: std::ops::Range<usize>,
     keep_matches: bool,
-) -> Vec<usize> {
+) -> Result<Vec<usize>> {
     let mut buffer = Vec::with_capacity(left_keys.columns.len());
-    range
-        .filter(|row| right_set.contains(left_keys, *row, &mut buffer) == keep_matches)
-        .collect()
+    Ok(plenora_core::avanzamento::con_iter(range, |iter| {
+        iter.filter(|row| right_set.contains(left_keys, *row, &mut buffer) == keep_matches)
+            .collect()
+    })?)
 }
 
 /// Righe di `left` la cui chiave ha almeno un match in `right` (ordine
@@ -1896,6 +2007,7 @@ fn asof_right_rows_fast(
     let mut groups: HashMap<Vec<KeyVal>, Vec<(f64, usize)>, FastHasher> = HashMap::default();
     let mut buffer: Vec<KeyVal> = Vec::new();
     for row in 0..right.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let Some(group) = right_keys.get(row, &mut buffer) else {
             continue;
         };
@@ -1911,10 +2023,14 @@ fn asof_right_rows_fast(
         }
     }
     for rows in groups.values_mut() {
-        rows.sort_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
+        plenora_core::avanzamento::checkpoint(1)?;
+        plenora_core::avanzamento::ordina(rows, |left, right| {
+            left.0.total_cmp(&right.0).then(left.1.cmp(&right.1))
+        })?;
     }
     let mut right_rows = Vec::with_capacity(left.num_rows());
     for row in 0..left.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let matched = match (
             left_keys.get(row, &mut buffer),
             asof_on_value(left.column(left_on).as_ref(), row)?,
@@ -1950,6 +2066,7 @@ fn asof_right_rows_generic(
     let tolleranza = config.tolleranza()?;
     let mut groups: HashMap<Vec<u8>, Vec<(f64, usize)>> = HashMap::new();
     for row in 0..right.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let Some(group) = group_key(right, right_by, row)? else {
             continue;
         };
@@ -1961,10 +2078,14 @@ fn asof_right_rows_generic(
         }
     }
     for rows in groups.values_mut() {
-        rows.sort_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
+        plenora_core::avanzamento::checkpoint(1)?;
+        plenora_core::avanzamento::ordina(rows, |left, right| {
+            left.0.total_cmp(&right.0).then(left.1.cmp(&right.1))
+        })?;
     }
     let mut right_rows = Vec::with_capacity(left.num_rows());
     for row in 0..left.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let matched = match (
             group_key(left, left_by, row)?,
             scalar_as_f64(left.column(left_on).as_ref(), row)?,
@@ -2080,17 +2201,20 @@ pub fn asof_join(
             "asof_join richiede chiavi numeriche con tipi Arrow identici".into(),
         ));
     }
-    let left_by = config
-        .left_by
-        .iter()
-        .map(|name| column_index(left, name))
-        .collect::<Result<Vec<_>>>()?;
-    let right_by = config
-        .right_by
-        .iter()
-        .map(|name| column_index(right, name))
-        .collect::<Result<Vec<_>>>()?;
+    let left_by =
+        plenora_core::avanzamento::con_iter(config.left_by.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(left, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
+    let right_by =
+        plenora_core::avanzamento::con_iter(config.right_by.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(right, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     for (left_index, right_index) in left_by.iter().zip(&right_by) {
+        plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::contract::arrow_metadata::require_geometry_compatibility(
             left.schema().field(*left_index),
             &[],
@@ -2121,7 +2245,10 @@ pub fn asof_join(
             &left_keys,
             &right_keys,
         )?;
-        let left_rows = (0..left.num_rows()).map(Some).collect::<Vec<_>>();
+        let left_rows =
+            plenora_core::avanzamento::con_iter(0..left.num_rows(), |visite_controllate| {
+                visite_controllate.map(Some).collect::<Vec<_>>()
+            })?;
         let mut omitted = vec![right_on];
         omitted.extend(right_by);
         return combine_horizontal(
@@ -2136,7 +2263,10 @@ pub fn asof_join(
     }
     let right_rows =
         asof_right_rows_generic(left, right, config, &left_by, &right_by, left_on, right_on)?;
-    let left_rows = (0..left.num_rows()).map(Some).collect::<Vec<_>>();
+    let left_rows =
+        plenora_core::avanzamento::con_iter(0..left.num_rows(), |visite_controllate| {
+            visite_controllate.map(Some).collect::<Vec<_>>()
+        })?;
     let mut omitted = vec![right_on];
     omitted.extend(right_by);
     combine_horizontal(

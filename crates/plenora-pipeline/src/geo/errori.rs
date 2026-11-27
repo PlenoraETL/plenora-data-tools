@@ -101,6 +101,7 @@ impl ErroreKernel for OperationError {
 impl ErroreKernel for ExtendedError {
     fn classe(&self) -> Classe {
         match self {
+            Self::Avanzamento(error) => classe_avanzamento(*error),
             Self::ValidazioneNonConclusa(_) | Self::CalcoloNonConcluso(_) => Classe::Interna,
             Self::CoordinateLimit { .. } | Self::WorkLimit { .. } => Classe::Limite,
             Self::InvalidParameter { .. }
@@ -115,6 +116,7 @@ impl ErroreKernel for ExtendedError {
 impl ErroreKernel for ExtendedAlgorithmError {
     fn classe(&self) -> Classe {
         match self {
+            Self::Avanzamento(error) => classe_avanzamento(*error),
             Self::Internal(_) | Self::ValidazioneNonConclusa(_) | Self::CalcoloNonConcluso(_) => {
                 Classe::Interna
             }
@@ -135,6 +137,9 @@ impl ErroreKernel for ExtendedAlgorithmError {
 
 impl ErroreKernel for ExtensionError {
     fn classe(&self) -> Classe {
+        if let Self::Avanzamento(error) = self {
+            return classe_avanzamento(*error);
+        }
         if self.e_interna() {
             Classe::Interna
         } else if matches!(self, Self::PrecisionInsufficient) {
@@ -150,6 +155,7 @@ impl ErroreKernel for ExtensionError {
 impl ErroreKernel for TopologyError {
     fn classe(&self) -> Classe {
         match self {
+            Self::Avanzamento(error) => classe_avanzamento(*error),
             Self::ValidazioneNonConclusa(_) | Self::CalcoloNonConcluso(_) => Classe::Interna,
             Self::PrecisionInsufficient => Classe::Precisione,
             Self::ResourceLimit { .. } => Classe::Limite,
@@ -164,6 +170,7 @@ impl ErroreKernel for TopologyError {
 impl ErroreKernel for AdvancedError {
     fn classe(&self) -> Classe {
         match self {
+            Self::Avanzamento(error) => classe_avanzamento(*error),
             Self::ValidazioneNonConclusa(_) | Self::CalcoloNonConcluso(_) => Classe::Interna,
             Self::PrecisionInsufficient | Self::VerticeMalCondizionato => Classe::Precisione,
             Self::PointLimitExceeded { .. } => Classe::Limite,
@@ -181,6 +188,7 @@ impl ErroreKernel for AdvancedError {
 impl ErroreKernel for SpatialJoinError {
     fn classe(&self) -> Classe {
         match self {
+            Self::Avanzamento(error) => classe_avanzamento(*error),
             Self::Internal(_) | Self::ValidazioneNonConclusa(_) | Self::CalcoloNonConcluso(_) => {
                 Classe::Interna
             }
@@ -196,6 +204,7 @@ impl ErroreKernel for SpatialJoinError {
 impl ErroreKernel for AnalysisError {
     fn classe(&self) -> Classe {
         match self {
+            Self::Avanzamento(error) => classe_avanzamento(*error),
             Self::SpatialJoin(interno) => interno.classe(),
             Self::ValidazioneNonConclusa(_) | Self::CalcoloNonConcluso(_) => Classe::Interna,
             Self::WorkLimitExceeded { .. }
@@ -212,6 +221,7 @@ impl ErroreKernel for AnalysisError {
 impl ErroreKernel for ClusterError {
     fn classe(&self) -> Classe {
         match self {
+            Self::Avanzamento(error) => classe_avanzamento(*error),
             Self::InternalInvariant(_)
             | Self::ValidazioneNonConclusa(_)
             | Self::CalcoloNonConcluso(_) => Classe::Interna,
@@ -227,6 +237,7 @@ impl ErroreKernel for ClusterError {
 impl ErroreKernel for ConstructionError {
     fn classe(&self) -> Classe {
         match self {
+            Self::Avanzamento(error) => classe_avanzamento(*error),
             Self::ValidazioneNonConclusa(_) => Classe::Interna,
             Self::NonFiniteCoordinate { .. }
             | Self::ExpectedPoint { .. }
@@ -362,6 +373,7 @@ impl ErroreKernel for plenora_kernels_geo::polygon_completion::PolygonCompletion
 impl ErroreKernel for plenora_kernels_geo::reshape::ReshapeError {
     fn classe(&self) -> Classe {
         match self {
+            Self::Avanzamento(error) => classe_avanzamento(*error),
             Self::Predicate(errore) => errore.classe(),
             Self::InvalidGeometry => Classe::Dati,
             Self::Unsupported | Self::InvalidRoundedTopology | Self::CoordinateOutOfRange => {
@@ -681,5 +693,15 @@ fn buffer_deadline_maps_to_timeout() {
             del_kernel("geo.buffer", &error).category(),
             plenora_core::ErrorCategory::Timeout
         );
+    }
+}
+
+const fn classe_avanzamento(error: plenora_core::avanzamento::Interruzione) -> Classe {
+    use plenora_core::avanzamento::Interruzione as I;
+    match error {
+        I::Scaduta => Classe::Scaduta,
+        I::Annullata => Classe::Annullata,
+        I::Conteggio => Classe::Limite,
+        I::Interna => Classe::Interna,
     }
 }

@@ -117,6 +117,7 @@ fn compare_nullable<A: Array>(
 /// deterministico.
 fn prevalidate_sort_columns(batch: &RecordBatch, indices: &[usize]) -> Result<()> {
     for index in indices {
+        plenora_core::avanzamento::checkpoint(1)?;
         validate_sortable(batch.column(*index), batch.num_rows())?;
     }
     Ok(())
@@ -172,20 +173,38 @@ pub fn sort_permutation(batch: &RecordBatch, config: &Sort) -> Result<Vec<usize>
     // Sotto soglia il merge sort parallelo di rayon non ripaga l'overhead;
     // entrambi i percorsi sono stabili, quindi la permutazione e' identica.
     const PARALLEL_THRESHOLD: usize = 32_768;
-    let indices = config
-        .columns
-        .iter()
-        .map(|name| column_index(batch, name))
-        .collect::<Result<Vec<_>>>()?;
+    let indices =
+        plenora_core::avanzamento::con_iter(config.columns.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(batch, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     if indices.is_empty() {
         return Err(PlenoraError::InvalidPlan("sort richiede colonne".into()));
     }
     prevalidate_sort_columns(batch, &indices)?;
-    let comparators = indices
-        .iter()
-        .map(|index| ColumnComparator::new(*index, batch.column(*index)))
-        .collect::<Vec<_>>();
-    let mut rows: Vec<usize> = (0..batch.num_rows()).collect();
+    let comparators = plenora_core::avanzamento::con_iter(indices.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|index| ColumnComparator::new(*index, batch.column(*index)))
+            .collect::<Vec<_>>()
+    })?;
+    let mut rows = plenora_core::avanzamento::raccogli(0..batch.num_rows())?;
+    if plenora_core::avanzamento::attivo() {
+        plenora_core::avanzamento::ordina_instabile(&mut rows, |left, right| {
+            for comparator in &comparators {
+                let order = comparator.compare(batch, *left, *right)?;
+                if !order.is_eq() {
+                    return Ok(if config.ascending {
+                        order
+                    } else {
+                        order.reverse()
+                    });
+                }
+            }
+            Ok(left.cmp(right))
+        })?;
+        return Ok(rows);
+    }
     // Dopo la prevalidazione il comparatore non puo' fallire sui dati: resta
     // solo un flag di backstop, senza payload e quindi senza dipendenza
     // dall'ordine in cui i thread hanno incontrato il problema.
@@ -261,7 +280,9 @@ impl TopN {
 /// prime `min(n, righe)` righe: `select_nth_unstable_by` partiziona in
 /// O(righe) e ordina solo le prime `n`. Lo spareggio sull'indice originale
 /// rende l'ordine totale, quindi la permutazione coincide con quella del
-/// sort stabile completo. `n = 0` si rifiuta ([`TopN::verifica_parametri`]).
+/// sort stabile completo. Con controllo attivo si usa un heapsort fallibile
+/// su tutte le righe (O(R log R), senza scratch), seguito dal taglio a `n`.
+/// `n = 0` si rifiuta ([`TopN::verifica_parametri`]).
 ///
 /// # Errors
 ///
@@ -277,11 +298,12 @@ pub fn top_n(batch: &RecordBatch, config: &TopN) -> Result<RecordBatch> {
     plenora_core::valida_arrow::batch(batch)?;
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
-    let indices = config
-        .columns
-        .iter()
-        .map(|name| column_index(batch, name))
-        .collect::<Result<Vec<_>>>()?;
+    let indices =
+        plenora_core::avanzamento::con_iter(config.columns.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(batch, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     if indices.is_empty() {
         return Err(PlenoraError::InvalidPlan("top_n richiede colonne".into()));
     }
@@ -296,11 +318,29 @@ pub fn top_n(batch: &RecordBatch, config: &TopN) -> Result<RecordBatch> {
         // n = 0: batch vuoto con schema invariato (colonne gia' validate).
         return Ok(batch.slice(0, 0));
     }
-    let comparators = indices
-        .iter()
-        .map(|index| ColumnComparator::new(*index, batch.column(*index)))
-        .collect::<Vec<_>>();
-    let mut rows: Vec<usize> = (0..batch.num_rows()).collect();
+    let comparators = plenora_core::avanzamento::con_iter(indices.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|index| ColumnComparator::new(*index, batch.column(*index)))
+            .collect::<Vec<_>>()
+    })?;
+    let mut rows = plenora_core::avanzamento::raccogli(0..batch.num_rows())?;
+    if plenora_core::avanzamento::attivo() {
+        plenora_core::avanzamento::ordina_instabile(&mut rows, |left, right| {
+            for comparator in &comparators {
+                let order = comparator.compare(batch, *left, *right)?;
+                if !order.is_eq() {
+                    return Ok(if config.descending {
+                        order.reverse()
+                    } else {
+                        order
+                    });
+                }
+            }
+            Ok(left.cmp(right))
+        })?;
+        rows.truncate(n);
+        return select_rows(batch, &rows);
+    }
     let unexpected = AtomicBool::new(false);
     let mut compare = |left: &usize, right: &usize| {
         for comparator in &comparators {
@@ -391,13 +431,15 @@ pub fn distinct(batch: &RecordBatch, config: &Distinct) -> Result<RecordBatch> {
     }
     crate::require_geometry_support(&batch.schema())?;
     let indices = if config.subset.is_empty() {
-        (0..batch.num_columns()).collect()
+        plenora_core::avanzamento::con_iter(0..batch.num_columns(), |visite_controllate| {
+            visite_controllate.collect()
+        })?
     } else {
-        config
-            .subset
-            .iter()
-            .map(|name| column_index(batch, name))
-            .collect::<Result<Vec<_>>>()?
+        plenora_core::avanzamento::con_iter(config.subset.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| column_index(batch, name))
+                .collect::<Result<Vec<_>>>()
+        })??
     };
     // Una sola passata: indice di chiave per riga con la stessa identita'
     // dei byte di `row_key` (`visit_key_ids`: valore nativo su colonna
@@ -421,15 +463,16 @@ pub fn distinct(batch: &RecordBatch, config: &Distinct) -> Result<RecordBatch> {
         }
         Ok(())
     })?;
-    let mut rows = stats
-        .iter()
-        .filter_map(|entry| match config.keep {
-            Keep::First => Some(entry.first),
-            Keep::Last => Some(entry.last),
-            Keep::False => (entry.count == 1).then_some(entry.first),
-        })
-        .collect::<Vec<_>>();
-    rows.sort_unstable();
+    let mut rows = plenora_core::avanzamento::con_iter(stats.iter(), |visite_controllate| {
+        visite_controllate
+            .filter_map(|entry| match config.keep {
+                Keep::First => Some(entry.first),
+                Keep::Last => Some(entry.last),
+                Keep::False => (entry.count == 1).then_some(entry.first),
+            })
+            .collect::<Vec<_>>()
+    })?;
+    plenora_core::avanzamento::ordina(&mut rows, Ord::cmp)?;
     select_rows(batch, &rows)
 }
 

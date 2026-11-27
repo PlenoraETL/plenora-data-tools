@@ -22,6 +22,9 @@ use thiserror::Error;
 /// i soli numeri sono conteggi e limiti.
 #[derive(Debug, Error)]
 pub enum ExtendedError {
+    /// Interruzione cooperativa del passo.
+    #[error(transparent)]
+    Avanzamento(#[from] plenora_core::avanzamento::Interruzione),
     /// Un parametro fuori dominio. `name` e' `coefficients` anche per
     /// offset, fattori e origini, che entrano nella matrice.
     #[error("parametro {name} non valido: {reason}")]
@@ -545,6 +548,7 @@ pub fn geodesic_line_length_m(
     ellissoide: &EllissoideGeodetico,
 ) -> Result<f64, ExtendedError> {
     for coordinate in line.coords() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         validate_geographic_point(Point::from(*coordinate))?;
     }
     // Stessa somma di `Length` di `geo` (`Geodesic.length`): in ordine,

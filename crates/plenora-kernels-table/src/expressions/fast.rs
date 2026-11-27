@@ -447,10 +447,12 @@ fn fast_function(name: Function, args: Vec<FastValue<'_>>) -> Result<FastValue<'
                     "coalesce richiede argomenti".into(),
                 ));
             }
-            Ok(args
-                .into_iter()
-                .find(|value| !matches!(value, FastValue::Null))
-                .unwrap_or(FastValue::Null))
+            Ok(
+                plenora_core::avanzamento::con_iter(args, |visite_controllate| {
+                    visite_controllate.find(|value| !matches!(value, FastValue::Null))
+                })?
+                .unwrap_or(FastValue::Null),
+            )
         }
         Function::NullIf => {
             exact_args_fast(&args, 2, "null_if")?;
@@ -497,6 +499,7 @@ fn fast_function(name: Function, args: Vec<FastValue<'_>>) -> Result<FastValue<'
             }
             let mut output = String::new();
             for value in &args {
+                plenora_core::avanzamento::checkpoint(1)?;
                 let Some(value) = fast_text(value, "concat")? else {
                     return Ok(FastValue::Null);
                 };
@@ -598,7 +601,9 @@ fn fast_function(name: Function, args: Vec<FastValue<'_>>) -> Result<FastValue<'
             exact_args_fast(&args, 3, "between")?;
             // Inclusivo su entrambi gli estremi; null in qualsiasi posizione
             // -> Null (stessa tri-state dei confronti binari).
-            if args.iter().any(|arg| matches!(arg, FastValue::Null)) {
+            if plenora_core::avanzamento::con_iter(args.iter(), |visite_controllate| {
+                visite_controllate.any(|arg| matches!(arg, FastValue::Null))
+            })? {
                 return Ok(FastValue::Null);
             }
             let low = fast_compare(&args[0], &args[1])?;
@@ -623,6 +628,7 @@ fn fast_function(name: Function, args: Vec<FastValue<'_>>) -> Result<FastValue<'
             }
             let mut best = args[0].clone();
             for value in &args[1..] {
+                plenora_core::avanzamento::checkpoint(1)?;
                 let Some(ordering) = fast_compare(&best, value)? else {
                     // Null propagato come nei confronti binari.
                     return Ok(FastValue::Null);
@@ -972,9 +978,11 @@ fn evaluate_fast<'e, 'a: 'e>(
         FastNode::Function { name, args } => {
             let valore = fast_function(
                 *name,
-                args.iter()
-                    .map(|arg| evaluate_fast(arg, row, ctx))
-                    .collect::<Result<Vec<_>>>()?,
+                plenora_core::avanzamento::con_iter(args.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(|arg| evaluate_fast(arg, row, ctx))
+                        .collect::<Result<Vec<_>>>()
+                })??,
             )?;
             if let FastValue::Text(testo) = &valore {
                 ctx.verifica_testo(testo.len())?;
@@ -986,6 +994,7 @@ fn evaluate_fast<'e, 'a: 'e>(
             else_value,
         } => {
             for (when, then) in branches {
+                plenora_core::avanzamento::checkpoint(1)?;
                 if fast_boolean(&evaluate_fast(when, row, ctx)?, "case when")? == Some(true) {
                     return evaluate_fast(then, row, ctx);
                 }
@@ -1028,6 +1037,7 @@ fn evaluate_fast<'e, 'a: 'e>(
                 return Ok(FastValue::Null);
             }
             for item in list {
+                plenora_core::avanzamento::checkpoint(1)?;
                 if fast_compare(&value, &evaluate_fast(item, row, ctx)?)? == Some(Ordering::Equal) {
                     return Ok(FastValue::Boolean(true));
                 }
@@ -1153,6 +1163,7 @@ impl<'a> FastProgram<'a> {
         Ok((uscita, effetti))
     }
 
+    #[allow(clippy::too_many_lines)] // Guardie cooperative nei rami del dispatch.
     pub fn run(
         &self,
         batch: &RecordBatch,
@@ -1166,6 +1177,7 @@ impl<'a> FastProgram<'a> {
         let mut values = Vec::with_capacity(batch.num_rows());
         let mut rejections = Vec::new();
         for row in 0..batch.num_rows() {
+            plenora_core::avanzamento::checkpoint(1)?;
             let esito = evaluate_fast(&self.root, row, ctx);
             if ctx.chiudi_riga() && esito.is_ok() {
                 effetti.conta_divisione_per_zero()?;
@@ -1197,48 +1209,56 @@ impl<'a> FastProgram<'a> {
                 &config.output_column,
                 DataType::Float64,
                 true,
-                Arc::new(Float64Array::from(
-                    values
-                        .iter()
-                        .map(|value| fast_number(value, "output_type=number"))
-                        .collect::<Result<Vec<_>>>()?,
-                )),
+                Arc::new(Float64Array::from(plenora_core::avanzamento::con_iter(
+                    values.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|value| fast_number(value, "output_type=number"))
+                            .collect::<Result<Vec<_>>>()
+                    },
+                )??)),
             ),
             Kind::Boolean => replace_or_append(
                 batch,
                 &config.output_column,
                 DataType::Boolean,
                 true,
-                Arc::new(BooleanArray::from(
-                    values
-                        .iter()
-                        .map(|value| fast_boolean(value, "output_type=boolean"))
-                        .collect::<Result<Vec<_>>>()?,
-                )),
+                Arc::new(BooleanArray::from(plenora_core::avanzamento::con_iter(
+                    values.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|value| fast_boolean(value, "output_type=boolean"))
+                            .collect::<Result<Vec<_>>>()
+                    },
+                )??)),
             ),
             Kind::Text => replace_or_append(
                 batch,
                 &config.output_column,
                 DataType::Utf8,
                 true,
-                Arc::new(StringArray::from(
-                    values
-                        .iter()
-                        .map(|value| fast_text(value, "output_type=text"))
-                        .collect::<Result<Vec<_>>>()?,
-                )),
+                Arc::new(StringArray::from(plenora_core::avanzamento::con_iter(
+                    values.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|value| fast_text(value, "output_type=text"))
+                            .collect::<Result<Vec<_>>>()
+                    },
+                )??)),
             ),
             Kind::Date32 => replace_or_append(
                 batch,
                 &config.output_column,
                 DataType::Date32,
                 true,
-                Arc::new(Date32Array::from(
-                    values
-                        .iter()
-                        .map(|value| fast_scalar_date32(value, "output_type=date32"))
-                        .collect::<Result<Vec<_>>>()?,
-                )),
+                Arc::new(Date32Array::from(plenora_core::avanzamento::con_iter(
+                    values.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|value| fast_scalar_date32(value, "output_type=date32"))
+                            .collect::<Result<Vec<_>>>()
+                    },
+                )??)),
             ),
             // Timestamp timezone-aware rifiutati in ingresso da `date_trunc`:
             // l'output e' sempre Timestamp(ms) senza timezone.
@@ -1248,10 +1268,13 @@ impl<'a> FastProgram<'a> {
                 DataType::Timestamp(TimeUnit::Millisecond, None),
                 true,
                 Arc::new(TimestampMillisecondArray::from(
-                    values
-                        .iter()
-                        .map(|value| fast_scalar_timestamp_ms(value, "output_type=timestamp_ms"))
-                        .collect::<Result<Vec<_>>>()?,
+                    plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+                        visite_controllate
+                            .map(|value| {
+                                fast_scalar_timestamp_ms(value, "output_type=timestamp_ms")
+                            })
+                            .collect::<Result<Vec<_>>>()
+                    })??,
                 )),
             ),
         }

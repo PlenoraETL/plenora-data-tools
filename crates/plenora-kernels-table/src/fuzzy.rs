@@ -737,12 +737,13 @@ fn probe_chunk(
     destra: &DestraDecodificata<'_>,
     config: &FuzzyJoin,
     contatore: &ContatoreUscita,
-) -> UscitaChunk {
+) -> Result<UscitaChunk> {
     let mut uscita = UscitaChunk::default();
     let mut scratch = FuzzyScratch::default();
     let mut left_chars: Vec<char> = Vec::new();
     let mut left_sorted: Vec<char> = Vec::new();
     for left_row in righe {
+        plenora_core::avanzamento::checkpoint(1)?;
         if contatore.superato.load(Ordering::Relaxed) {
             break;
         }
@@ -770,6 +771,7 @@ fn probe_chunk(
                     left_sorted.extend_from_slice(&left_chars);
                     left_sorted.sort_unstable();
                     for &right_row in candidates {
+                        plenora_core::avanzamento::checkpoint(1)?;
                         // `None`: score certamente sotto soglia, nessuna riga
                         // come nel riferimento.
                         if let Some(similarity) = jaro_winkler_sopra_soglia(
@@ -786,6 +788,7 @@ fn probe_chunk(
                     left_chars.clear();
                     left_chars.extend(value.chars());
                     for &right_row in candidates {
+                        plenora_core::avanzamento::checkpoint(1)?;
                         // `None`: score certamente sotto soglia, nessuna riga
                         // come nel riferimento.
                         if let Some(similarity) = levenshtein_sopra_soglia(
@@ -802,6 +805,7 @@ fn probe_chunk(
                     let left_tokens: std::collections::HashSet<&str> =
                         value.split_whitespace().collect();
                     for &right_row in candidates {
+                        plenora_core::avanzamento::checkpoint(1)?;
                         emetti(
                             right_row,
                             jaccard_sets(&left_tokens, &right_tokens[right_row]),
@@ -822,7 +826,7 @@ fn probe_chunk(
             break;
         }
     }
-    uscita
+    Ok(uscita)
 }
 
 /// Join per similarita' testuale; semantica nella documentazione di modulo.
@@ -886,16 +890,17 @@ fn fuzzy_join_con_chunk(
         FuzzyBlocking::None => String::new(),
     };
     // Build sul lato destro: blocco -> righe destre in ordine di indice.
-    let left_norm: Vec<Option<String>> = left_keys
-        .iter()
-        .map(|value| value.map(&normalize))
-        .collect();
-    let right_norm: Vec<Option<String>> = right_keys
-        .iter()
-        .map(|value| value.map(&normalize))
-        .collect();
+    let left_norm: Vec<Option<String>> =
+        plenora_core::avanzamento::con_iter(left_keys.iter(), |iter| {
+            iter.map(|value| value.map(&normalize)).collect()
+        })?;
+    let right_norm: Vec<Option<String>> =
+        plenora_core::avanzamento::con_iter(right_keys.iter(), |iter| {
+            iter.map(|value| value.map(&normalize)).collect()
+        })?;
     let mut blocks: HashMap<String, Vec<usize>, FastHasher> = HashMap::default();
     for (row, value) in right_norm.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if let Some(value) = value {
             blocks.entry(block_key(value)).or_default().push(row);
         }
@@ -909,14 +914,14 @@ fn fuzzy_join_con_chunk(
     // piu' blocchi sovradimensionati il conteggio nel messaggio potrebbe
     // cambiare fra esecuzioni: anche l'identita' dell'errore e'
     // deterministica.
-    let worst = blocks
-        .iter()
-        .max_by(|(left_key, left_rows), (right_key, right_rows)| {
+    let worst = plenora_core::avanzamento::con_iter(blocks.iter(), |visite_controllate| {
+        visite_controllate.max_by(|(left_key, left_rows), (right_key, right_rows)| {
             left_rows
                 .len()
                 .cmp(&right_rows.len())
                 .then_with(|| right_key.cmp(left_key))
-        });
+        })
+    })?;
     if let Some((_, rows)) = worst {
         if rows.len() > max_candidates {
             return Err(PlenoraError::ResourceLimit(format!(
@@ -934,31 +939,37 @@ fn fuzzy_join_con_chunk(
     };
     let destra = match config.metric {
         FuzzyMetric::JaroWinkler => {
-            let chars: Vec<Vec<char>> = right_norm.iter().map(chars_of).collect();
-            let ordinati = chars
-                .iter()
-                .map(|chars| {
-                    let mut ordinati = chars.clone();
-                    ordinati.sort_unstable();
-                    ordinati
-                })
-                .collect();
+            let chars: Vec<Vec<char>> = plenora_core::avanzamento::con_iter(&right_norm, |iter| {
+                iter.map(chars_of).collect()
+            })?;
+            let ordinati =
+                plenora_core::avanzamento::con_iter(chars.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(|chars| {
+                            let mut ordinati = chars.clone();
+                            ordinati.sort_unstable();
+                            ordinati
+                        })
+                        .collect()
+                })?;
             DestraDecodificata::JaroWinkler { chars, ordinati }
         }
-        FuzzyMetric::Levenshtein => {
-            DestraDecodificata::Levenshtein(right_norm.iter().map(chars_of).collect())
-        }
-        FuzzyMetric::Jaccard => DestraDecodificata::Jaccard(
-            right_norm
-                .iter()
-                .map(|value| {
-                    value
-                        .as_deref()
-                        .map(|text| text.split_whitespace().collect())
-                        .unwrap_or_default()
-                })
-                .collect(),
+        FuzzyMetric::Levenshtein => DestraDecodificata::Levenshtein(
+            plenora_core::avanzamento::con_iter(&right_norm, |iter| iter.map(chars_of).collect())?,
         ),
+        FuzzyMetric::Jaccard => DestraDecodificata::Jaccard(plenora_core::avanzamento::con_iter(
+            right_norm.iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|value| {
+                        value
+                            .as_deref()
+                            .map(|text| text.split_whitespace().collect())
+                            .unwrap_or_default()
+                    })
+                    .collect()
+            },
+        )?),
     };
     // Probe per chunk contigui di righe sinistre, in parallelo (rayon) se i
     // chunk sono piu' di uno. Ogni coppia dipende solo dalle sue due chiavi,
@@ -968,12 +979,17 @@ fn fuzzy_join_con_chunk(
     // stesso errore del sequenziale, e memoria entro il limite piu' le righe
     // in corso.
     let chunk = chunk.max(1);
-    let intervalli: Vec<std::ops::Range<usize>> = (0..left_norm.len().div_ceil(chunk))
-        .map(|indice| {
-            let inizio = indice * chunk;
-            inizio..inizio.saturating_add(chunk).min(left_norm.len())
-        })
-        .collect();
+    let intervalli: Vec<std::ops::Range<usize>> = plenora_core::avanzamento::con_iter(
+        0..left_norm.len().div_ceil(chunk),
+        |visite_controllate| {
+            visite_controllate
+                .map(|indice| {
+                    let inizio = indice * chunk;
+                    inizio..inizio.saturating_add(chunk).min(left_norm.len())
+                })
+                .collect()
+        },
+    )?;
     let contatore = ContatoreUscita {
         prodotte: AtomicUsize::new(0),
         superato: AtomicBool::new(false),
@@ -990,21 +1006,28 @@ fn fuzzy_join_con_chunk(
             &contatore,
         )
     };
-    let uscite: Vec<UscitaChunk> = if intervalli.len() > 1 {
-        intervalli.par_iter().map(probe).collect()
+    let uscite: Vec<UscitaChunk> = if intervalli.len() > 1 && !plenora_core::avanzamento::attivo() {
+        intervalli.par_iter().map(probe).collect::<Result<_>>()?
     } else {
-        intervalli.iter().map(probe).collect()
+        plenora_core::avanzamento::con_iter(intervalli.iter(), |visite_controllate| {
+            visite_controllate.map(probe).collect::<Result<_>>()
+        })??
     };
     if contatore.superato.load(Ordering::Relaxed) {
         return Err(PlenoraError::ResourceLimit(
             "fuzzy_join supera max_rows".into(),
         ));
     }
-    let totale: usize = uscite.iter().map(|uscita| uscita.left_rows.len()).sum();
+    let totale: usize = plenora_core::avanzamento::con_iter(uscite.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|uscita| uscita.left_rows.len())
+            .sum()
+    })?;
     let mut left_rows: Vec<Option<usize>> = Vec::with_capacity(totale);
     let mut right_rows: Vec<Option<usize>> = Vec::with_capacity(totale);
     let mut scores: Vec<Option<f64>> = Vec::with_capacity(totale);
     for uscita in uscite {
+        plenora_core::avanzamento::checkpoint(1)?;
         left_rows.extend(uscita.left_rows);
         right_rows.extend(uscita.right_rows);
         scores.extend(uscita.scores);
@@ -1028,12 +1051,14 @@ fn fuzzy_join_con_chunk(
             "collisione fuzzy_join: {score_name}"
         )));
     }
-    let mut fields: Vec<Field> = output
-        .schema()
-        .fields()
-        .iter()
-        .map(|field| field.as_ref().clone())
-        .collect();
+    let mut fields: Vec<Field> = plenora_core::avanzamento::con_iter(
+        output.schema().fields().iter(),
+        |visite_controllate| {
+            visite_controllate
+                .map(|field| field.as_ref().clone())
+                .collect()
+        },
+    )?;
     fields.push(Field::new(
         score_name,
         DataType::Float64,

@@ -77,6 +77,7 @@ impl<'a> Float64Source<'a> {
     /// non convertibile in numero, tipo non convertibile, decimal128
     /// incoerente. I percorsi nativi non falliscono.
     pub fn value(&self, row: usize) -> Result<Option<f64>> {
+        plenora_core::avanzamento::checkpoint(1)?;
         match self {
             Self::Float64(values) => Ok(if values.is_null(row) {
                 None
@@ -322,6 +323,7 @@ pub fn varianza_intera(valori: &[i128], ddof: usize) -> Result<Option<f64>> {
     }
     let mut somma = SommaEsatta::default();
     for valore in valori {
+        plenora_core::avanzamento::checkpoint(1)?;
         somma.aggiungi(*valore)?;
     }
     let fuori = || PlenoraError::DataMapping("scarto intero oltre la gamma di i128".into());
@@ -333,6 +335,7 @@ pub fn varianza_intera(valori: &[i128], ddof: usize) -> Result<Option<f64>> {
     };
     let mut quadrati = 0.0_f64;
     for valore in valori {
+        plenora_core::avanzamento::checkpoint(1)?;
         let scarto = valore
             .checked_mul(conteggio)
             .and_then(|prodotto| prodotto.checked_sub(somma.somma))
@@ -429,14 +432,15 @@ impl<'a> ColonnaEsatta<'a> {
 /// `ResourceLimit` per un indice oltre `u32`; gli errori Arrow di `take`.
 pub fn prendi_righe(array: &ArrayRef, righe: &[Option<usize>]) -> Result<ArrayRef> {
     plenora_core::valida_arrow::array(array.as_ref())?;
-    let indici = righe
-        .iter()
-        .map(|riga| {
-            riga.map(u32::try_from)
-                .transpose()
-                .map_err(|_| PlenoraError::ResourceLimit("indice riga oltre u32".into()))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let indici = plenora_core::avanzamento::con_iter(righe.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|riga| {
+                riga.map(u32::try_from)
+                    .transpose()
+                    .map_err(|_| PlenoraError::ResourceLimit("indice riga oltre u32".into()))
+            })
+            .collect::<Result<Vec<_>>>()
+    })??;
     Ok(plenora_core::arrow::select::take::take(
         array.as_ref(),
         &UInt32Array::from(indici),
@@ -581,6 +585,7 @@ pub fn valida_valori_numerici(array: &ArrayRef) -> Result<()> {
     }
     if array.data_type() == &DataType::Utf8 {
         for row in 0..array.len() {
+            plenora_core::avanzamento::checkpoint(1)?;
             scalar_as_f64_rounded(array.as_ref(), row)?;
         }
     }

@@ -170,6 +170,25 @@ pub fn map_nullable<T: Send>(
     Ok(output)
 }
 
+/// Mappa indicizzata: quando c'e' un controllo, il coordinatore esegue
+/// ogni visita e i checkpoint annidati vedono lo stesso contesto.
+pub(crate) fn map_indexed<T: Sync, U: Send>(
+    rows: &[T],
+    f: impl Fn(usize, &T) -> U + Sync,
+) -> Result<Vec<U>, plenora_core::avanzamento::Interruzione> {
+    if plenora_core::avanzamento::attivo() {
+        plenora_core::avanzamento::con_iter(rows.iter().enumerate(), |iter| {
+            iter.map(|(i, row)| f(i, row)).collect()
+        })
+    } else {
+        Ok(rows
+            .par_iter()
+            .enumerate()
+            .map(|(i, row)| f(i, row))
+            .collect())
+    }
+}
+
 #[cfg(test)]
 #[deny(clippy::disallowed_methods)]
 mod avanzamento_tests {

@@ -12757,11 +12757,12 @@ Verifica: eseguito dal runner come passo unico; l'uscita è confrontata cella pe
 
 #### Che cosa fa
 
-Unisce tutte le geometrie della tabella in una sola (kernel
+Unisce le geometrie di ogni gruppo in una sola (kernel
 `topology::dissolve`, `unary_union` di `geo`): le parti che si toccano o
 si sovrappongono si fondono, quelle disgiunte restano poligoni distinti
 dello stesso `MultiPolygon`. Lavora solo su `Polygon` e `MultiPolygon`. Le
-colonne attributo non passano e non ci sono gruppi.
+chiavi di raggruppamento e gli aggregati richiesti accompagnano la geometria.
+Con config `{}` mantiene il comportamento storico: una sola geometria globale.
 
 #### Parametri
 
@@ -12772,11 +12773,24 @@ Il selettore non cambia la primaria. CRS, assi e precisione del calcolo
 riguardano solo gli operandi selezionati; le geometrie passanti conservano
 i propri metadati e byte, seguendo la stessa lineage delle altre colonne.
 
-Nessuno: la config è `{}`.
+| parametro | tipo | default | valori ammessi | significato |
+| --- | --- | --- | --- | --- |
+| `group_by` | array di stringhe | `[]` | colonne distinte, ordinabili | chiavi dei gruppi; lista vuota per un gruppo globale |
+| `aggregations` | array di oggetti | `[]` | config di `table.aggregate` | aggregati degli attributi, incluse le righe con geometria nulla |
+
+Le funzioni sono `count`, `sum`, `avg`/`mean`, `min`, `max`, `first`, `last`,
+`concat`, `nunique`, `variance`, `stddev`, `quantile`; tipi, alias e parametri
+seguono [table.aggregate](#tableaggregate). La geometria selezionata non
+puo' essere aggregata come attributo. Schema JSON locale:
+[dissolve.schema.json](../crates/plenora-cli/schemas/dissolve.schema.json),
+collegato al [piano data.run](../crates/plenora-cli/schemas/data-run.schema.json).
+CLI e SDK Python usano lo stesso piano, tramite `run`/`arun` e
+`validate`/`avalidate`, senza funzioni geometriche dedicate.
 
 #### Schema
 
-Una sola colonna: la colonna geometria dell'ingresso, con lo stesso nome e
+Le chiavi, nell'ordine di `group_by`, la colonna geometria e gli aggregati
+richiesti. La geometria conserva lo stesso nome e
 lo stesso CRS, `Binary` GeoArrow-WKB, nullable, in XY. I tipi geometrici
 dichiarati diventano `MultiPolygon` (`exact`) e le chiavi dei tipi
 ereditate dal campo si tolgono; gli altri metadati di campo e i metadati
@@ -12785,21 +12799,24 @@ si perdono.
 
 #### Righe
 
-Aggregazione: sempre una riga. Il runner salta le celle nulle e passa al
+Aggregazione: una riga per gruppo, oppure una riga globale senza chiavi. Il runner salta le celle nulle e passa al
 kernel le altre geometrie, nell'ordine delle righe. Senza geometrie non
 nulle (tabella vuota o tutta nulla) il kernel non si chiama e la riga ha
 la geometria nulla, come l'analisi dichiara.
 
 #### Ordine
 
-Una riga sola. Le parti del `MultiPolygon` e i loro vertici sono
+Gruppi nello stesso ordine stabile di `table.aggregate`, incluse le chiavi
+nulle. Dentro ogni gruppo si conserva l'ordine delle righe per gli aggregati
+che ne dipendono. Le parti del `MultiPolygon` e i loro vertici sono
 nell'ordine che `i_overlay` produce, lo stesso a ogni esecuzione.
 
 #### Errori
 
 In validazione (analisi del contratto):
 
-- `InvalidPlan`: config non vuota;
+- `InvalidPlan`: campi sconosciuti, chiavi ripetute, aggregati o parametri
+  non validi, nomi di uscita in collisione;
 - `Schema`: l'ingresso non ha una colonna geometria selezionabile senza ambiguita', o la
   colonna non è riconoscibile come geometria WKB (né estensione
   `geoarrow.wkb` né chiavi canoniche `plenora.geometry.*`);
@@ -12830,8 +12847,8 @@ diventa `Unsupported`, le altre `InvalidPlan`:
 
 #### Limiti e deviazioni
 
-Nessun raggruppamento per attributo: tutta la tabella diventa una
-geometria. Gli ingressi si orientano (anello esterno antiorario) prima
+Senza chiavi tutta la tabella diventa una geometria; con chiavi l'unione
+si calcola separatamente per gruppo. Gli ingressi si orientano (anello esterno antiorario) prima
 dell'unione, perché `unary_union` di `geo` sceglie la regola di
 riempimento dal verso del primo anello e un poligono valido di verso
 opposto sparirebbe ([Limiti dichiarati, «Precisione delle operazioni geografiche: 1 cm
@@ -20399,10 +20416,10 @@ Verifica: eseguito dal runner come passo unico; l'uscita è confrontata cella pe
 
 #### Che cosa fa
 
-Join spaziale interno: abbina ogni riga della sinistra alle righe della
+Join spaziale interno o sinistro: abbina ogni riga della sinistra alle righe della
 destra la cui geometria soddisfa `predicate` con la sua, e dà una riga per
 coppia, con la posizione della riga destra in `__right_index` (kernel
-`spatial_join::spatial_join_nullable_validated`, [Runner, «Operazioni
+`sjoin::spatial_join_complete`, [Runner, «Operazioni
 geo»](runner.md#operazioni-geo)).
 
 #### Parametri
@@ -20416,9 +20433,20 @@ i propri metadati e byte, seguendo la stessa lineage delle altre colonne.
 
 | parametro | tipo | default | valori ammessi | significato |
 | --- | --- | --- | --- | --- |
-| `predicate` | stringa | obbligatorio | `intersects`, `contains`, `within`, `crosses`, `overlaps`, `touches` | la relazione fra la geometria sinistra `L` e la destra `R` |
+| `predicate` | stringa | obbligatorio | `intersects`, `contains`, `within`, `crosses`, `overlaps`, `touches`, `dwithin` | la relazione fra la geometria sinistra `L` e la destra `R` |
+| `distance` | numero | assente | finito, non negativo | obbligatorio solo con `dwithin`, distanza inclusiva nelle unita' planari del CRS |
+| `join_type` | stringa | `inner` | `inner`, `left` | conserva anche le sinistre senza match con `left` |
+| `duplicates` | stringa | `all` | `all`, `first` | tutte le destre oppure quella di indice minimo |
+| `include_right` | booleano | `false` | `true`, `false` | aggiunge gli attributi destri non geometrici |
+| `right_prefix` | stringa | `""` | testo, solo con `include_right: true` | prefisso degli attributi destri omonimi |
+| `right_suffix` | stringa | `_right` | testo, solo con `include_right: true` | suffisso degli attributi destri omonimi |
 
-I predicati sono quelli di `geo`, esatti; tutti tranne `intersects`
+Schema JSON locale: [sjoin.schema.json](../crates/plenora-cli/schemas/sjoin.schema.json),
+collegato al [piano data.run](../crates/plenora-cli/schemas/data-run.schema.json).
+CLI e SDK Python usano lo stesso piano (`run`/`arun`, `validate`/`avalidate`).
+`dwithin` confronta la distanza senza arrotondare la soglia binary64.
+
+I predicati topologici sono quelli di `geo`, esatti; tutti tranne `intersects`
 passano dalla matrice DE-9IM:
 
 - `intersects`: almeno un punto in comune, bordo compreso;
@@ -20431,17 +20459,20 @@ passano dalla matrice DE-9IM:
 
 #### Schema
 
-Le colonne della sinistra, invariate, più `__right_index` in coda, `uint64`
-non nullable. Le colonne della destra non passano: si ricollegano con
-`__right_index`; non c'è `__left_index`. La colonna geometria resta quella
-della sinistra, non nullable: una geometria null non ha coppie. I metadati di schema sono la fusione dei due lati; le
-proprietà del contratto (`sorted_by`, `row_count`) si perdono.
+Le colonne della sinistra, piu' `__right_index` (`uint64`): non nullable
+per `inner`, nullable per `left`. Con `include_right` seguono gli attributi
+destri non geometrici, nullable per il join sinistro. Sugli omonimi si
+applicano prefisso e suffisso; una collisione residua si rifiuta.
+La geometria resta quella della sinistra; con `left` puo' essere nulla.
+Non c'e' `__left_index`. I metadati di schema sono la fusione dei due lati;
+`sorted_by` e `row_count` si perdono. La config legacy conserva il proprio schema.
 
 #### Righe
 
 Espansione 1:N: una riga per coppia che soddisfa il predicato, con le
 colonne della riga sinistra della coppia, quindi una riga sinistra si
-ripete per ogni destra abbinata e non compare se non ne ha nessuna. Le
+ripete per ogni destra abbinata. Con `first` esce al massimo una coppia;
+con `left` una sinistra senza match esce una volta con campi destri null. Le
 geometrie nulle o vuote, da un lato o dall'altro, non si abbinano mai;
 `__right_index` è la posizione della riga destra contando anche le nulle.
 Le coppie sono al più il limite di righe dell'arco d'uscita
@@ -20458,7 +20489,10 @@ lessicografico delle coppie).
 In validazione (analisi del contratto):
 
 - `InvalidPlan`: un numero di ingressi diverso da due; config con campi
-  sconosciuti, `predicate` assente o fuori elenco; un metadato di schema
+  sconosciuti, `predicate` assente o fuori elenco, distanza assente per
+  `dwithin`, negativa/non finita o presente con un altro predicato;
+  `join_type`/`duplicates` fuori elenco, prefisso/suffisso senza
+  `include_right: true`, collisioni fra nomi di uscita; un metadato di schema
   presente sui due lati con valori diversi;
 - `Schema`: `__right_index` esiste già nella sinistra; un lato senza
   una colonna geometria selezionabile senza ambiguita', o con una colonna non riconoscibile
@@ -20480,7 +20514,7 @@ In esecuzione, prima del kernel, su ogni cella non nulla dei due lati
   validazione non conclude, `ResourceLimit` per una cella oltre il limite
   di byte).
 
-Dal kernel (`spatial_join::spatial_join_nullable_validated`, errore
+Dal kernel (`sjoin::spatial_join_complete`, errore
 `SpatialJoinError`, sulle geometrie già validate), nella categoria del
 passo geo indicata fra parentesi:
 
@@ -20505,10 +20539,11 @@ diagnostica per riga»).
 
 #### Limiti e deviazioni
 
-Solo join interno: il kernel non emette le righe sinistre senza
-abbinamento, e non c'è una variante che le tenga con valori nulli. Gli
-attributi della destra non entrano nell'uscita, a differenza di `sjoin` di
-GeoPandas: si ricollegano con `__right_index`. Le coppie dipendono dai
+`dwithin` ammette fino a 4.096 coordinate/segmenti per geometria e un
+milione di visite di coppie/confronti di distanza; `first` topologico fino
+a un milione di candidati. Restano i limiti autonomi DE-9IM per coppia.
+Il superamento e' `ResourceLimit`, senza risultati parziali.
+Le coppie dipendono dai
 dati: il modello di costo non le prevede, e le limita solo il limite di
 righe dell'arco ([Runner, «Limiti dichiarati del
 runner»](runner.md#limiti-dichiarati-del-runner), voce «Modelli di costo
@@ -20527,7 +20562,7 @@ terra»](limiti.md#precisione-delle-operazioni-geografiche-1-cm-a-terra),
 #### Complessità
 
 Un R-tree dei rettangoli d'ingombro della destra, O(m log m) per `m`
-righe; per ognuna delle `n` righe sinistre, in parallelo, una ricerca
+righe; per ognuna delle `n` righe sinistre una ricerca
 nell'albero e il predicato esatto sui soli candidati. Di norma
 O((n + m) log m) più il costo dei predicati e delle coppie `p`; nel caso
 peggiore (rettangoli tutti sovrapposti) O(n · m) predicati. Più la

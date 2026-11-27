@@ -17,6 +17,9 @@ use std::sync::atomic::AtomicBool;
 /// Errori bounded senza dati dell'ingresso.
 #[derive(Debug, thiserror::Error)]
 pub enum ReshapeError {
+    /// Interruzione cooperativa del passo.
+    #[error(transparent)]
+    Avanzamento(#[from] plenora_core::avanzamento::Interruzione),
     /// Struttura insufficiente o coordinate non finite.
     #[error("struttura della polilinea non valida")]
     InvalidGeometry,
@@ -153,6 +156,7 @@ fn transverse(
         (1, &reshaper[hit.reshaper.before]),
         (1, &reshaper[hit.reshaper.after]),
     ] {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         work.nodes(1)?;
         work.push(&mut rays, (owner, point.try_sub(&hit.point)?))?;
     }
@@ -166,6 +170,7 @@ fn transverse(
         work,
     )?;
     for i in 0..4 {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         work.step()?;
         let a = &rays[i];
         let b = &rays[(i + 1) % 4];
@@ -185,6 +190,7 @@ fn crossings(
     let right = edges(reshaper, work)?;
     let mut refs = CountedVec::new();
     for edge in left.iter().chain(right.iter()) {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         work.push(&mut refs, edge)?;
     }
     let mut hits: CountedVec<Crossing> = CountedVec::new();
@@ -203,6 +209,7 @@ fn crossings(
         }
         if let [Some(point), _] = pair {
             for hit in &hits {
+                plenora_core::avanzamento::checkpoint_tipizzato(1)?;
                 work.step()?;
                 if hit.point == point {
                     return Ok(());
@@ -229,6 +236,7 @@ fn crossings(
         return Err(ReshapeError::Unsupported);
     }
     for hit in &hits {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         if !transverse(hit, target, reshaper, work)? {
             return Err(ReshapeError::Unsupported);
         }
@@ -253,21 +261,25 @@ fn execute(
     let end = &hits[1];
     let mut output = CountedVec::new();
     for point in &target_points[..=start.target.before] {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         append(&mut output, point, work)?;
     }
     append(&mut output, &start.point, work)?;
     work.step()?;
     if start.reshaper.compare(&end.reshaper)?.is_lt() {
         for i in start.reshaper.after..=end.reshaper.before {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             append(&mut output, &reshaper_points[i], work)?;
         }
     } else {
         for i in (end.reshaper.after..=start.reshaper.before).rev() {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             append(&mut output, &reshaper_points[i], work)?;
         }
     }
     append(&mut output, &end.point, work)?;
     for point in &target_points[end.target.after..] {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         append(&mut output, point, work)?;
     }
     simple(&output, work)?;

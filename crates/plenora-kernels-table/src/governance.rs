@@ -174,7 +174,11 @@ pub struct ForeignKey {
 }
 
 fn key_indices(batch: &RecordBatch, names: &[String]) -> Result<Vec<usize>> {
-    names.iter().map(|name| column_index(batch, name)).collect()
+    plenora_core::avanzamento::con_iter(names.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|name| column_index(batch, name))
+            .collect()
+    })?
 }
 
 fn validate_key_types(
@@ -184,6 +188,7 @@ fn validate_key_types(
     right_indices: &[usize],
 ) -> Result<()> {
     for (l, r) in left_indices.iter().zip(right_indices) {
+        plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::contract::arrow_metadata::require_geometry_compatibility(
             left.schema().field(*l),
             &[],
@@ -192,13 +197,13 @@ fn validate_key_types(
             plenora_core::contract::arrow_metadata::GeometryComparison::Reference,
         )?;
     }
-    if left_indices
-        .iter()
-        .zip(right_indices)
-        .any(|(left_index, right_index)| {
-            left.column(*left_index).data_type() != right.column(*right_index).data_type()
-        })
-    {
+    if plenora_core::avanzamento::con_iter(left_indices.iter(), |visite_controllate| {
+        visite_controllate
+            .zip(right_indices)
+            .any(|(left_index, right_index)| {
+                left.column(*left_index).data_type() != right.column(*right_index).data_type()
+            })
+    })? {
         return Err(PlenoraError::Schema(
             "foreign key richiede tipi Arrow identici".into(),
         ));
@@ -356,6 +361,7 @@ impl<'a> RowKeyEncoder<'a> {
     pub(crate) fn encode_into(&mut self, row: usize, output: &mut Vec<u8>) -> Result<()> {
         output.clear();
         for (prefix, column) in &self.columns {
+            plenora_core::avanzamento::checkpoint(1)?;
             output.extend_from_slice(prefix);
             self.text.clear();
             if column.write_value(row, &mut self.text)? {
@@ -511,6 +517,7 @@ impl<'a> LatoChiavi<'a> {
     fn lunghezza_testuale(&self, row: usize, testo: &mut String) -> Result<usize> {
         let mut totale = 0_usize;
         for (fissi, valore) in &self.colonne {
+            plenora_core::avanzamento::checkpoint(1)?;
             let variabili = valore
                 .lunghezza(row, testo)?
                 .map_or(0, |lunghezza| lunghezza.saturating_add(8));
@@ -665,6 +672,7 @@ pub fn assert_foreign_key(
     let mut memory_used = 0_usize;
     let mut testo = String::new();
     for row in 0..right.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !has_null(right, &right_indices, row) && referenced.inserisci(&destra, row)?.1 {
             let key_bytes = destra.lunghezza_testuale(row, &mut testo)?;
             memory_used = memory_used
@@ -681,6 +689,7 @@ pub fn assert_foreign_key(
     }
     let mut rejections = Vec::new();
     for row in 0..left.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if has_null(left, &left_indices, row) {
             if config.allow_null {
                 continue;
@@ -745,6 +754,7 @@ fn frequencies(
     let mut distinte = 0_usize;
     let mut testo = String::new();
     for row in 0..lato.batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !nulls_equal && has_null(lato.batch, lato.indices, row) {
             *side_nulls = side_nulls.checked_add(1).ok_or_else(|| {
                 PlenoraError::ResourceLimit("overflow null reconciliation".into())
@@ -855,6 +865,7 @@ pub fn reconcile(
     // Stesse somme delle due visite delle mappe per lato: un conteggio nullo
     // e' una chiave assente da quel lato.
     for indice in 0..chiavi.len() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let left_count = left_counts.get(indice).copied().unwrap_or_default();
         let right_count = right_counts.get(indice).copied().unwrap_or_default();
         if left_count > 0 {
@@ -1122,6 +1133,7 @@ fn compile_rules(batch: &RecordBatch, config: &ValidateRules) -> Result<Vec<Comp
     let mut seen = HashSet::new();
     let mut compiled = Vec::with_capacity(config.rules.len());
     for rule in &config.rules {
+        plenora_core::avanzamento::checkpoint(1)?;
         if rule.name.trim().is_empty() {
             return Err(PlenoraError::InvalidPlan(
                 "validate_rules: nome regola vuoto".into(),
@@ -1537,14 +1549,16 @@ fn aggiungi_nome(elenco: &mut String, vuoto: &mut bool, nome: &str) {
 /// - `Internal`: invarianti interne violate;
 /// - `DataMapping` (`arrow error`): errore Arrow nella costruzione
 ///   dell'output.
+#[allow(clippy::too_many_lines)] // Guardie cooperative nei rami del dispatch.
 pub fn validate_rules(batch: &RecordBatch, config: &ValidateRules) -> Result<RecordBatch> {
     plenora_core::valida_arrow::batch(batch)?;
     crate::require_geometry_support(&batch.schema())?;
     let rules = compile_rules(batch, config)?;
-    let colonne = rules
-        .iter()
-        .map(|rule| ColonnaRegola::new(batch.column(rule.column_index).as_ref()))
-        .collect::<Vec<_>>();
+    let colonne = plenora_core::avanzamento::con_iter(rules.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|rule| ColonnaRegola::new(batch.column(rule.column_index).as_ref()))
+            .collect::<Vec<_>>()
+    })?;
     let righe = batch.num_rows();
     match config.output_mode {
         ValidateOutputMode::Annotate => {
@@ -1554,11 +1568,13 @@ pub fn validate_rules(batch: &RecordBatch, config: &ValidateRules) -> Result<Rec
             let mut testo_errori = String::new();
             let mut testo_avvisi = String::new();
             for row in 0..righe {
+                plenora_core::avanzamento::checkpoint(1)?;
                 testo_errori.clear();
                 testo_avvisi.clear();
                 let mut senza_errori = true;
                 let mut senza_avvisi = true;
                 for (rule, colonna) in rules.iter().zip(&colonne) {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     if !rule_passes(rule, colonna, row)? {
                         match rule.severity {
                             RuleSeverity::Error => {
@@ -1600,11 +1616,13 @@ pub fn validate_rules(batch: &RecordBatch, config: &ValidateRules) -> Result<Rec
             let mut error_counts = vec![0_i64; rules.len()];
             let mut warning_counts = vec![0_i64; rules.len()];
             for row in 0..righe {
+                plenora_core::avanzamento::checkpoint(1)?;
                 for ((rule, colonna), (errori, avvisi)) in rules
                     .iter()
                     .zip(&colonne)
                     .zip(error_counts.iter_mut().zip(warning_counts.iter_mut()))
                 {
+                    plenora_core::avanzamento::checkpoint(1)?;
                     if !rule_passes(rule, colonna, row)? {
                         match rule.severity {
                             RuleSeverity::Error => *errori += 1,
@@ -1620,12 +1638,14 @@ pub fn validate_rules(batch: &RecordBatch, config: &ValidateRules) -> Result<Rec
                     Field::new("warnings", DataType::Int64, false),
                 ])),
                 vec![
-                    Arc::new(StringArray::from(
-                        rules
-                            .iter()
-                            .map(|rule| rule.name.as_str())
-                            .collect::<Vec<_>>(),
-                    )),
+                    Arc::new(StringArray::from(plenora_core::avanzamento::con_iter(
+                        rules.iter(),
+                        |visite_controllate| {
+                            visite_controllate
+                                .map(|rule| rule.name.as_str())
+                                .collect::<Vec<_>>()
+                        },
+                    )?)),
                     Arc::new(Int64Array::from(error_counts)),
                     Arc::new(Int64Array::from(warning_counts)),
                 ],

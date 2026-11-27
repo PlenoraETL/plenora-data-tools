@@ -203,6 +203,7 @@ fn complete_pairs(
 fn errore_join(error: &SpatialJoinError) -> PlenoraError {
     let message = format!("geo.sjoin: {error}");
     match error {
+        SpatialJoinError::Avanzamento(error) => (*error).into(),
         SpatialJoinError::PairLimitExceeded { .. } | SpatialJoinError::MargineMemoria(_) => {
             PlenoraError::ResourceLimit(message)
         }

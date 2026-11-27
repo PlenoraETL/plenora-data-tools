@@ -106,10 +106,13 @@ const fn default_true() -> bool {
 fn reject_null_hash_rows(batch: &RecordBatch, columns: &[String], indices: &[usize]) -> Result<()> {
     let mut rejections = Vec::new();
     for row in 0..batch.num_rows() {
-        if let Some((column, _)) = columns
-            .iter()
-            .zip(indices)
-            .find(|(_, index)| crate::is_logically_null(batch.column(**index).as_ref(), row))
+        plenora_core::avanzamento::checkpoint(1)?;
+        if let Some((column, _)) =
+            plenora_core::avanzamento::con_iter(columns.iter(), |visite_controllate| {
+                visite_controllate.zip(indices).find(|(_, index)| {
+                    crate::is_logically_null(batch.column(**index).as_ref(), row)
+                })
+            })?
         {
             rejections.push(RowRejection {
                 row,
@@ -153,10 +156,11 @@ pub fn md5_hash(batch: &RecordBatch, config: &Md5Hash) -> Result<RecordBatch> {
     let mut columns = config.columns.clone();
     columns.sort();
     columns.dedup();
-    let indices = columns
-        .iter()
-        .map(|name| text_column_index(batch, name))
-        .collect::<Result<Vec<_>>>()?;
+    let indices = plenora_core::avanzamento::con_iter(columns.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|name| text_column_index(batch, name))
+            .collect::<Result<Vec<_>>>()
+    })??;
     // Il pre-rifiuto row-scoped vale solo per null_policy=error: empty
     // (default) e literal danno un valore alla cella nulla.
     if matches!(config.null_policy, HashNullPolicy::Error) {
@@ -165,10 +169,11 @@ pub fn md5_hash(batch: &RecordBatch, config: &Md5Hash) -> Result<RecordBatch> {
     // Accesso tipizzato e letterale normalizzato risolti una volta per
     // batch; per riga un solo buffer riusato, con gli stessi byte di
     // `parts.join("\u{1f}")` dell'oracolo (`security_hash_oracolo.rs`).
-    let accessi = indices
-        .iter()
-        .map(|index| column_access(batch.column(*index).as_ref()))
-        .collect::<Vec<_>>();
+    let accessi = plenora_core::avanzamento::con_iter(indices.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|index| column_access(batch.column(*index).as_ref()))
+            .collect::<Vec<_>>()
+    })?;
     let letterale = letterale_nullo(config.null_literal.as_ref());
     let letterale = if config.normalize {
         letterale.trim().to_lowercase()
@@ -179,6 +184,7 @@ pub fn md5_hash(batch: &RecordBatch, config: &Md5Hash) -> Result<RecordBatch> {
         let Appunti { messaggio, testo } = appunti;
         messaggio.clear();
         for (posizione, accesso) in accessi.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if posizione > 0 {
                 messaggio.push(0x1f);
             }
@@ -263,10 +269,11 @@ pub fn sha256_hash(batch: &RecordBatch, config: &Sha256Hash) -> Result<RecordBat
     verifica_null_literal(&config.null_policy, config.null_literal.as_ref())?;
     let mut names = config.columns.clone();
     names.sort();
-    let indices = names
-        .iter()
-        .map(|name| text_column_index(batch, name))
-        .collect::<Result<Vec<_>>>()?;
+    let indices = plenora_core::avanzamento::con_iter(names.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|name| text_column_index(batch, name))
+            .collect::<Result<Vec<_>>>()
+    })??;
     // Come `md5_hash`: pre-rifiuto solo per null_policy=error.
     if matches!(config.null_policy, HashNullPolicy::Error) {
         reject_null_hash_rows(batch, &names, &indices)?;
@@ -276,25 +283,27 @@ pub fn sha256_hash(batch: &RecordBatch, config: &Sha256Hash) -> Result<RecordBat
     // separatore di dominio e la prima intestazione sono assorbiti una volta
     // in `base`, clonato per riga. Byte assorbiti identici a quelli
     // dell'oracolo (`security_hash_oracolo.rs`).
-    let accessi = indices
-        .iter()
-        .map(|index| column_access(batch.column(*index).as_ref()))
-        .collect::<Vec<_>>();
-    let intestazioni = names
-        .iter()
-        .zip(&indices)
-        .map(|(name, index)| {
-            let mut intestazione = Vec::new();
-            framed_vec(&mut intestazione, name.as_bytes(), "sha256_hash")?;
-            framed_vec(
-                &mut intestazione,
-                batch.column(*index).data_type().to_string().as_bytes(),
-                "sha256_hash",
-            )?;
-            intestazione.push(1);
-            Ok(intestazione)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let accessi = plenora_core::avanzamento::con_iter(indices.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|index| column_access(batch.column(*index).as_ref()))
+            .collect::<Vec<_>>()
+    })?;
+    let intestazioni = plenora_core::avanzamento::con_iter(names.iter(), |visite_controllate| {
+        visite_controllate
+            .zip(&indices)
+            .map(|(name, index)| {
+                let mut intestazione = Vec::new();
+                framed_vec(&mut intestazione, name.as_bytes(), "sha256_hash")?;
+                framed_vec(
+                    &mut intestazione,
+                    batch.column(*index).data_type().to_string().as_bytes(),
+                    "sha256_hash",
+                )?;
+                intestazione.push(1);
+                Ok(intestazione)
+            })
+            .collect::<Result<Vec<_>>>()
+    })??;
     let mut base = Sha256::new();
     base.update(b"plenora-sha256-v1\0");
     if let Some(prima) = intestazioni.first() {
@@ -310,6 +319,7 @@ pub fn sha256_hash(batch: &RecordBatch, config: &Sha256Hash) -> Result<RecordBat
         let Appunti { messaggio, testo } = appunti;
         messaggio.clear();
         for (posizione, (intestazione, accesso)) in intestazioni.iter().zip(&accessi).enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if posizione > 0 {
                 messaggio.extend_from_slice(intestazione);
             }
@@ -557,32 +567,43 @@ fn colonna_digest<F>(righe: usize, cifre: usize, riga: F) -> Result<StringArray>
 where
     F: Fn(usize, &mut Appunti, &mut Vec<u8>) -> Result<bool> + Sync,
 {
-    let intervalli: Vec<Range<usize>> = (0..righe.div_ceil(RIGHE_PER_CHUNK))
-        .map(|indice| {
-            let inizio = indice * RIGHE_PER_CHUNK;
-            inizio..inizio.saturating_add(RIGHE_PER_CHUNK).min(righe)
-        })
-        .collect();
+    let intervalli: Vec<Range<usize>> = plenora_core::avanzamento::con_iter(
+        0..righe.div_ceil(RIGHE_PER_CHUNK),
+        |visite_controllate| {
+            visite_controllate
+                .map(|indice| {
+                    let inizio = indice * RIGHE_PER_CHUNK;
+                    inizio..inizio.saturating_add(RIGHE_PER_CHUNK).min(righe)
+                })
+                .collect()
+        },
+    )?;
     let calcola = |intervallo: &Range<usize>| -> Result<ChunkDigest> {
         let mut appunti = Appunti::default();
         let mut esadecimale = Vec::with_capacity(intervallo.len().saturating_mul(cifre));
         let mut nulle = Vec::with_capacity(intervallo.len());
         for row in intervallo.clone() {
+            plenora_core::avanzamento::checkpoint(1)?;
             nulle.push(riga(row, &mut appunti, &mut esadecimale)?);
         }
         Ok(ChunkDigest { esadecimale, nulle })
     };
-    let esiti: Vec<Result<ChunkDigest>> = if intervalli.len() > 1 {
-        intervalli.par_iter().map(calcola).collect()
-    } else {
-        intervalli.iter().map(calcola).collect()
-    };
+    let esiti: Vec<Result<ChunkDigest>> =
+        if intervalli.len() > 1 && !plenora_core::avanzamento::attivo() {
+            intervalli.par_iter().map(calcola).collect()
+        } else {
+            plenora_core::avanzamento::con_iter(intervalli.iter(), |visite_controllate| {
+                visite_controllate.map(calcola).collect()
+            })?
+        };
     let mut builder = StringBuilder::with_capacity(righe, righe.saturating_mul(cifre));
     for esito in esiti {
+        plenora_core::avanzamento::checkpoint(1)?;
         let ChunkDigest { esadecimale, nulle } = esito?;
         let testo = std::str::from_utf8(&esadecimale).map_err(|_| digest_incoerente())?;
         let mut inizio = 0_usize;
         for nulla in nulle {
+            plenora_core::avanzamento::checkpoint(1)?;
             if nulla {
                 builder.append_null();
                 continue;
@@ -623,6 +644,7 @@ fn fingerprint_rows<D: Digest + Clone + Sync>(
     let mut headers = Vec::with_capacity(names.len());
     let mut accesses = Vec::with_capacity(names.len());
     for (name, index) in names.iter().zip(indices) {
+        plenora_core::avanzamento::checkpoint(1)?;
         let column = batch.column(*index);
         let data_type = column.data_type().to_string();
         let mut header = Vec::with_capacity(name.len() + data_type.len() + 16);
@@ -641,6 +663,7 @@ fn fingerprint_rows<D: Digest + Clone + Sync>(
         let Appunti { messaggio, testo } = appunti;
         messaggio.clear();
         for (posizione, (header, access)) in headers.iter().zip(&accesses).enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if posizione > 0 {
                 messaggio.extend_from_slice(header);
             }
@@ -679,15 +702,15 @@ pub fn stable_fingerprint(batch: &RecordBatch, config: &StableFingerprint) -> Re
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
     let names: Vec<String> = if config.columns.is_empty() {
-        batch
-            .schema()
-            .fields()
-            .iter()
-            .map(|field| field.name().clone())
-            .collect()
+        plenora_core::avanzamento::con_iter(batch.schema().fields().iter(), |visite_controllate| {
+            visite_controllate
+                .map(|field| field.name().clone())
+                .collect()
+        })?
     } else {
         let mut seen = HashSet::new();
         for name in &config.columns {
+            plenora_core::avanzamento::checkpoint(1)?;
             if !seen.insert(name.as_str()) {
                 return Err(PlenoraError::InvalidPlan(format!(
                     "stable_fingerprint: colonna ripetuta: {name}"
@@ -701,10 +724,11 @@ pub fn stable_fingerprint(batch: &RecordBatch, config: &StableFingerprint) -> Re
             "stable_fingerprint richiede almeno una colonna".into(),
         ));
     }
-    let indices = names
-        .iter()
-        .map(|name| text_column_index(batch, name))
-        .collect::<Result<Vec<_>>>()?;
+    let indices = plenora_core::avanzamento::con_iter(names.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|name| text_column_index(batch, name))
+            .collect::<Result<Vec<_>>>()
+    })??;
     let values = match config.algorithm {
         FingerprintAlgorithm::Sha256 => fingerprint_rows::<Sha256>(batch, &names, &indices)?,
         FingerprintAlgorithm::Md5 => fingerprint_rows::<Md5>(batch, &names, &indices)?,
@@ -877,17 +901,19 @@ pub fn hmac_sha256(batch: &RecordBatch, config: &HmacSha256) -> Result<RecordBat
     }
     let mut seen = HashSet::new();
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !seen.insert(name.as_str()) {
             return Err(PlenoraError::InvalidPlan(format!(
                 "hmac_sha256: colonna ripetuta: {name}"
             )));
         }
     }
-    let indices = config
-        .columns
-        .iter()
-        .map(|name| text_column_index(batch, name))
-        .collect::<Result<Vec<_>>>()?;
+    let indices =
+        plenora_core::avanzamento::con_iter(config.columns.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|name| text_column_index(batch, name))
+                .collect::<Result<Vec<_>>>()
+        })??;
     let key = load_hmac_key(&config.key_env)?;
     // hmac non ha null_policy=error: Empty (default), Null e Skip danno
     // sempre un'uscita, nessun pre-rifiuto.
@@ -902,6 +928,7 @@ pub fn hmac_sha256(batch: &RecordBatch, config: &HmacSha256) -> Result<RecordBat
     let mut headers = Vec::with_capacity(config.columns.len());
     let mut accesses = Vec::with_capacity(config.columns.len());
     for (name, index) in config.columns.iter().zip(&indices) {
+        plenora_core::avanzamento::checkpoint(1)?;
         let column = batch.column(*index);
         let data_type = column.data_type().to_string();
         let mut header = Vec::with_capacity(name.len() + data_type.len() + 16);
@@ -916,6 +943,7 @@ pub fn hmac_sha256(batch: &RecordBatch, config: &HmacSha256) -> Result<RecordBat
         let Appunti { messaggio, testo } = appunti;
         messaggio.clear();
         for (header, access) in headers.iter().zip(&accesses) {
+            plenora_core::avanzamento::checkpoint(1)?;
             match testo_cella(access, row, testo)? {
                 Some(value) => {
                     messaggio.extend_from_slice(header);
@@ -1059,6 +1087,7 @@ impl MaskData {
             return Ok(());
         }
         for (posizione, masking) in self.maskings.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if self.maskings[..posizione]
                 .iter()
                 .any(|prima| prima.column == masking.column)
@@ -1204,14 +1233,17 @@ pub fn mask_data_con_limiti(
         ));
     }
     for masking in &config.maskings {
+        plenora_core::avanzamento::checkpoint(1)?;
         masking.verifica_parametri()?;
     }
     config.verifica_colonne()?;
     for masking in &config.maskings {
+        plenora_core::avanzamento::checkpoint(1)?;
         text_column_index(batch, &masking.column)?;
     }
     let mut result = batch.clone();
     for masking in &config.maskings {
+        plenora_core::avanzamento::checkpoint(1)?;
         let index = text_column_index(&result, &masking.column)?;
         let output = if config.overwrite {
             masking.column.clone()
@@ -1229,6 +1261,7 @@ pub fn mask_data_con_limiti(
                 result.num_rows().saturating_mul(8).min(64 * 1024 * 1024),
             );
             for row in 0..result.num_rows() {
+                plenora_core::avanzamento::checkpoint(1)?;
                 if strings.is_null(row) {
                     builder.append_null();
                 } else {
@@ -1237,13 +1270,16 @@ pub fn mask_data_con_limiti(
             }
             Arc::new(builder.finish())
         } else {
-            let values = (0..result.num_rows())
-                .map(|row| {
-                    scalar_as_string(column.as_ref(), row).and_then(|value| {
-                        value.map(|value| mascherato(&value, masking)).transpose()
-                    })
-                })
-                .collect::<Result<Vec<_>>>()?;
+            let values =
+                plenora_core::avanzamento::con_iter(0..result.num_rows(), |visite_controllate| {
+                    visite_controllate
+                        .map(|row| {
+                            scalar_as_string(column.as_ref(), row).and_then(|value| {
+                                value.map(|value| mascherato(&value, masking)).transpose()
+                            })
+                        })
+                        .collect::<Result<Vec<_>>>()
+                })??;
             Arc::new(StringArray::from(values))
         };
         result = replace_or_append(&result, &output, DataType::Utf8, true, values)?;

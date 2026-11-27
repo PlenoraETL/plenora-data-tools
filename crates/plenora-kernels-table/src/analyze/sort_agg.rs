@@ -31,6 +31,7 @@ use crate::{aggregation, Limits};
 /// e `window_function` (`order_column`).
 fn require_sortable(op: &str, input: &DataContract, columns: &[String]) -> Result<()> {
     for name in columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         let field = field_of(op, input, name)?;
         if !aggregation::is_sortable(field.data_type()) {
             return contract_error(
@@ -112,6 +113,7 @@ pub(in crate::analyze) fn analyze_distinct(
     if config.subset.is_empty() {
         // Senza subset la chiave e' la riga intera, letta come testo.
         for field in input.schema.fields() {
+            plenora_core::avanzamento::checkpoint(1)?;
             require_key_field(op, field)?;
         }
     } else {
@@ -206,10 +208,12 @@ pub(in crate::analyze) fn analyze_aggregate(
     // Prima i parametri di ogni aggregazione, poi i nomi d'uscita: lo stesso
     // ordine del kernel.
     for aggregation in &config.aggregations {
+        plenora_core::avanzamento::checkpoint(1)?;
         check_aggregation_parameters(op, aggregation, limits)?;
     }
     let nomi = con_op(op, config.nomi_uscita())?;
     for (aggregation, name) in config.aggregations.iter().zip(nomi) {
+        plenora_core::avanzamento::checkpoint(1)?;
         let field = field_of(op, input, &aggregation.column)?;
         match aggregation.function {
             aggregation::AggFunction::Count => {}
@@ -286,6 +290,7 @@ pub(in crate::analyze) fn analyze_aggregate(
         fields,
     )?;
     for (aggregation, name) in config.aggregations.iter().zip(config.nomi_uscita()?) {
+        plenora_core::avanzamento::checkpoint(1)?;
         if matches!(
             aggregation.function,
             aggregation::AggFunction::First | aggregation::AggFunction::Last

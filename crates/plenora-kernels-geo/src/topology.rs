@@ -83,6 +83,9 @@ pub struct OverlayPiece {
 /// delle geometrie.
 #[derive(Debug, Error)]
 pub enum TopologyError {
+    /// Interruzione cooperativa del passo.
+    #[error(transparent)]
+    Avanzamento(#[from] plenora_core::avanzamento::Interruzione),
     /// Un ingresso non e' `Polygon` o `MultiPolygon`; porta il nome del tipo
     /// ricevuto, che il messaggio non riporta («errori senza dati»).
     #[error("operazione topologica supportata solo per Polygon/MultiPolygon")]
@@ -161,6 +164,7 @@ fn protetto<T>(calcolo: impl FnOnce() -> T) -> Result<T, TopologyError> {
 fn dal_join(error: crate::spatial_join::SpatialJoinError) -> TopologyError {
     use crate::spatial_join::SpatialJoinError as S;
     match error {
+        S::Avanzamento(error) => TopologyError::Avanzamento(error),
         S::ValidazioneNonConclusa(forma) => TopologyError::ValidazioneNonConclusa(forma),
         S::CalcoloNonConcluso(forma) | S::Internal(forma) => {
             TopologyError::CalcoloNonConcluso(forma)
@@ -297,6 +301,7 @@ fn boolean_operation_impl(
 
 /// Coercizione con o senza il gate OGC di ingresso.
 fn coerce(geometry: &Geometry<f64>, validated: bool) -> Result<MultiPolygon<f64>, TopologyError> {
+    plenora_core::avanzamento::checkpoint_tipizzato(1)?;
     if validated {
         as_multi_polygon_validated(geometry)
     } else {
@@ -370,10 +375,12 @@ fn dissolve_impl(
     validated: bool,
     precision: Precision,
 ) -> Result<Geometry<f64>, TopologyError> {
-    let polygons: Vec<MultiPolygon<f64>> = geometries
-        .iter()
-        .map(|geometry| coerce(geometry, validated))
-        .collect::<Result<_, _>>()?;
+    let polygons: Vec<MultiPolygon<f64>> =
+        plenora_core::avanzamento::con_iter(geometries.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|geometry| coerce(geometry, validated))
+                .collect::<Result<_, _>>()
+        })??;
     checked_result(dissolve_raw(&polygons, precision, 1)?)
 }
 
@@ -395,13 +402,14 @@ fn dissolve_raw(
         precision,
         passi,
     )?;
-    protetto(|| {
-        let oriented: Vec<MultiPolygon<f64>> = polygons
-            .iter()
-            .map(|polygon| polygon.orient(Direction::Default))
-            .collect();
-        unary_union(&oriented)
-    })
+    let oriented: Vec<MultiPolygon<f64>> =
+        plenora_core::avanzamento::con_iter(polygons, |iter| {
+            protetto(|| {
+                iter.map(|polygon| polygon.orient(Direction::Default))
+                    .collect()
+            })
+        })??;
+    plenora_core::avanzamento::con_iter(&oriented, |iter| protetto(|| unary_union(iter)))?
 }
 
 fn is_empty(geometry: &Geometry<f64>) -> bool {
@@ -460,28 +468,34 @@ fn clip_to_mask_impl(
     if masks.is_empty() {
         return Ok(vec![None; geometries.len()]);
     }
-    let masks: Vec<MultiPolygon<f64>> = masks
-        .iter()
-        .map(|mask| coerce(mask, validated))
-        .collect::<Result<_, _>>()?;
-    let rows: Vec<MultiPolygon<f64>> = geometries
-        .iter()
-        .map(|geometry| coerce(geometry, validated))
-        .collect::<Result<_, _>>()?;
+    let masks: Vec<MultiPolygon<f64>> =
+        plenora_core::avanzamento::con_iter(masks.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|mask| coerce(mask, validated))
+                .collect::<Result<_, _>>()
+        })??;
+    let rows: Vec<MultiPolygon<f64>> =
+        plenora_core::avanzamento::con_iter(geometries.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|geometry| coerce(geometry, validated))
+                .collect::<Result<_, _>>()
+        })??;
     let mask = dissolve_raw(&masks, precision, 2)?;
     checked_result(mask.clone())?;
-    rows.iter()
-        .map(|polygons| {
-            let clipped = checked_result(boolean_raw(
-                polygons,
-                &mask,
-                BooleanOperation::Intersection,
-                precision,
-                2,
-            )?)?;
-            Ok((!is_empty(&clipped)).then_some(clipped))
-        })
-        .collect()
+    plenora_core::avanzamento::con_iter(rows.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|polygons| {
+                let clipped = checked_result(boolean_raw(
+                    polygons,
+                    &mask,
+                    BooleanOperation::Intersection,
+                    precision,
+                    2,
+                )?)?;
+                Ok((!is_empty(&clipped)).then_some(clipped))
+            })
+            .collect()
+    })?
 }
 
 fn push_piece(
@@ -694,14 +708,18 @@ fn polygon_overlay_impl(
             reason: "devono essere maggiori di zero",
         });
     }
-    let left_polygons: Vec<MultiPolygon<f64>> = left
-        .iter()
-        .map(|geometry| coerce(geometry, validated))
-        .collect::<Result<_, _>>()?;
-    let right_polygons: Vec<MultiPolygon<f64>> = right
-        .iter()
-        .map(|geometry| coerce(geometry, validated))
-        .collect::<Result<_, _>>()?;
+    let left_polygons: Vec<MultiPolygon<f64>> =
+        plenora_core::avanzamento::con_iter(left.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|geometry| coerce(geometry, validated))
+                .collect::<Result<_, _>>()
+        })??;
+    let right_polygons: Vec<MultiPolygon<f64>> =
+        plenora_core::avanzamento::con_iter(right.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|geometry| coerce(geometry, validated))
+                .collect::<Result<_, _>>()
+        })??;
     // Le copie degli ingressi (capacita' vere) restano vive per tutto il
     // kernel.
     let byte_ingressi =
@@ -750,6 +768,7 @@ fn polygon_overlay_impl(
         OverlayMode::Intersection | OverlayMode::Union | OverlayMode::Identity
     ) {
         for pair in pairs {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             let left_index =
                 usize::try_from(pair.left).map_err(|_| TopologyError::IndexOverflow)?;
             let right_index =
@@ -796,6 +815,7 @@ fn polygon_overlay_impl(
                 .map_err(dal_margine)?;
         }
         for (index, geometry) in left.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             let piece = match &right_mask {
                 Some(mask) => remainder(&left_polygons[index], mask)?,
                 None => geometry.clone(),
@@ -820,6 +840,7 @@ fn polygon_overlay_impl(
                 .map_err(dal_margine)?;
         }
         for (index, geometry) in right.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             let piece = match &left_mask {
                 Some(mask) => remainder(&right_polygons[index], mask)?,
                 None => geometry.clone(),
@@ -980,6 +1001,7 @@ fn clean_valid_polygon_topology_impl(
     }
     let mut vertices = 0_u64;
     for geometry in geometries {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         if validated {
             as_multi_polygon_validated(geometry)?;
         } else {
@@ -999,7 +1021,10 @@ fn clean_valid_polygon_topology_impl(
         });
     }
 
-    let mut working: Vec<Option<Geometry<f64>>> = geometries.iter().cloned().map(Some).collect();
+    let mut working: Vec<Option<Geometry<f64>>> =
+        plenora_core::avanzamento::con_iter(geometries.iter(), |visite_controllate| {
+            visite_controllate.cloned().map(Some).collect()
+        })?;
     let morfologia = fill_gaps && snap_tolerance > 0.0;
     // Con la morfologia ogni passaggio ha una griglia entro `p / 4`.
     let precision = if morfologia {
@@ -1013,7 +1038,9 @@ fn clean_valid_polygon_topology_impl(
         // buffer, docs/limiti.md «Limiti dichiarati»).
         let freccia = (precision.value() * 0.25)
             .max(crate::rust_backend::buffer::FRECCIA_RELATIVA_MASSIMA * snap_tolerance);
-        for geometry in working.iter_mut().flatten() {
+        for geometry in &mut working {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
+            let Some(geometry) = geometry else { continue };
             let expanded = Geometry::MultiPolygon(checked_buffer(
                 geometry,
                 snap_tolerance,
@@ -1034,28 +1061,35 @@ fn clean_valid_polygon_topology_impl(
         }
     }
     if remove_overlaps {
-        let rows: Vec<MultiPolygon<f64>> = working
-            .iter()
-            .map(|geometry| {
-                geometry
-                    .as_ref()
-                    .map_or_else(|| Ok(MultiPolygon::new(Vec::new())), |g| coerce(g, true))
-            })
-            .collect::<Result<_, _>>()?;
-        let ingombri = indice_ingombri(&rows);
+        let rows: Vec<MultiPolygon<f64>> =
+            plenora_core::avanzamento::con_iter(working.iter(), |visite_controllate| {
+                visite_controllate
+                    .map(|geometry| {
+                        geometry
+                            .as_ref()
+                            .map_or_else(|| Ok(MultiPolygon::new(Vec::new())), |g| coerce(g, true))
+                    })
+                    .collect::<Result<_, _>>()
+            })??;
+        let ingombri = indice_ingombri(&rows)?;
         for (row, geometry) in working.iter_mut().enumerate() {
+            plenora_core::avanzamento::checkpoint_tipizzato(1)?;
             if geometry.is_none() {
                 continue;
             }
             let Some(bounds) = rows[row].bounding_rect() else {
                 continue;
             };
-            let previous = vicini_precedenti(&ingombri, bounds, row);
+            let previous = vicini_precedenti(&ingombri, bounds, row)?;
             if previous.is_empty() {
                 continue;
             }
             let neighbours: Vec<MultiPolygon<f64>> =
-                previous.iter().map(|&other| rows[other].clone()).collect();
+                plenora_core::avanzamento::con_iter(previous.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(|&other| rows[other].clone())
+                        .collect()
+                })?;
             let union = dissolve_raw(&neighbours, precision, 2)?;
             let remainder = checked_result(boolean_raw(
                 &rows[row],
@@ -1072,36 +1106,39 @@ fn clean_valid_polygon_topology_impl(
 
 /// L'indice dei rettangoli d'ingombro delle righe (le righe vuote non ci
 /// sono).
-fn indice_ingombri(rows: &[MultiPolygon<f64>]) -> RTree<GeomWithData<Rectangle<[f64; 2]>, usize>> {
-    RTree::bulk_load(
-        rows.iter()
-            .enumerate()
-            .filter_map(|(index, polygons)| {
-                polygons.bounding_rect().map(|rect| {
-                    GeomWithData::new(
-                        Rectangle::from_corners(rect.min().into(), rect.max().into()),
-                        index,
-                    )
-                })
-            })
-            .collect(),
-    )
+type IndiceIngombri = RTree<GeomWithData<Rectangle<[f64; 2]>, usize>>;
+
+fn indice_ingombri(rows: &[MultiPolygon<f64>]) -> Result<IndiceIngombri, TopologyError> {
+    let mut tree = RTree::new();
+    for (index, polygons) in rows.iter().enumerate() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
+        if let Some(rect) = polygons.bounding_rect() {
+            tree.insert(GeomWithData::new(
+                Rectangle::from_corners(rect.min().into(), rect.max().into()),
+                index,
+            ));
+        }
+    }
+    Ok(tree)
 }
 
-/// Le righe prima di `row` il cui ingombro tocca `bounds`, in ordine.
+/// Le righe precedenti con ingombro intersecante, in ordine deterministico.
 fn vicini_precedenti(
-    indice: &RTree<GeomWithData<Rectangle<[f64; 2]>, usize>>,
+    indice: &IndiceIngombri,
     bounds: geo::Rect<f64>,
     row: usize,
-) -> Vec<usize> {
+) -> Result<Vec<usize>, TopologyError> {
     let busta = AABB::from_corners(bounds.min().into(), bounds.max().into());
-    let mut vicini: Vec<usize> = indice
-        .locate_in_envelope_intersecting(&busta)
-        .map(|elemento| elemento.data)
-        .filter(|&other| other < row)
-        .collect();
-    vicini.sort_unstable();
-    vicini
+    let mut vicini = plenora_core::avanzamento::con_iter(
+        indice.locate_in_envelope_intersecting(&busta),
+        |it| {
+            it.map(|e| e.data)
+                .filter(|&other| other < row)
+                .collect::<Vec<_>>()
+        },
+    )?;
+    plenora_core::avanzamento::ordina(&mut vicini, Ord::cmp)?;
+    Ok(vicini)
 }
 
 #[deny(clippy::disallowed_methods)]

@@ -21,6 +21,7 @@ use crate::scalar_key_string;
 pub fn row_key(batch: &RecordBatch, indices: &[usize], row: usize) -> Result<String> {
     let mut key = String::new();
     for index in indices {
+        plenora_core::avanzamento::checkpoint(1)?;
         let value = scalar_key_string(batch.column(*index).as_ref(), row)?;
         key.push_str(batch.column(*index).data_type().to_string().as_str());
         key.push('\u{1e}');
@@ -392,6 +393,7 @@ pub fn validate_sortable(array: &ArrayRef, rows: usize) -> Result<()> {
                 .downcast_ref::<DictionaryArray<Int32Type>>()
                 .ok_or_else(|| PlenoraError::Schema("dictionary incoerente".into()))?;
             for row in 0..rows.min(values.len()) {
+                plenora_core::avanzamento::checkpoint(1)?;
                 // Il risolutore convalida chiave e dizionario e distingue il
                 // null logico: qui interessa solo che nessuna riga sia
                 // malformata.

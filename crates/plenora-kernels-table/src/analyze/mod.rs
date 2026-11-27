@@ -160,16 +160,20 @@ pub fn analyze_table_contract(
     }
     // Osserva tutti gli archi prima di assegnare ID ai campi ancora senza identita'.
     for input in inputs {
+        plenora_core::avanzamento::checkpoint(1)?;
         crate::require_unique_names(&input.schema)?;
         input.validate()?;
         for id in input.field_ids.values() {
+            plenora_core::avanzamento::checkpoint(1)?;
             fields.observe(*id);
         }
     }
     let mut owned_inputs = inputs.to_vec();
     for input in &mut owned_inputs {
+        plenora_core::avanzamento::checkpoint(1)?;
         fields.bind_contract(input);
         for field in input.schema.fields() {
+            plenora_core::avanzamento::checkpoint(1)?;
             let id = fields.intern(field.name())?;
             input.field_ids.insert(field.name().clone(), id);
         }

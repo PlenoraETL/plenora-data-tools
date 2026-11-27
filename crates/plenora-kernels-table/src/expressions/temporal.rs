@@ -279,6 +279,7 @@ pub fn in_generic(
         return Ok(Scalar::Null);
     }
     for item in items {
+        plenora_core::avanzamento::checkpoint(1)?;
         if compare(value.clone(), literal(item)?)? == Some(Ordering::Equal) {
             return Ok(Scalar::Boolean(true));
         }

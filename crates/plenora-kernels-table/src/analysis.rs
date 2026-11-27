@@ -170,16 +170,20 @@ pub fn lookup(batch: &RecordBatch, config: &Lookup) -> Result<RecordBatch> {
     let traduttore = Traduttore::nuovo(config);
     let righe = batch.num_rows();
     let values = if let Some(valori) = source.as_any().downcast_ref::<StringArray>() {
-        let intervalli: Vec<std::ops::Range<usize>> = (0..righe.div_ceil(RIGHE_PER_CHUNK_LOOKUP))
-            .map(|indice| {
-                let inizio = indice * RIGHE_PER_CHUNK_LOOKUP;
-                inizio..inizio.saturating_add(RIGHE_PER_CHUNK_LOOKUP).min(righe)
-            })
-            .collect();
+        let intervalli: Vec<std::ops::Range<usize>> = plenora_core::avanzamento::con_iter(
+            0..righe.div_ceil(RIGHE_PER_CHUNK_LOOKUP),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|indice| {
+                        let inizio = indice * RIGHE_PER_CHUNK_LOOKUP;
+                        inizio..inizio.saturating_add(RIGHE_PER_CHUNK_LOOKUP).min(righe)
+                    })
+                    .collect()
+            },
+        )?;
         let traduci = |intervallo: &std::ops::Range<usize>| {
-            intervallo
-                .clone()
-                .map(|row| {
+            plenora_core::avanzamento::con_iter(intervallo.clone(), |iter| {
+                iter.map(|row| {
                     if valori.is_null(row) {
                         Traduzione::Nulla
                     } else {
@@ -187,12 +191,21 @@ pub fn lookup(batch: &RecordBatch, config: &Lookup) -> Result<RecordBatch> {
                     }
                 })
                 .collect::<Vec<_>>()
+            })
         };
-        let chunk: Vec<Vec<Traduzione>> = if intervalli.len() > 1 {
-            intervalli.par_iter().map(traduci).collect()
-        } else {
-            intervalli.iter().map(traduci).collect()
-        };
+        let chunk: Vec<Vec<Traduzione>> =
+            if intervalli.len() > 1 && !plenora_core::avanzamento::attivo() {
+                intervalli
+                    .par_iter()
+                    .map(traduci)
+                    .collect::<std::result::Result<_, _>>()?
+            } else {
+                plenora_core::avanzamento::con_iter(intervalli.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(traduci)
+                        .collect::<std::result::Result<_, _>>()
+                })??
+            };
         // Capacita' dai byte della fetta, non dell'intero buffer condiviso.
         let offsets = valori.value_offsets();
         let byte = offsets
@@ -202,6 +215,7 @@ pub fn lookup(batch: &RecordBatch, config: &Lookup) -> Result<RecordBatch> {
             .unwrap_or_default();
         let mut builder = StringBuilder::with_capacity(righe, byte);
         for (row, traduzione) in chunk.into_iter().flatten().enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if matches!(traduzione, Traduzione::Nulla) {
                 builder.append_null();
             } else {
@@ -212,6 +226,7 @@ pub fn lookup(batch: &RecordBatch, config: &Lookup) -> Result<RecordBatch> {
     } else {
         let mut builder = StringBuilder::with_capacity(righe, 0);
         for row in 0..righe {
+            plenora_core::avanzamento::checkpoint(1)?;
             match scalar_as_string(source.as_ref(), row)? {
                 Some(valore) => {
                     builder.append_option(traduttore.testo(traduttore.traduci(&valore), &valore)?);
@@ -266,18 +281,21 @@ fn equal_width_edges(numeric: &[Option<f64>], count: usize) -> Result<Vec<f64>> 
             "bins deve essere tra 2 e 100".into(),
         ));
     }
-    let values = numeric
-        .iter()
-        .flatten()
-        .copied()
-        .filter(|value| value.is_finite())
-        .collect::<Vec<_>>();
-    let min = values
-        .iter()
-        .copied()
-        .reduce(f64::min)
-        .ok_or_else(|| PlenoraError::Schema("bin senza valori numerici".into()))?;
-    let max = values.iter().copied().reduce(f64::max).unwrap_or(min);
+    let values = plenora_core::avanzamento::con_iter(numeric.iter(), |visite_controllate| {
+        visite_controllate
+            .flatten()
+            .copied()
+            .filter(|value| value.is_finite())
+            .collect::<Vec<_>>()
+    })?;
+    let min = plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+        visite_controllate.copied().reduce(f64::min)
+    })?
+    .ok_or_else(|| PlenoraError::Schema("bin senza valori numerici".into()))?;
+    let max = plenora_core::avanzamento::con_iter(values.iter(), |visite_controllate| {
+        visite_controllate.copied().reduce(f64::max)
+    })?
+    .unwrap_or(min);
     let count_f64 = count
         .to_f64()
         .ok_or_else(|| PlenoraError::InvalidPlan("numero bin non rappresentabile".into()))?;
@@ -291,40 +309,46 @@ fn equal_width_edges(numeric: &[Option<f64>], count: usize) -> Result<Vec<f64>> 
         // contratto numerico.
         #[allow(clippy::suboptimal_flops)]
         let width = (adjustment * 2.0 + 0.0) / count_f64;
-        return (0..=count)
+        return plenora_core::avanzamento::con_iter(0..=count, |visite_controllate| {
+            visite_controllate
+                .map(|index| {
+                    index
+                        .to_f64()
+                        .map(|position| {
+                            // Come sopra: forma non fusa (niente mul_add/FMA).
+                            #[allow(clippy::suboptimal_flops)]
+                            let edge = width * position + lower;
+                            edge
+                        })
+                        .ok_or_else(|| {
+                            PlenoraError::InvalidPlan("indice bin non rappresentabile".into())
+                        })
+                })
+                .collect()
+        })?;
+    }
+    let width = (max - min) / count_f64;
+    let mut edges = plenora_core::avanzamento::con_iter(0..=count, |visite_controllate| {
+        visite_controllate
             .map(|index| {
                 index
                     .to_f64()
                     .map(|position| {
-                        // Come sopra: forma non fusa (niente mul_add/FMA).
-                        #[allow(clippy::suboptimal_flops)]
-                        let edge = width * position + lower;
-                        edge
+                        if index == count {
+                            max
+                        } else {
+                            // Come sopra: forma non fusa (niente mul_add/FMA).
+                            #[allow(clippy::suboptimal_flops)]
+                            let edge = width * position + min;
+                            edge
+                        }
                     })
                     .ok_or_else(|| {
                         PlenoraError::InvalidPlan("indice bin non rappresentabile".into())
                     })
             })
-            .collect();
-    }
-    let width = (max - min) / count_f64;
-    let mut edges = (0..=count)
-        .map(|index| {
-            index
-                .to_f64()
-                .map(|position| {
-                    if index == count {
-                        max
-                    } else {
-                        // Come sopra: forma non fusa (niente mul_add/FMA).
-                        #[allow(clippy::suboptimal_flops)]
-                        let edge = width * position + min;
-                        edge
-                    }
-                })
-                .ok_or_else(|| PlenoraError::InvalidPlan("indice bin non rappresentabile".into()))
-        })
-        .collect::<Result<Vec<_>>>()?;
+            .collect::<Result<Vec<_>>>()
+    })??;
     // Come `pandas.cut`: classi chiuse a destra, si allarga solo il lato
     // aperto (il bordo sinistro della prima).
     // Come sopra: forma non fusa (niente mul_add/FMA).
@@ -377,10 +401,11 @@ pub fn bin_con_limiti(batch: &RecordBatch, config: &Bin, limits: &Limits) -> Res
     // Il double calcola i bordi a larghezza uguale; la classe la decide il
     // valore esatto, o un Int64 oltre 2^53 cadrebbe nella classe accanto.
     let celle = celle_numeriche(source)?;
-    let numeric = celle
-        .iter()
-        .map(|numero| numero.map(|(valore, _)| valore))
-        .collect::<Vec<_>>();
+    let numeric = plenora_core::avanzamento::con_iter(celle.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|numero| numero.map(|(valore, _)| valore))
+            .collect::<Vec<_>>()
+    })?;
     // Bordi come valori esatti (per decidere la classe) e come testi (per le
     // etichette): con `Count` sono i double calcolati, con `Edges` i
     // letterali del piano, che un double arrotonderebbe oltre 2^53.
@@ -433,6 +458,7 @@ pub fn bin_con_limiti(batch: &RecordBatch, config: &Bin, limits: &Limits) -> Res
             .collect()
     });
     for etichetta in &etichette {
+        plenora_core::avanzamento::checkpoint(1)?;
         crate::verifica_testo_prodotto("bin", etichetta.len(), limits)?;
     }
     // La ricerca binaria vale solo su bordi strettamente crescenti (niente
@@ -444,6 +470,7 @@ pub fn bin_con_limiti(batch: &RecordBatch, config: &Bin, limits: &Limits) -> Res
         .all(|bordi| matches!(compare_bounds(bordi[0], bordi[1]), Some(Ordering::Less)));
     let mut values = StringBuilder::with_capacity(celle.len(), 0);
     for numero in celle {
+        plenora_core::avanzamento::checkpoint(1)?;
         let classe = numero.and_then(|(_, esatto)| {
             let bisezione = if crescenti {
                 classe_per_bisezione(esatto, &edges, esterni_aperti)
@@ -481,29 +508,39 @@ pub fn bin_con_limiti(batch: &RecordBatch, config: &Bin, limits: &Limits) -> Res
 /// `scalar_as_numero`, con i suoi errori.
 fn celle_numeriche(source: &ArrayRef) -> Result<Vec<Option<(f64, NumericBound)>>> {
     if let Some(values) = source.as_any().downcast_ref::<Float64Array>() {
-        return Ok(values
-            .iter()
-            .map(|valore| valore.map(|valore| (valore, NumericBound::F64(valore))))
-            .collect());
+        return Ok(plenora_core::avanzamento::con_iter(
+            values.iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|valore| valore.map(|valore| (valore, NumericBound::F64(valore))))
+                    .collect()
+            },
+        )?);
     }
     if let Some(values) = source.as_any().downcast_ref::<Int64Array>() {
-        return Ok(values
-            .iter()
-            .map(|valore| {
-                valore.map(|valore| {
-                    // Lo stesso arrotondamento dichiarato di
-                    // `scalar_as_f64_rounded`: il double serve ai bordi, la
-                    // classe la decide il valore esatto.
-                    #[allow(clippy::cast_precision_loss)]
-                    let arrotondato = valore as f64;
-                    (arrotondato, NumericBound::I64(valore))
-                })
-            })
-            .collect());
+        return Ok(plenora_core::avanzamento::con_iter(
+            values.iter(),
+            |visite_controllate| {
+                visite_controllate
+                    .map(|valore| {
+                        valore.map(|valore| {
+                            // Lo stesso arrotondamento dichiarato di
+                            // `scalar_as_f64_rounded`: il double serve ai bordi, la
+                            // classe la decide il valore esatto.
+                            #[allow(clippy::cast_precision_loss)]
+                            let arrotondato = valore as f64;
+                            (arrotondato, NumericBound::I64(valore))
+                        })
+                    })
+                    .collect()
+            },
+        )?);
     }
-    (0..source.len())
-        .map(|row| scalar_as_numero(source.as_ref(), row))
-        .collect()
+    plenora_core::avanzamento::con_iter(0..source.len(), |visite_controllate| {
+        visite_controllate
+            .map(|row| scalar_as_numero(source.as_ref(), row))
+            .collect()
+    })?
 }
 
 /// Classe di `esatto` provando i bordi uno a uno: la prima classe `i` con
@@ -1292,6 +1329,7 @@ fn verifica_numeri_json(text: &str) -> Result<()> {
     let bytes = text.as_bytes();
     let mut index = 0;
     while index < bytes.len() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if bytes[index] != b'"' {
             index += 1;
             continue;
@@ -1299,6 +1337,7 @@ fn verifica_numeri_json(text: &str) -> Result<()> {
         let start = index;
         index += 1;
         while index < bytes.len() {
+            plenora_core::avanzamento::checkpoint(1)?;
             match bytes[index] {
                 b'\\' => index = (index + 2).min(bytes.len()),
                 b'"' => {
@@ -1482,12 +1521,14 @@ pub fn flatten_json(
         // Caso comune: documenti utf8 prestati senza copia (identico al
         // to_owned di scalar_as_string, compresa la gestione dei null).
         for (row, text) in values.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if let Some(text) = text {
                 elabora(row, text)?;
             }
         }
     } else {
         for row in 0..batch.num_rows() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if let Some(text) = scalar_as_string(source.as_ref(), row)? {
                 elabora(row, &text)?;
             }
@@ -1498,19 +1539,22 @@ pub fn flatten_json(
     // `1e15` diventa `1000000000000000.0`): testo prodotto, entro
     // `max_string_bytes`.
     for valore in columns.columns.iter().flatten().flatten() {
+        plenora_core::avanzamento::checkpoint(1)?;
         crate::verifica_testo_prodotto("flatten_json", valore.len(), limits)?;
     }
     // Colonne dense: null dove il path manca nella riga.
     for column in &mut columns.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         column.resize(batch.num_rows(), None);
     }
     let keys: Vec<String> = if config.output_columns.is_empty() {
         let mut paths = columns.paths.clone();
-        paths.sort();
-        paths
-            .into_iter()
-            .map(|key| format!("{prefix}{key}"))
-            .collect()
+        plenora_core::avanzamento::ordina_stabile(&mut paths, |a, b| Ok(a.cmp(b)))?;
+        plenora_core::avanzamento::con_iter(paths, |visite_controllate| {
+            visite_controllate
+                .map(|key| format!("{prefix}{key}"))
+                .collect()
+        })?
     } else {
         config.output_columns.clone()
     };
@@ -1521,6 +1565,7 @@ pub fn flatten_json(
     }
     let mut result = batch.clone();
     for output in keys {
+        plenora_core::avanzamento::checkpoint(1)?;
         validate_output_name(&output)?;
         let path = output.strip_prefix(&prefix).ok_or_else(|| {
             PlenoraError::InvalidPlan(format!("output {output} non inizia con prefix"))
@@ -1627,12 +1672,13 @@ impl Statistics {
         } else {
             self.output_prefix.clone()
         };
-        let nomi = self
-            .stats
-            .iter()
-            .map(|stat| format!("{prefisso}{}", stat.suffisso()))
-            .collect::<Vec<_>>();
+        let nomi = plenora_core::avanzamento::con_iter(self.stats.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|stat| format!("{prefisso}{}", stat.suffisso()))
+                .collect::<Vec<_>>()
+        })?;
         for nome in &nomi {
+            plenora_core::avanzamento::checkpoint(1)?;
             validate_output_name(nome)?;
         }
         crate::verifica_nomi_distinti("statistics", nomi.iter().map(String::as_str))?;
@@ -1687,6 +1733,7 @@ impl Statistics {
             ));
         }
         for (posizione, stat) in self.stats.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             let discriminante = std::mem::discriminant(stat);
             if self.stats[..posizione]
                 .iter()
@@ -1726,10 +1773,14 @@ fn quantile(sorted: &[f64], q: f64) -> Option<f64> {
 ///
 /// Replica bit per bit il percorso generico: stesse operazioni f64 nello
 /// stesso ordine.
-fn group_statistics(values: &[f64], stats: &[Stat], media_esatta: Option<f64>) -> Vec<Option<f64>> {
+fn group_statistics(
+    values: &[f64],
+    stats: &[Stat],
+    media_esatta: Option<f64>,
+) -> Result<Vec<Option<f64>>> {
     let count = values.len().to_f64();
     if values.is_empty() {
-        return stats
+        return Ok(stats
             .iter()
             .map(|stat| {
                 if matches!(stat, Stat::Count) {
@@ -1738,14 +1789,14 @@ fn group_statistics(values: &[f64], stats: &[Stat], media_esatta: Option<f64>) -
                     None
                 }
             })
-            .collect();
+            .collect());
     }
     // Il percorso generico valuta `values.len().to_f64()?` prima di ogni
     // statistica diversa da Count: se fallisce, tutte (tranne Count) sono null.
     let Some(len) = count else {
-        return stats.iter().map(|_| None).collect();
+        return Ok(stats.iter().map(|_| None).collect());
     };
-    let sum: f64 = values.iter().sum();
+    let sum: f64 = plenora_core::avanzamento::con_iter(values, |it| it.sum())?;
     // Sul dominio intero la media viene dalla somma esatta: la somma in f64
     // arrotonda a ogni passo oltre 2^53.
     let mean = media_esatta.unwrap_or(sum / len);
@@ -1758,10 +1809,11 @@ fn group_statistics(values: &[f64], stats: &[Stat], media_esatta: Option<f64>) -
             )
         })
         .then(|| {
-            let mut sorted = values.to_vec();
-            sorted.sort_by(f64::total_cmp);
-            sorted
-        });
+            let mut sorted = plenora_core::avanzamento::raccogli(values.iter().copied())?;
+            plenora_core::avanzamento::ordina_stabile(&mut sorted, |a, b| Ok(a.total_cmp(b)))?;
+            Ok::<_, PlenoraError>(sorted)
+        })
+        .transpose()?;
     let variance = if values.len() >= 2
         && stats
             .iter()
@@ -1769,11 +1821,16 @@ fn group_statistics(values: &[f64], stats: &[Stat], media_esatta: Option<f64>) -
     {
         (values.len() - 1)
             .to_f64()
-            .map(|denominator| values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / denominator)
+            .map(|denominator| {
+                plenora_core::avanzamento::con_iter(values, |it| {
+                    it.map(|v| (v - mean).powi(2)).sum::<f64>() / denominator
+                })
+            })
+            .transpose()?
     } else {
         None
     };
-    stats
+    Ok(stats
         .iter()
         .map(|stat| match stat {
             Stat::Count => Some(len),
@@ -1787,7 +1844,7 @@ fn group_statistics(values: &[f64], stats: &[Stat], media_esatta: Option<f64>) -
             Stat::Var => variance,
             Stat::Std => variance.map(f64::sqrt),
         })
-        .collect()
+        .collect())
 }
 
 /// Aggiunge le colonne di statistiche `prefix + nome` (count, min, max,
@@ -1834,6 +1891,7 @@ pub fn statistics(batch: &RecordBatch, config: &Statistics) -> Result<RecordBatc
         let group_column = batch.column(group_index);
         let value_column = batch.column(value_index);
         for row in 0..batch.num_rows() {
+            plenora_core::avanzamento::checkpoint(1)?;
             let key = crate::scalar_partition_key(group_column.as_ref(), row)?;
             let value = scalar_as_f64_rounded(value_column.as_ref(), row)?;
             let id = *intern.entry(key).or_insert_with(|| {
@@ -1849,6 +1907,7 @@ pub fn statistics(batch: &RecordBatch, config: &Statistics) -> Result<RecordBatc
         groups.push(Vec::new());
         let value_column = batch.column(value_index);
         for row in 0..batch.num_rows() {
+            plenora_core::avanzamento::checkpoint(1)?;
             if let Some(value) = scalar_as_f64_rounded(value_column.as_ref(), row)? {
                 groups[0].push(value);
             }
@@ -1860,7 +1919,9 @@ pub fn statistics(batch: &RecordBatch, config: &Statistics) -> Result<RecordBatc
     // Letture esatte per gruppo: somma sul dominio intero, riga degli
     // estremi su interi e decimali.
     let value_column = batch.column(value_index);
-    if config.stats.iter().any(|stat| matches!(stat, Stat::Sum)) {
+    if plenora_core::avanzamento::con_iter(config.stats.iter(), |visite_controllate| {
+        visite_controllate.any(|stat| matches!(stat, Stat::Sum))
+    })? {
         crate::float64_source::verifica_somma(value_column.data_type())?;
     }
     let esatta = crate::float64_source::ColonnaEsatta::new(value_column);
@@ -1874,6 +1935,7 @@ pub fn statistics(batch: &RecordBatch, config: &Statistics) -> Result<RecordBatc
     let mut massimi: Vec<Option<(usize, i128)>> = vec![None; groups.len()];
     if let Some(esatta) = &esatta {
         for (row, gruppo) in row_group.iter().enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             let Some(valore) = esatta.value(row) else {
                 continue;
             };
@@ -1887,31 +1949,35 @@ pub fn statistics(batch: &RecordBatch, config: &Statistics) -> Result<RecordBatc
                 crate::float64_source::ColonnaEsatta::aggiorna(massimi[*gruppo], row, valore, true);
         }
     }
-    let group_stats: Vec<Vec<Option<f64>>> = groups
-        .iter()
-        .zip(&somme)
-        .map(|(values, somma)| {
-            if values.is_empty() {
-                vec![None; config.stats.len()]
-            } else {
-                group_statistics(values, &config.stats, somma.media().filter(|_| intera))
-            }
-        })
-        .collect();
+    let group_stats: Vec<Vec<Option<f64>>> =
+        plenora_core::avanzamento::con_iter(groups.iter(), |visite_controllate| {
+            visite_controllate
+                .zip(&somme)
+                .map(|(values, somma)| {
+                    if values.is_empty() {
+                        Ok(vec![None; config.stats.len()])
+                    } else {
+                        group_statistics(values, &config.stats, somma.media().filter(|_| intera))
+                    }
+                })
+                .collect::<Result<Vec<_>>>()
+        })??;
     let mut result = batch.clone();
     for ((position, stat), name) in config.stats.iter().enumerate().zip(&nomi) {
+        plenora_core::avanzamento::checkpoint(1)?;
         let tipo = stat.tipo_uscita(value_column.data_type());
         let values: ArrayRef = match stat {
             Stat::Sum if intera => Arc::new(Int64Array::from(
-                row_group
-                    .iter()
-                    .map(|&id| {
-                        let del_gruppo = &somme[id];
-                        (del_gruppo.valori() > 0)
-                            .then(|| del_gruppo.in_int64())
-                            .transpose()
-                    })
-                    .collect::<Result<Vec<_>>>()?,
+                plenora_core::avanzamento::con_iter(row_group.iter(), |visite_controllate| {
+                    visite_controllate
+                        .map(|&id| {
+                            let del_gruppo = &somme[id];
+                            (del_gruppo.valori() > 0)
+                                .then(|| del_gruppo.in_int64())
+                                .transpose()
+                        })
+                        .collect::<Result<Vec<_>>>()
+                })??,
             )),
             Stat::Min | Stat::Max if esatta.is_some() => {
                 let estremi = if matches!(stat, Stat::Min) {
@@ -1919,41 +1985,51 @@ pub fn statistics(batch: &RecordBatch, config: &Statistics) -> Result<RecordBatc
                 } else {
                     &massimi
                 };
-                let righe = row_group
-                    .iter()
-                    .map(|&id| estremi[id].map(|(riga, _)| riga))
-                    .collect::<Vec<_>>();
+                let righe =
+                    plenora_core::avanzamento::con_iter(row_group.iter(), |visite_controllate| {
+                        visite_controllate
+                            .map(|&id| estremi[id].map(|(riga, _)| riga))
+                            .collect::<Vec<_>>()
+                    })?;
                 crate::float64_source::prendi_righe(value_column, &righe)?
             }
             // Varianza campionaria degli interi dagli scarti esatti.
             Stat::Var | Stat::Std if intera => {
-                let per_gruppo = interi_del_gruppo
-                    .iter()
-                    .map(|valori| {
-                        crate::float64_source::varianza_intera(valori, 1).map(|varianza| {
-                            varianza.map(|varianza| {
-                                if matches!(stat, Stat::Std) {
-                                    varianza.sqrt()
-                                } else {
-                                    varianza
-                                }
+                let per_gruppo = plenora_core::avanzamento::con_iter(
+                    interi_del_gruppo.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|valori| {
+                                crate::float64_source::varianza_intera(valori, 1).map(|varianza| {
+                                    varianza.map(|varianza| {
+                                        if matches!(stat, Stat::Std) {
+                                            varianza.sqrt()
+                                        } else {
+                                            varianza
+                                        }
+                                    })
+                                })
                             })
-                        })
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                Arc::new(Float64Array::from(
-                    row_group
-                        .iter()
-                        .map(|&id| per_gruppo[id])
-                        .collect::<Vec<_>>(),
-                ))
+                            .collect::<Result<Vec<_>>>()
+                    },
+                )??;
+                Arc::new(Float64Array::from(plenora_core::avanzamento::con_iter(
+                    row_group.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|&id| per_gruppo[id])
+                            .collect::<Vec<_>>()
+                    },
+                )?))
             }
-            _ => Arc::new(Float64Array::from(
-                row_group
-                    .iter()
-                    .map(|&id| group_stats[id][position])
-                    .collect::<Vec<_>>(),
-            )),
+            _ => Arc::new(Float64Array::from(plenora_core::avanzamento::con_iter(
+                row_group.iter(),
+                |visite_controllate| {
+                    visite_controllate
+                        .map(|&id| group_stats[id][position])
+                        .collect::<Vec<_>>()
+                },
+            )?)),
         };
         result = replace_or_append(&result, name, tipo, true, values)?;
     }
@@ -2024,9 +2100,10 @@ impl Sample {
     }
 }
 
-fn shuffle(rows: &mut [usize], seed: u64) {
+fn shuffle(rows: &mut [usize], seed: u64) -> Result<()> {
     let mut state = seed.max(1);
     for index in (1..rows.len()).rev() {
+        plenora_core::avanzamento::checkpoint(1)?;
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;
@@ -2034,6 +2111,7 @@ fn shuffle(rows: &mut [usize], seed: u64) {
         let target = usize::try_from(state % bound).unwrap_or(0);
         rows.swap(index, target);
     }
+    Ok(())
 }
 
 /// Quota intera esatta: il prodotto di due usize entra in u128 sui target supportati.
@@ -2077,6 +2155,7 @@ pub fn sample(batch: &RecordBatch, config: &Sample) -> Result<RecordBatch> {
         let index = column_index(batch, column)?;
         let mut groups: BTreeMap<Option<String>, Vec<usize>> = BTreeMap::new();
         for row in 0..batch.num_rows() {
+            plenora_core::avanzamento::checkpoint(1)?;
             groups
                 .entry(crate::scalar_partition_key(
                     batch.column(index).as_ref(),
@@ -2086,10 +2165,11 @@ pub fn sample(batch: &RecordBatch, config: &Sample) -> Result<RecordBatch> {
                 .push(row);
         }
         for (offset, rows) in groups.values_mut().enumerate() {
+            plenora_core::avanzamento::checkpoint(1)?;
             shuffle(
                 rows,
                 seed.wrapping_add(u64::try_from(offset).unwrap_or(u64::MAX)),
-            );
+            )?;
             let count =
                 match config.fraction {
                     None => stratified_count(config.righe(), rows.len(), batch.num_rows())?,
@@ -2107,8 +2187,8 @@ pub fn sample(batch: &RecordBatch, config: &Sample) -> Result<RecordBatch> {
             selected.extend_from_slice(&rows[..count]);
         }
     } else {
-        selected.extend(0..batch.num_rows());
-        shuffle(&mut selected, seed);
+        selected = plenora_core::avanzamento::raccogli(0..batch.num_rows())?;
+        shuffle(&mut selected, seed)?;
         let count = match config.fraction {
             None => config.righe(),
             Some(fraction) => (batch
@@ -2418,7 +2498,7 @@ mod tests {
                 .iter()
                 .flat_map(|row| row.keys().cloned())
                 .collect::<Vec<_>>();
-            keys.sort();
+            plenora_core::avanzamento::ordina_stabile(&mut keys, |a, b| Ok(a.cmp(b)))?;
             keys.dedup();
             keys.into_iter()
                 .map(|key| format!("{prefix}{key}"))
@@ -3076,7 +3156,7 @@ mod tests {
             vec![1e308, 1e308, -1e308],
         ];
         for values in groups {
-            let fast = group_statistics(&values, &all_stats(), None);
+            let fast = group_statistics(&values, &all_stats(), None).expect("statistiche");
             let oracle = all_stats()
                 .iter()
                 .map(|stat| oracle_statistic(&values, stat))

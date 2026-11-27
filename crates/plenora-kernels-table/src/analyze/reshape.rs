@@ -114,6 +114,7 @@ pub(in crate::analyze) fn analyze_melt(
         // prometterebbe un output che non verra' mai prodotto. La categoria
         // resta `Schema`: e' il tipo della colonna a non essere convertibile.
         for index in &value_indices {
+            plenora_core::avanzamento::checkpoint(1)?;
             let campo = &source_fields[*index];
             crate::require_non_geometry(campo)?;
             crate::validate_text_convertible(campo.data_type(), campo.name())
@@ -235,6 +236,7 @@ pub(in crate::analyze) fn analyze_pivot(
     let input = &inputs[0];
     let indice = config.nomi_indice();
     for name in &indice {
+        plenora_core::avanzamento::checkpoint(1)?;
         field_of(op, input, name)?;
     }
     let tipo_pivot = field_of(op, input, &config.column)?.data_type().clone();
@@ -281,6 +283,7 @@ pub(in crate::analyze) fn analyze_pivot(
         }
     };
     for output in config.mapping.values() {
+        plenora_core::avanzamento::checkpoint(1)?;
         produce(&mut fields_out, output, data_type.clone(), true);
     }
     // I metadati di schema si conservano (il kernel li copia); le
@@ -315,6 +318,7 @@ pub(in crate::analyze) fn analyze_pivot(
             &input.geometries,
         )?;
         for name in config.mapping.values() {
+            plenora_core::avanzamento::checkpoint(1)?;
             output = super::helpers::derive_geometry(
                 output,
                 input,
@@ -433,6 +437,7 @@ pub(in crate::analyze) fn analyze_unnest(
     let mut fields_out: Vec<Field> = Vec::with_capacity(projected);
     let mut names: HashSet<String> = HashSet::new();
     for (position, field) in clone_fields(input).into_iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(1)?;
         if position == index && config.drop_source {
             continue;
         }
@@ -440,6 +445,7 @@ pub(in crate::analyze) fn analyze_unnest(
         fields_out.push(field);
     }
     for child in children {
+        plenora_core::avanzamento::checkpoint(1)?;
         let name = format!("{}{}", config.prefix, child.name());
         check_output_name(op, &name)?;
         if !names.insert(name.clone()) {
@@ -539,10 +545,12 @@ pub(in crate::analyze) fn analyze_table_diff(
     )?;
     let mut fields_out: Vec<Field> = Vec::new();
     for name in &config.left_keys {
+        plenora_core::avanzamento::checkpoint(1)?;
         let field = field_of(op, left, name)?;
         fields_out.push(Field::new(name, field.data_type().clone(), true));
     }
     for name in &compare {
+        plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::contract::arrow_metadata::require_geometry_compatibility(
             field_of(op, left, name)?,
             &left.geometries,
@@ -584,6 +592,7 @@ pub(in crate::analyze) fn analyze_table_diff(
         .zip(&config.right_keys)
         .chain(compare.iter().map(|name| (name, name)))
     {
+        plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::contract::arrow_metadata::require_geometry_compatibility(
             field_of(op, left, source)?,
             &left.geometries,

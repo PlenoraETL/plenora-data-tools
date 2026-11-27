@@ -216,27 +216,30 @@ impl<'a> FormatoUscita<'a> {
     fn compila(format: &'a str) -> Result<Self> {
         validate_format_items(format, "output_format")?;
         let items = compile_items(format);
-        let secolo_civile = items
-            .iter()
-            .any(|item| matches!(item, Item::Numeric(Numeric::YearDiv100, _)));
-        let secolo_iso = items
-            .iter()
-            .any(|item| matches!(item, Item::Numeric(Numeric::IsoYearDiv100, _)));
-        let passo_offset = items
-            .iter()
-            .map(|item| match item {
-                Item::Fixed(
-                    Fixed::TimezoneOffset
-                    | Fixed::TimezoneOffsetZ
-                    | Fixed::TimezoneOffsetColon
-                    | Fixed::TimezoneOffsetColonZ
-                    | Fixed::RFC2822
-                    | Fixed::RFC3339,
-                ) => 60,
-                Item::Fixed(Fixed::TimezoneOffsetTripleColon) => 3600,
-                _ => 1,
-            })
-            .max()
+        let secolo_civile =
+            plenora_core::avanzamento::con_iter(items.iter(), |visite_controllate| {
+                visite_controllate.any(|item| matches!(item, Item::Numeric(Numeric::YearDiv100, _)))
+            })?;
+        let secolo_iso = plenora_core::avanzamento::con_iter(items.iter(), |visite_controllate| {
+            visite_controllate.any(|item| matches!(item, Item::Numeric(Numeric::IsoYearDiv100, _)))
+        })?;
+        let passo_offset =
+            plenora_core::avanzamento::con_iter(items.iter(), |visite_controllate| {
+                visite_controllate
+                    .map(|item| match item {
+                        Item::Fixed(
+                            Fixed::TimezoneOffset
+                            | Fixed::TimezoneOffsetZ
+                            | Fixed::TimezoneOffsetColon
+                            | Fixed::TimezoneOffsetColonZ
+                            | Fixed::RFC2822
+                            | Fixed::RFC3339,
+                        ) => 60,
+                        Item::Fixed(Fixed::TimezoneOffsetTripleColon) => 3600,
+                        _ => 1,
+                    })
+                    .max()
+            })?
             .unwrap_or(1);
         Ok(Self {
             items,
@@ -533,31 +536,35 @@ pub fn date_format(batch: &RecordBatch, config: &DateFormat) -> Result<RecordBat
     let uscita = FormatoUscita::senza_fuso(&config.output_format)?;
     let index = text_column_index(batch, &config.column)?;
     let lettore = Lettore::new(batch.column(index), config.input_format.as_deref())?;
-    let celle = (0..batch.num_rows())
-        .map(|row| lettore.momento(row))
-        .collect::<Result<Vec<_>>>()?;
-    let rejections = celle
-        .iter()
-        .enumerate()
-        .filter(|(_, letto)| matches!(letto, Letto::Illeggibile))
-        .map(|(row, _)| RowRejection {
-            row,
-            cause: "conversion.invalid_datetime",
-            column: Some(&config.column),
-        })
-        .collect::<Vec<_>>();
+    let celle = plenora_core::avanzamento::con_iter(0..batch.num_rows(), |visite_controllate| {
+        visite_controllate
+            .map(|row| lettore.momento(row))
+            .collect::<Result<Vec<_>>>()
+    })??;
+    let rejections = plenora_core::avanzamento::con_iter(celle.iter(), |visite_controllate| {
+        visite_controllate
+            .enumerate()
+            .filter(|(_, letto)| matches!(letto, Letto::Illeggibile))
+            .map(|(row, _)| RowRejection {
+                row,
+                cause: "conversion.invalid_datetime",
+                column: Some(&config.column),
+            })
+            .collect::<Vec<_>>()
+    })?;
     reject_rows(
         &rejections,
         "valori temporali rifiutati; consultare row_diagnostics",
     )?;
-    let values = celle
-        .iter()
-        .map(|letto| match letto {
-            Letto::Nullo => Ok(None),
-            Letto::Valore(momento) => uscita.scrivi_senza_fuso(&momento.locale).map(Some),
-            Letto::Illeggibile => invalid("date_format"),
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let values = plenora_core::avanzamento::con_iter(celle.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|letto| match letto {
+                Letto::Nullo => Ok(None),
+                Letto::Valore(momento) => uscita.scrivi_senza_fuso(&momento.locale).map(Some),
+                Letto::Illeggibile => invalid("date_format"),
+            })
+            .collect::<Result<Vec<_>>>()
+    })??;
     replace_or_append(
         batch,
         &config.output_column,
@@ -662,10 +669,9 @@ pub fn verifica_amount(amount: i64, unit: &DateUnit) -> Result<()> {
     // si rifiuta in lettura (`temporale`), quindi gli estremi sono quelli di
     // `NaiveDateTime`. Si rifiuta solo cio' che fallisce da entrambi.
     let estremi = [NaiveDateTime::MIN, NaiveDateTime::MAX];
-    if estremi
-        .into_iter()
-        .all(|partenza| shift(partenza, amount, unit).is_none())
-    {
+    if plenora_core::avanzamento::con_iter(estremi, |visite_controllate| {
+        visite_controllate.all(|partenza| shift(partenza, amount, unit).is_none())
+    })? {
         return Err(PlenoraError::InvalidPlan(
             "amount fuori scala: nessuna data rappresentabile lo sopporta".into(),
         ));
@@ -723,6 +729,7 @@ pub fn date_add(batch: &RecordBatch, config: &DateAdd) -> Result<RecordBatch> {
     let mut rejections = Vec::new();
     let mut valori_spostati = Vec::with_capacity(batch.num_rows());
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let risultato = match lettore.momento(row)? {
             Letto::Nullo => None,
             Letto::Illeggibile => {
@@ -751,14 +758,16 @@ pub fn date_add(batch: &RecordBatch, config: &DateAdd) -> Result<RecordBatch> {
         &rejections,
         "valori temporali rifiutati; consultare row_diagnostics",
     )?;
-    let values = valori_spostati
-        .iter()
-        .map(|risultato| {
-            risultato
-                .map(|valore| uscita.scrivi_senza_fuso(&valore))
-                .transpose()
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let values =
+        plenora_core::avanzamento::con_iter(valori_spostati.iter(), |visite_controllate| {
+            visite_controllate
+                .map(|risultato| {
+                    risultato
+                        .map(|valore| uscita.scrivi_senza_fuso(&valore))
+                        .transpose()
+                })
+                .collect::<Result<Vec<_>>>()
+        })??;
     replace_or_append(
         batch,
         &config.output_column,
@@ -866,6 +875,7 @@ pub fn date_diff(batch: &RecordBatch, config: &DateDiff) -> Result<RecordBatch> 
     let mut rejections = Vec::new();
     let mut coppie = Vec::with_capacity(batch.num_rows());
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let (cause, column) = match (inizio.momento(row)?, fine.momento(row)?) {
             (Letto::Nullo, _) | (_, Letto::Nullo) => {
                 coppie.push(None);
@@ -894,15 +904,16 @@ pub fn date_diff(batch: &RecordBatch, config: &DateDiff) -> Result<RecordBatch> 
         &rejections,
         "valori temporali rifiutati; consultare row_diagnostics",
     )?;
-    let values = coppie
-        .iter()
-        .enumerate()
-        .map(|(row, delta)| {
-            delta
-                .map(|delta| diff_value(delta, divisor, row))
-                .transpose()
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let values = plenora_core::avanzamento::con_iter(coppie.iter(), |visite_controllate| {
+        visite_controllate
+            .enumerate()
+            .map(|(row, delta)| {
+                delta
+                    .map(|delta| diff_value(delta, divisor, row))
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>>>()
+    })??;
     replace_or_append(
         batch,
         &config.output_column,
@@ -1057,6 +1068,7 @@ pub fn timezone_convert(batch: &RecordBatch, config: &TimezoneConvert) -> Result
     let mut rejections = Vec::new();
     let mut convertiti = Vec::with_capacity(batch.num_rows());
     for row in 0..batch.num_rows() {
+        plenora_core::avanzamento::checkpoint(1)?;
         let istante = match lettore.momento(row)? {
             Letto::Nullo => {
                 convertiti.push(None);
@@ -1094,14 +1106,15 @@ pub fn timezone_convert(batch: &RecordBatch, config: &TimezoneConvert) -> Result
         &rejections,
         "valori temporali rifiutati; consultare row_diagnostics",
     )?;
-    let values = convertiti
-        .iter()
-        .map(|convertito| {
-            convertito
-                .map(|valore| uscita.scrivi_con_fuso(&valore.with_timezone(&target_tz)))
-                .transpose()
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let values = plenora_core::avanzamento::con_iter(convertiti.iter(), |visite_controllate| {
+        visite_controllate
+            .map(|convertito| {
+                convertito
+                    .map(|valore| uscita.scrivi_con_fuso(&valore.with_timezone(&target_tz)))
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>>>()
+    })??;
     replace_or_append(
         batch,
         &config.output_column,

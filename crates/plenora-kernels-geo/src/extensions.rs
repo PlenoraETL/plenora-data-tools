@@ -18,7 +18,6 @@ use plenora_core::diagnostics::{
     ROW_DIAGNOSTICS_CONTRACT, ROW_DIAGNOSTICS_INDEX_BASIS,
 };
 use plenora_core::PlenoraError;
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use wkt::ToWkt;
@@ -33,6 +32,9 @@ use crate::ValidazioneProtetta as _;
 /// scrive una volta.
 #[derive(Debug, Error)]
 pub enum ExtensionError {
+    /// Interruzione cooperativa del passo.
+    #[error(transparent)]
+    Avanzamento(#[from] plenora_core::avanzamento::Interruzione),
     /// Un parametro fuori dominio.
     #[error("parametro {name} non valido: {reason}")]
     InvalidParameter {
@@ -139,6 +141,9 @@ impl ExtensionError {
     /// `ResourceLimit` un limite superato, `InvalidPlan` il resto.
     #[must_use]
     pub fn del_passo(&self, operazione: &str) -> PlenoraError {
+        if let Self::Avanzamento(error) = self {
+            return (*error).into();
+        }
         if self.e_interna() {
             PlenoraError::Internal(format!("{operazione}: {self}"))
         } else if matches!(self, Self::PrecisionInsufficient) {
@@ -274,19 +279,20 @@ pub fn from_wkt_column_named(
 ) -> Result<Vec<Option<Vec<u8>>>, PlenoraError> {
     plenora_core::valida_arrow::array(values)?;
     const EXAMPLES_LIMIT: u64 = 10;
-    let cells: Vec<Option<&str>> = values.iter().collect();
+    let cells = plenora_core::avanzamento::raccogli(values.iter())?;
     // Come `map_nullable`: il primo errore IN ORDINE DI RIGA e'
     // selezionato dal collect sequenziale — la riga riportata nel messaggio
     // non puo' dipendere dallo scheduling di rayon.
-    let results: Vec<Result<Option<Vec<u8>>, CellaNonConvertita>> = cells
-        .into_par_iter()
-        .map(|cell| cell.map_or_else(|| Ok(None), |value| wkt_cell_to_wkb(value).map(Some)))
-        .collect();
+    let results: Vec<Result<Option<Vec<u8>>, CellaNonConvertita>> =
+        crate::arrow_adapter::map_indexed(&cells, |_, cell| {
+            cell.map_or_else(|| Ok(None), |value| wkt_cell_to_wkb(value).map(Some))
+        })?;
     let mut output = Vec::with_capacity(results.len());
     let mut examples = Vec::new();
     let mut observed_total = 0_u64;
     let mut counts = BTreeMap::new();
     for (row, result) in results.into_iter().enumerate() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         match result {
             Ok(cell) => output.push(cell),
             // Una validazione che non conclude non e' una cella invalida:
@@ -459,57 +465,74 @@ pub fn geometry_accessors(geometry: &Geometry<f64>) -> Result<GeometryAccessors,
 pub fn collect_geometries(
     geometries: &[Option<Geometry<f64>>],
 ) -> Result<Option<Geometry<f64>>, ExtensionError> {
-    let present: Vec<&Geometry<f64>> = geometries.iter().flatten().collect();
+    let present: Vec<&Geometry<f64>> =
+        plenora_core::avanzamento::con_iter(geometries.iter(), |visite_controllate| {
+            visite_controllate.flatten().collect()
+        })?;
     for geometry in &present {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
         ensure_valid(geometry)?;
     }
     match present.as_slice() {
         [] => Ok(None),
         [single] => Ok(Some((*single).clone())),
         _ => {
-            let all_points = present
-                .iter()
-                .all(|geometry| matches!(geometry, Geometry::Point(_)));
-            let all_lines = present
-                .iter()
-                .all(|geometry| matches!(geometry, Geometry::LineString(_)));
-            let all_polygons = present
-                .iter()
-                .all(|geometry| matches!(geometry, Geometry::Polygon(_)));
+            let all_points =
+                plenora_core::avanzamento::con_iter(present.iter(), |visite_controllate| {
+                    visite_controllate.all(|geometry| matches!(geometry, Geometry::Point(_)))
+                })?;
+            let all_lines =
+                plenora_core::avanzamento::con_iter(present.iter(), |visite_controllate| {
+                    visite_controllate.all(|geometry| matches!(geometry, Geometry::LineString(_)))
+                })?;
+            let all_polygons =
+                plenora_core::avanzamento::con_iter(present.iter(), |visite_controllate| {
+                    visite_controllate.all(|geometry| matches!(geometry, Geometry::Polygon(_)))
+                })?;
             let collected = if all_points {
-                Geometry::MultiPoint(MultiPoint::new(
-                    present
-                        .iter()
-                        .map(|geometry| match geometry {
-                            Geometry::Point(point) => Ok(*point),
-                            _ => Err(ExtensionError::Internal("all_points verificato")),
-                        })
-                        .collect::<Result<Vec<_>, ExtensionError>>()?,
-                ))
+                Geometry::MultiPoint(MultiPoint::new(plenora_core::avanzamento::con_iter(
+                    present.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|geometry| match geometry {
+                                Geometry::Point(point) => Ok(*point),
+                                _ => Err(ExtensionError::Internal("all_points verificato")),
+                            })
+                            .collect::<Result<Vec<_>, ExtensionError>>()
+                    },
+                )??))
             } else if all_lines {
                 Geometry::MultiLineString(MultiLineString::new(
-                    present
-                        .iter()
-                        .map(|geometry| match geometry {
-                            Geometry::LineString(line) => Ok(line.clone()),
-                            _ => Err(ExtensionError::Internal("all_lines verificato")),
-                        })
-                        .collect::<Result<Vec<_>, ExtensionError>>()?,
+                    plenora_core::avanzamento::con_iter(present.iter(), |visite_controllate| {
+                        visite_controllate
+                            .map(|geometry| match geometry {
+                                Geometry::LineString(line) => Ok(line.clone()),
+                                _ => Err(ExtensionError::Internal("all_lines verificato")),
+                            })
+                            .collect::<Result<Vec<_>, ExtensionError>>()
+                    })??,
                 ))
             } else if all_polygons {
-                Geometry::MultiPolygon(MultiPolygon::new(
-                    present
-                        .iter()
-                        .map(|geometry| match geometry {
-                            Geometry::Polygon(polygon) => Ok(polygon.clone()),
-                            _ => Err(ExtensionError::Internal("all_polygons verificato")),
-                        })
-                        .collect::<Result<Vec<_>, ExtensionError>>()?,
-                ))
+                Geometry::MultiPolygon(MultiPolygon::new(plenora_core::avanzamento::con_iter(
+                    present.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|geometry| match geometry {
+                                Geometry::Polygon(polygon) => Ok(polygon.clone()),
+                                _ => Err(ExtensionError::Internal("all_polygons verificato")),
+                            })
+                            .collect::<Result<Vec<_>, ExtensionError>>()
+                    },
+                )??))
             } else {
-                Geometry::GeometryCollection(
-                    present.iter().map(|geometry| (*geometry).clone()).collect(),
-                )
+                Geometry::GeometryCollection(plenora_core::avanzamento::con_iter(
+                    present.iter(),
+                    |visite_controllate| {
+                        visite_controllate
+                            .map(|geometry| (*geometry).clone())
+                            .collect()
+                    },
+                )?)
             };
             validate_output(collected).map(Some)
         }

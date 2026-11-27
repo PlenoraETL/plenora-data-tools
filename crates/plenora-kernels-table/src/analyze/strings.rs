@@ -92,6 +92,7 @@ pub(in crate::analyze) fn analyze_string_extract(
             .collect()
     };
     for (name, _, _) in &produced {
+        plenora_core::avanzamento::checkpoint(1)?;
         check_output_name(op, name)?;
     }
     analyze_append(input, fields, &produced)
@@ -109,6 +110,7 @@ pub(in crate::analyze) fn analyze_text_normalize(
     check_name_list(op, &config.columns, limits.max_columns, "columns", false)?;
     let mut produced = Vec::with_capacity(config.columns.len());
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         require_utf8(op, input, name)?;
         let output = if config.overwrite {
             name.clone()
@@ -143,6 +145,7 @@ pub(in crate::analyze) fn analyze_md5_hash(
         "null_literal",
     )?;
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         require_text_value(op, input, name)?;
     }
     analyze_append(
@@ -176,6 +179,7 @@ pub(in crate::analyze) fn analyze_sha256_hash(
         "null_literal",
     )?;
     for name in &config.columns {
+        plenora_core::avanzamento::checkpoint(1)?;
         require_text_value(op, input, name)?;
     }
     analyze_append(
@@ -206,6 +210,7 @@ pub(in crate::analyze) fn analyze_stable_fingerprint(
         // via `scalar_as_string`, quindi i tipi fuori profilo (List, Struct)
         // fallirebbero a runtime: fail-closed gia' in validazione.
         for field in input.schema.fields() {
+            plenora_core::avanzamento::checkpoint(1)?;
             require_text_value_field(op, field)?;
         }
     } else {
@@ -272,6 +277,7 @@ pub(in crate::analyze) fn analyze_mask_data(
         .collect();
     let mut produced = Vec::with_capacity(config.maskings.len());
     for masking in &config.maskings {
+        plenora_core::avanzamento::checkpoint(1)?;
         if !available.contains(&masking.column) {
             return contract_error(op, format!("colonna non trovata: {}", masking.column));
         }
