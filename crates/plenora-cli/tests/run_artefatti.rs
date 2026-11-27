@@ -372,6 +372,69 @@ fn registro() -> Registro {
 }
 
 #[test]
+fn make_valid_manifesto_estensione_additiva() {
+    let base = qualifica_415::batch(true, "geometry", "EPSG:32632");
+    let mut wkb = vec![1_u8];
+    for count in [3_u32, 1, 4] {
+        wkb.extend(count.to_le_bytes());
+    }
+    for (x, y) in [(0.0_f64, 0.0_f64), (2.0, 0.0), (4.0, 0.0), (0.0, 0.0)] {
+        wkb.extend(x.to_le_bytes());
+        wkb.extend(y.to_le_bytes());
+    }
+    let mut columns = base.columns().to_vec();
+    columns[1] = Arc::new(plenora_core::arrow::array::BinaryArray::from(vec![
+        Some(wkb.as_slice()),
+        Some(wkb.as_slice()),
+        None,
+    ]));
+    let input = RecordBatch::try_new(base.schema(), columns).unwrap();
+    let mut bytes = Vec::new();
+    plenora_io::ipc::scrivi(&input, &mut bytes).unwrap();
+    let resolver = Strumentato {
+        sorgenti: BTreeMap::from([("artifact://input/t".into(), bytes)]),
+        ..Strumentato::default()
+    };
+    let extension = Registro::locale(
+        serde_json::from_str(include_str!("../schemas/make-valid.schema.json")).unwrap(),
+    );
+    for config in [json!({}), json!({"mantieni":"tipo_ingresso"})] {
+        let plan = json!({"version":1,"inputs":["t"],"steps":[{"out":"o","op":"geo.make_valid","in":["t"],"config":config}],"outputs":["o"]});
+        let request = json!({"schema_version":1,"plan":plan,"inputs":{"t":{"reference":"artifact://input/t","content_type":"application/vnd.apache.arrow.file"}},"outputs":{"o":{"reference":"artifact://output/o","content_type":"application/vnd.apache.arrow.file","overwrite":false}}});
+        let mut manifest =
+            esegui_artefatti(&request.to_string(), &resolver, &Interruzione::default()).unwrap();
+        extension
+            .valida("data-make-valid-ld8.schema.json", &manifest)
+            .unwrap();
+        if config.get("mantieni").is_some() {
+            assert!(
+                manifest["steps"][0]["losses"]["make_valid_dimension_discarded"]["lines"]
+                    .as_u64()
+                    .unwrap()
+                    > 0
+            );
+            assert_eq!(
+                manifest["steps"][0]["losses"]["make_valid_dimension_discarded"]["points"],
+                0
+            );
+            assert_eq!(
+                manifest["steps"][0]["losses"]["make_valid_dimension_discarded"]["areas"],
+                0
+            );
+        } else {
+            assert!(manifest["steps"][0].get("losses").is_none());
+        }
+        manifest["steps"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("losses");
+        registro()
+            .valida("data-execution-result-v3.schema.json", &manifest)
+            .unwrap();
+    }
+}
+
+#[test]
 fn il_manifesto_e_quello_del_contratto_e_le_tabelle_quelle_di_data_run_2() {
     let risolutore = risolutore();
     let manifesto = esegui(&richiesta(), &risolutore).unwrap();

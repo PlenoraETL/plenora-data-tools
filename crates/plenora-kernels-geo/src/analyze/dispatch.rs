@@ -102,9 +102,11 @@ pub(in crate::analyze) fn validate_transform_params(op: &str, config: &Value) ->
         | "geo.convex_hull"
         | "geo.envelope"
         | "geo.boundary"
-        | "geo.point_on_surface"
-        | "geo.make_valid" => {
+        | "geo.point_on_surface" => {
             let _: EmptyConfig = parse_config(op, config)?;
+        }
+        "geo.make_valid" => {
+            let _: super::config::MakeValidConfig = parse_config(op, config)?;
         }
         "geo.buffer" => {
             let parsed: BufferConfig = parse_config(op, config)?;

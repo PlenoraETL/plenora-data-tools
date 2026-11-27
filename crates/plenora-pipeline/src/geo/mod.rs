@@ -377,6 +377,7 @@ impl PassoGeo {
         ingressi: &[&RecordBatch],
         uscita: &DataContract,
         margine: usize,
+        parti_scartate: &mut Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>,
     ) -> Result<RecordBatch> {
         for batch_arrow in ingressi {
             plenora_core::valida_arrow::batch(batch_arrow)?;
@@ -422,6 +423,7 @@ impl PassoGeo {
                     batch,
                     *righe_massime,
                     margine,
+                    parti_scartate,
                 )?
             }
             Kernel::Binario(kernel, righe_massime) => {

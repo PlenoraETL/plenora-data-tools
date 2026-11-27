@@ -3344,6 +3344,31 @@ mod tests {
     }
 
     #[test]
+    fn make_valid_mantieni_json_stretto() {
+        let inputs = [geo_contract(projected_crs())];
+        for config in [
+            json!({}),
+            json!({"mantieni":"tutte"}),
+            json!({"mantieni":"tipo_ingresso"}),
+        ] {
+            analyze_one("geo.make_valid", &inputs, &config, None).expect("config valida");
+        }
+        for value in [
+            json!("SEGRETO"),
+            json!(null),
+            json!(true),
+            json!(0),
+            json!([]),
+            json!({}),
+        ] {
+            let error = analyze_one("geo.make_valid", &inputs, &json!({"mantieni":value}), None)
+                .expect_err("config rifiutata");
+            assert_eq!(error.category(), plenora_core::ErrorCategory::InvalidPlan);
+            assert!(!error.to_string().contains("SEGRETO"));
+        }
+    }
+
+    #[test]
     fn nessuna_operazione_chiede_un_backend_nativo() {
         // Rust puro: `make_valid`, `polygonize` e `split` (nel progetto
         // d'origine dietro la capability `geos`) e `reproject` (dietro

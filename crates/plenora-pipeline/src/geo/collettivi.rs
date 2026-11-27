@@ -34,7 +34,7 @@ use plenora_kernels_geo::analyze::config::{
 use plenora_kernels_geo::arrow_adapter::{decode_geometry_cell, encode_geometry, map_nullable};
 use plenora_kernels_geo::extensions2::{GridExtent, GridShape};
 use plenora_kernels_geo::rust_backend::arrow::{
-    make_valid_batches, polygonize_batches, split_batches, PolygonizeParams,
+    make_valid_batches_con_mantieni, polygonize_batches, split_batches, PolygonizeParams,
 };
 use plenora_kernels_geo::rust_backend::precision::Precision;
 use plenora_kernels_geo::rust_backend::MAX_CLEAN_VERTICES;
@@ -85,7 +85,10 @@ pub(super) enum KernelCollettivo {
         precisione: Precision,
     },
     /// `make_valid`: l'adapter dei kernel, in place.
-    Ripara(Precision),
+    Ripara(
+        Precision,
+        plenora_kernels_geo::rust_backend::mantieni::Mantieni,
+    ),
     /// Una riga con l'aggregato di tutte le geometrie.
     Dissolvi(Precision),
     Linea,
@@ -193,7 +196,11 @@ impl KernelCollettivo {
                     precisione: geometria.precisione()?,
                 }
             }
-            "geo.make_valid" => Self::Ripara(geometria.precisione()?),
+            "geo.make_valid" => {
+                let letta: plenora_kernels_geo::analyze::config::MakeValidConfig =
+                    config(op, valore)?;
+                Self::Ripara(geometria.precisione()?, letta.mantieni.unwrap_or_default())
+            }
             "geo.dissolve" => Self::Dissolvi(geometria.precisione()?),
             "geo.line_builder" => Self::Linea,
             "geo.polygon_builder" => Self::Poligono,
@@ -278,6 +285,7 @@ impl KernelCollettivo {
         batch: &RecordBatch,
         righe_massime: u64,
         margine: MargineMemoria,
+        parti_scartate: &mut Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>,
     ) -> Result<(Vec<ArrayRef>, usize)> {
         if let Self::Griglia {
             estensione,
@@ -312,13 +320,18 @@ impl KernelCollettivo {
                 )?;
                 un_batch(op, &uscite)
             }
-            Self::Ripara(precisione) => {
-                let uscite = make_valid_batches(
+            Self::Ripara(precisione, mantieni) => {
+                let (uscite, perse) = make_valid_batches_con_mantieni(
                     &batch.schema(),
                     std::slice::from_ref(batch),
                     &lato.nome,
                     *precisione,
+                    *mantieni,
                 )?;
+                if *mantieni == plenora_kernels_geo::rust_backend::mantieni::Mantieni::TipoIngresso
+                {
+                    *parti_scartate = Some(perse);
+                }
                 let riparate = uscite
                     .first()
                     .and_then(|uscita| uscita.columns().get(lato.indice))

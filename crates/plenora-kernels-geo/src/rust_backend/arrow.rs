@@ -112,6 +112,53 @@ pub fn make_valid_batches(
     Ok(output)
 }
 
+/// Riparazione con filtro dimensionale e conteggi per il resoconto esistente.
+/// I null restano null; il default conserva i byte delle celle valide.
+///
+/// # Errors
+/// Come [`make_valid_batches`], piu' overflow dei conteggi delle parti.
+pub fn make_valid_batches_con_mantieni(
+    schema: &SchemaRef,
+    batches: &[RecordBatch],
+    geometry_column: &str,
+    precision: Precision,
+    mantieni: super::mantieni::Mantieni,
+) -> Result<(Vec<RecordBatch>, super::mantieni::PartiScartate), PlenoraError> {
+    let mut output = make_valid_batches(schema, batches, geometry_column, precision)?;
+    let mut perse = super::mantieni::PartiScartate::default();
+    if mantieni == super::mantieni::Mantieni::Tutte {
+        return Ok((output, perse));
+    }
+    let index = schema
+        .index_of(geometry_column)
+        .map_err(|_| PlenoraError::Schema("make_valid: colonna geometria assente".into()))?;
+    for (input, repaired) in batches.iter().zip(&mut output) {
+        let originali = batch_geometry_cells(input, index, geometry_column)?;
+        let celle = batch_geometry_cells(repaired, index, geometry_column)?;
+        let mut filtrate = BinaryBuilder::new();
+        for (originale, riparata) in originali.iter().zip(celle.iter()) {
+            if let (Some(originale), Some(riparata)) = (originale, riparata) {
+                let ingresso = crate::wkb_decoder::decode_validated(originale)?;
+                let esito = crate::wkb_decoder::decode_validated(riparata)?;
+                let (geometria, scarti) = super::mantieni::filtra(&ingresso, esito)?;
+                crate::valida_ogc(&geometria)?;
+                perse.aggiungi(scarti)?;
+                filtrate.append_value(encode_geometry(&geometria)?);
+            } else if originale.is_none() && riparata.is_none() {
+                filtrate.append_null();
+            } else {
+                return Err(PlenoraError::Internal(
+                    "make_valid: null incoerenti dopo riparazione".into(),
+                ));
+            }
+        }
+        let mut columns = repaired.columns().to_vec();
+        columns[index] = Arc::new(filtrate.finish());
+        *repaired = plenora_core::batch_with_rows(repaired.schema(), columns, repaired.num_rows())?;
+    }
+    Ok((output, perse))
+}
+
 /// `geo.polygonize` su una tabella.
 ///
 /// Tutte le linee non-null di tutti i batch sono raccolte in una `GeometryCollection`, nodate (salvo
@@ -839,6 +886,78 @@ mod tests {
         assert_eq!(output[0].schema().field(0), schema.field(0));
         assert_eq!(output[0].schema().field(1), &expected_field);
         assert_eq!(output[0].schema().metadata(), schema.metadata());
+    }
+
+    #[test]
+    fn make_valid_mantieni_collasso_null_default_e_batch() {
+        use super::super::mantieni::{Mantieni, PartiScartate};
+        let collassato = polygon_wkb_le(&[(0.0, 0.0), (2.0, 0.0), (4.0, 0.0), (0.0, 0.0)]);
+        let (schema, batch) = fixture_batch(&[Some(&collassato), None]);
+        let batches = [batch.clone(), batch];
+        let storico = make_valid_batches(&schema, &batches, DEFAULT_GEOMETRY_COLUMN, precisione())
+            .expect("storico");
+        let (tutte, perse) = make_valid_batches_con_mantieni(
+            &schema,
+            &batches,
+            DEFAULT_GEOMETRY_COLUMN,
+            precisione(),
+            Mantieni::Tutte,
+        )
+        .expect("tutte");
+        assert_eq!(tutte, storico);
+        assert_eq!(perse, PartiScartate::default());
+        let (filtrate, perse) = make_valid_batches_con_mantieni(
+            &schema,
+            &batches,
+            DEFAULT_GEOMETRY_COLUMN,
+            precisione(),
+            Mantieni::TipoIngresso,
+        )
+        .expect("filtrate");
+        assert!(perse.lines > 0);
+        assert_eq!((perse.points, perse.areas), (0, 0));
+        let (_, singole) = make_valid_batches_con_mantieni(
+            &schema,
+            &batches[..1],
+            DEFAULT_GEOMETRY_COLUMN,
+            precisione(),
+            Mantieni::TipoIngresso,
+        )
+        .expect("un batch");
+        assert_eq!(perse.lines, singole.lines * 2);
+        for batch in filtrate {
+            let cells = column::<BinaryArray>(&batch, &schema, DEFAULT_GEOMETRY_COLUMN);
+            assert_eq!(
+                geometry_from_wkb(cells.value(0)).expect("multi vuota"),
+                Geometry::MultiPolygon(geo::MultiPolygon(vec![]))
+            );
+            assert!(cells.is_null(1));
+        }
+    }
+
+    #[test]
+    fn make_valid_mantieni_rifiuta_promozione_multipoligono_invalido() {
+        let square = square_wkb(2.0);
+        let mut collection = vec![1_u8, 7, 0, 0, 0, 2, 0, 0, 0];
+        collection.extend_from_slice(&square);
+        collection.extend_from_slice(&square);
+        let (schema, batch) = fixture_batch(&[Some(&collection)]);
+        make_valid_batches(
+            &schema,
+            std::slice::from_ref(&batch),
+            DEFAULT_GEOMETRY_COLUMN,
+            precisione(),
+        )
+        .expect("collezione valida");
+        let error = make_valid_batches_con_mantieni(
+            &schema,
+            &[batch],
+            DEFAULT_GEOMETRY_COLUMN,
+            precisione(),
+            super::super::mantieni::Mantieni::TipoIngresso,
+        )
+        .expect_err("promozione invalida");
+        assert_eq!(error.category(), plenora_core::ErrorCategory::InvalidPlan);
     }
 
     #[test]

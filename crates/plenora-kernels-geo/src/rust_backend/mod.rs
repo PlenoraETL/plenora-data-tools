@@ -162,6 +162,7 @@ pub(crate) mod buffer;
 pub mod exact;
 pub(crate) mod griglia;
 pub mod make_valid;
+pub mod mantieni;
 pub mod polygonize;
 pub mod precision;
 pub mod split;

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.plenora.dev/data-make-valid-ld8.schema.json",
+  "title": "Estensione additiva L-D8 del resoconto data.run",
+  "description": "Si applica insieme allo schema del resoconto preesistente, proiettato senza il membro opzionale losses. Le copie dei contratti adottati restano invariate.",
+  "type": "object",
+  "properties": {
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "losses": {"$ref": "#/$defs/losses"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mantieni": {"enum": ["tutte", "tipo_ingresso"], "description": "Assente equivale a tutte."}
+      }
+    },
+    "count": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+    "losses": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["make_valid_dimension_discarded"],
+      "properties": {
+        "make_valid_dimension_discarded": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["points", "lines", "areas"],
+          "properties": {
+            "points": {"$ref": "#/$defs/count"},
+            "lines": {"$ref": "#/$defs/count"},
+            "areas": {"$ref": "#/$defs/count"}
+          }
+        }
+      }
+    }
+  }
+}

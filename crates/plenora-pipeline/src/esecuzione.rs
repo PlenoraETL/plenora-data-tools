@@ -72,6 +72,9 @@ pub struct Report {
 /// Resoconto di un passo.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReportPasso {
+    /// Componenti scartate per dimensione; presente solo con `tipo_ingresso`.
+    pub parti_scartate_make_valid:
+        Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>,
     /// Effetti localizzati sui campi e sulle chiavi, senza valori.
     pub effetti_localizzati:
         Vec<plenora_core::contract::geometry_metadata_policy::report::LocalizedEffect>,
@@ -359,17 +362,27 @@ fn esegui_kernel(
     ingressi: &[&RecordBatch],
     limiti: &plenora_kernels_table::Limits,
     contratto: &DataContract,
-) -> Result<(RecordBatch, EffettiKernel)> {
+) -> Result<(
+    RecordBatch,
+    EffettiKernel,
+    Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>,
+)> {
     #[cfg(test)]
     CHIAMATE_KERNEL.with(|chiamate| chiamate.set(chiamate.get() + 1));
     let nessuno = |uscita| (uscita, EffettiKernel::default());
+    let mut parti_scartate = None;
     let chiamata = || match (&passo.kernel, ingressi) {
         (KernelPasso::Geo(geo), _) => {
             for tabella in ingressi {
                 plenora_kernels_geo::valori_arrow::verifica_tabella(tabella)?;
             }
-            geo.esegui(ingressi, contratto, limiti.max_governed_memory_bytes)
-                .map(nessuno)
+            geo.esegui(
+                ingressi,
+                contratto,
+                limiti.max_governed_memory_bytes,
+                &mut parti_scartate,
+            )
+            .map(nessuno)
         }
         (KernelPasso::Tabellare(preparato), [unico]) => {
             preparato.esegui_unario_con_effetti(unico, limiti)
@@ -404,7 +417,7 @@ fn esegui_kernel(
             output.num_rows(),
         )?;
     }
-    Ok((output, effects))
+    Ok((output, effects, parti_scartate))
 }
 
 /// La diagnostica per riga di un passo nella base decisa in validazione.
@@ -679,20 +692,21 @@ impl PipelineValidata {
                 ..self.limiti_kernel.clone()
             };
 
-            let (uscita, effetti) = esegui_kernel(passo, &ingressi, &limiti_kernel, contratto)
-                .map_err(|errore| diagnostica_nella_base(errore, passo))
-                .and_then(|(uscita, effetti)| {
-                    validate_batch(&uscita, &self.limiti_kernel)?;
-                    let righe_out = righe(&uscita)?;
-                    // Come a `190c493` (`blocking.rs`), l'arco d'uscita del
-                    // piano ha solo `max_output_rows`, controllato alla fine.
-                    if !self.outputs.contains(&passo.out) {
-                        check_edge_counts(&self.limiti, righe_out)?;
-                    }
-                    check_expansion(passo, &self.limiti, &righe_in, righe_out)?;
-                    conforma(&uscita, contratto).map(|uscita| (uscita, effetti))
-                })
-                .map_err(nel)?;
+            let (uscita, effetti, parti_scartate_make_valid) =
+                esegui_kernel(passo, &ingressi, &limiti_kernel, contratto)
+                    .map_err(|errore| diagnostica_nella_base(errore, passo))
+                    .and_then(|(uscita, effetti, perse)| {
+                        validate_batch(&uscita, &self.limiti_kernel)?;
+                        let righe_out = righe(&uscita)?;
+                        // Come a `190c493` (`blocking.rs`), l'arco d'uscita del
+                        // piano ha solo `max_output_rows`, controllato alla fine.
+                        if !self.outputs.contains(&passo.out) {
+                            check_edge_counts(&self.limiti, righe_out)?;
+                        }
+                        check_expansion(passo, &self.limiti, &righe_in, righe_out)?;
+                        conforma(&uscita, contratto).map(|uscita| (uscita, effetti, perse))
+                    })
+                    .map_err(nel)?;
             let righe_out = righe(&uscita)?;
 
             let con_uscita = byte_vivi(vivi.values().chain(std::iter::once(&uscita)))?;
@@ -716,6 +730,7 @@ impl PipelineValidata {
                 vivi.remove(nome);
             }
             passi.push(ReportPasso {
+                parti_scartate_make_valid,
                 effetti_localizzati: passo.effetti_localizzati.clone(),
                 out: passo.out.clone(),
                 op,

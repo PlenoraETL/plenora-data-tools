@@ -1056,6 +1056,26 @@ fn make_valid_e_l_adapter_dei_kernel() {
     assert_eq!(errore.phase(), plenora_core::ErrorPhase::Validate);
 }
 
+#[test]
+fn make_valid_mantieni_json_e_resoconto() {
+    let collassato = Geometry::Polygon(Polygon::new(
+        LineString::from(vec![(X0, Y0), (X0 + 2.0, Y0), (X0 + 4.0, Y0), (X0, Y0)]),
+        vec![],
+    ));
+    let ingresso = tabella(UTM, &[Some(collassato), None]);
+    let piano = plenora_pipeline::Pipeline::from_json(r#"{"version":1,"inputs":["t"],"steps":[{"out":"o","op":"geo.make_valid","in":["t"],"config":{"mantieni":"tipo_ingresso"}}],"outputs":["o"]}"#).unwrap();
+    let esito = esegui(&piano, &[("t", ingresso)]).unwrap();
+    let perse = esito.report.passi[0]
+        .parti_scartate_make_valid
+        .expect("conteggi");
+    assert!(perse.lines > 0);
+    assert_eq!((perse.points, perse.areas), (0, 0));
+    assert_eq!(
+        geometrie(&esito.outputs[0].1, "geometry"),
+        vec![Some(Geometry::MultiPolygon(MultiPolygon(vec![]))), None]
+    );
+}
+
 /// Il CRS attraversa `reproject` → `buffer` → `dissolve`.
 #[test]
 fn il_crs_attraversa_reproject_buffer_dissolve() {

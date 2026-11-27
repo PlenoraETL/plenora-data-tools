@@ -191,6 +191,15 @@ impl Registro {
         Self(per_id)
     }
 
+    /// Schema locale di estensione, separato dalle copie adottate immutabili.
+    #[allow(dead_code)]
+    pub fn locale(schema: Value) -> Self {
+        Self(BTreeMap::from([(
+            schema["$id"].as_str().expect("id locale").to_owned(),
+            schema,
+        )]))
+    }
+
     /// Valida `istanza` contro lo schema con `$id` che finisce con `nome`.
     pub fn valida(&self, nome: &str, istanza: &Value) -> Result<(), String> {
         let radice = self

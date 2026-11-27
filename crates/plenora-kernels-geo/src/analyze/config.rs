@@ -25,6 +25,15 @@ use crate::topology::OverlayMode;
 #[serde(deny_unknown_fields)]
 pub struct EmptyConfig {}
 
+/// Config di `geo.make_valid`: filtro applicato dopo la riparazione.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MakeValidConfig {
+    /// Assente conserva tutto; null e valori ignoti sono rifiutati.
+    #[serde(default, deserialize_with = "plenora_core::json::mai_null")]
+    pub mantieni: Option<crate::rust_backend::mantieni::Mantieni>,
+}
+
 /// Config delle misure e delle conversioni che aggiungono una colonna
 /// (`area`, `length`, `perimeter`, `vertex_count`, `to_wkt`, misure
 /// geodetiche).
@@ -643,6 +652,7 @@ mod tests {
     fn nessun_campo_geo_legge_null_come_assente() {
         let (difetti, provati) = config_geo!(
             EmptyConfig,
+            MakeValidConfig,
             OutputColumnConfig,
             BufferConfig,
             SimplifyConfig,

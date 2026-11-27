@@ -10,6 +10,33 @@ voce è «non rilasciata» finché il tag non esiste; prima di pubblicare la
 release si sostituisce con la data, e `rilascio.yml` rifiuta una release
 la cui versione non ha qui una voce datata.
 
+## [7.0.0] - non rilasciata
+
+### Aggiunte
+
+- L-D8: `geo.make_valid` accetta `mantieni: "tipo_ingresso"` nella config
+  del piano JSON, anche tramite CLI e SDK Python: conserva solo le parti
+  della dimensione d'ingresso, con tipo semplice per una parte e Multi
+  per zero o piu' parti. Nelle collezioni d'ingresso vale la dimensione
+  massima; i vuoti non contano come parti scartate. Assente o `"tutte"`
+  conserva il comportamento precedente, comprese le GeometryCollection.
+  Il resoconto di `data.run` aggiunge ai soli passi con `tipo_ingresso` `losses`,
+  categoria stabile `make_valid_dimension_discarded` e conteggi `points`,
+  `lines`, `areas`: componenti atomiche scartate, senza valori delle celle.
+  I campi preesistenti restano invariati; l'estensione dello schema e'
+  facoltativa per i documenti precedenti. Valori dell'opzione non ammessi
+  sono rifiutati con `InvalidPlan`.
+  Lo schema locale `crates/plenora-cli/schemas/make-valid.schema.json`
+  descrive config ed estensione del resoconto; i piani senza opzione
+  mantengono anche la forma precedente del resoconto. I consumatori con
+  validazione rigida dello schema adottato di `data.run` 3 devono adottare
+  l'estensione o validare la proiezione senza `losses` per usare l'opzione.
+  Una promozione a MultiPolygon che rende invalida una collezione viene
+  rifiutata esplicitamente, senza pubblicare geometrie invalide.
+  Limite: contratto/decisione «6+19» non trovato nei documenti e nei
+  contratti adottati del repository; nessuna migrazione di `make_valid`
+  sul noder, solo filtro successivo alla riparazione attuale.
+
 ## [6.2.0] - non rilasciata
 
 ### Miglioramenti

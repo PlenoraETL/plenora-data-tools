@@ -766,13 +766,16 @@ fn documento_artefatti(pronti: &[Pronto<'_>], report: &plenora_pipeline::Report)
         .passi
         .iter()
         .map(|passo| {
-            json!({
-                "out": passo.out,
-                "op": passo.op,
-                "rows_in": passo.righe_in,
-                "rows_out": passo.righe_out,
-                "division_by_zero_rows": passo.righe_divisione_per_zero,
-            })
+            crate::api::con_perdite_make_valid(
+                passo,
+                json!({
+                    "out": passo.out,
+                    "op": passo.op,
+                    "rows_in": passo.righe_in,
+                    "rows_out": passo.righe_out,
+                    "division_by_zero_rows": passo.righe_divisione_per_zero,
+                }),
+            )
         })
         .collect();
     json!({"schema_version": 1, "outputs": outputs, "steps": steps})

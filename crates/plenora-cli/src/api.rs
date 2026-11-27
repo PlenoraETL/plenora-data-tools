@@ -352,16 +352,27 @@ fn documento_esecuzione(uscite: &[UscitaDescritta<'_>], report: &Report) -> Valu
         "steps": report
             .passi
             .iter()
-            .map(|passo| json!({
+            .map(|passo| con_perdite_make_valid(passo, json!({
                 "out": passo.out,
                 "op": passo.op,
                 "rows_in": passo.righe_in,
                 "rows_out": passo.righe_out,
                 "division_by_zero_rows": passo.righe_divisione_per_zero,
                 "effects": passo.effetti_localizzati,
-            }))
+            })))
             .collect::<Vec<_>>(),
     })
+}
+
+/// Estensione additiva del passo: categoria stabile e conteggi per dimensione.
+pub(crate) fn con_perdite_make_valid(
+    passo: &plenora_pipeline::ReportPasso,
+    mut documento: Value,
+) -> Value {
+    if let Some(perse) = passo.parti_scartate_make_valid {
+        documento["losses"] = json!({"make_valid_dimension_discarded": perse});
+    }
+    documento
 }
 
 /// I nomi dati dal chiamante per gli input (o gli output) contro quelli
