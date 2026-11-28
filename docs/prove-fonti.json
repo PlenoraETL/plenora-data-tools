@@ -60,6 +60,13 @@
       "test_una_plenora_error_del_produttore_resta_quella",
       "test_uno_stream_oltre_il_budget_si_ferma_al_primo_blocco_di_troppo"
     ],
+    "crates/plenora-data-py/python/tests/test_geo_dissolve_sjoin.py": [
+      "test_catalogo_e_schemi_collegati_a_data_run",
+      "test_run_dissolve_con_aggregati",
+      "test_run_sjoin_left_first_con_attributi",
+      "test_validate_accetta_sincrono_e_asincrono",
+      "test_validate_rifiuta_con_errore_tipizzato"
+    ],
     "crates/plenora-data-py/python/tests/test_operazioni.py": [
       "test_catalog",
       "test_describe_di_ogni_forma_della_stessa_tabella",
@@ -486,6 +493,10 @@
       "decisione_0022_mixed_omette_elenco_vuoto",
       "localized_join_omitted_right_key_is_removed_not_changed_left"
     ],
+    "crates/plenora-cli/tests/make_valid.rs": [
+      "sjoin_manifesto_schema_e_cli",
+      "dissolve_manifesto_schema_e_cli"
+    ],
     "crates/plenora-cli/tests/operazioni.rs": [
       "describe_legge_file_stream_e_parquet",
       "ipc_struct_bitmap_padre_corta",
@@ -502,6 +513,7 @@
       "multigeometria_geoparquet_ipc_cli"
     ],
     "crates/plenora-cli/tests/run_artefatti.rs": [
+      "make_valid_manifesto_estensione_additiva",
       "il_manifesto_e_quello_del_contratto_e_le_tabelle_quelle_di_data_run_2",
       "si_legge_tutto_e_si_codifica_tutto_prima_di_pubblicare",
       "nomi_e_riferimenti_si_rifiutano_prima_di_leggere",
@@ -544,6 +556,11 @@
     "crates/plenora-cli/tests/superficie_rust.rs": [
       "la_mappa_copre_esattamente_le_operazioni_pubblicate",
       "catalogo_dalla_superficie_rust_e_quello_della_cli"
+    ],
+    "crates/plenora-core/src/avanzamento.rs": [
+      "merge_e_consumatore_infallibile_non_pubblicano_prefissi",
+      "heap_contro_ordinamento_standard_e_interruzione_interna",
+      "tutti_i_kernel_registrati_passano_dal_checkpoint"
     ],
     "crates/plenora-core/src/catalog.rs": [
       "catalog_has_146_unique_ids",
@@ -1335,6 +1352,7 @@
       "expand_preserves_sort_but_drops_row_count",
       "joins_and_aggregations_drop_properties",
       "from_coords_allocates_fresh_field_ids",
+      "make_valid_mantieni_json_stretto",
       "nessuna_operazione_chiede_un_backend_nativo",
       "reproject_rifiuta_i_crs_fuori_tabella_e_le_config_sbagliate",
       "reproject_preserva_le_proprieta_riga_per_riga",
@@ -1358,6 +1376,9 @@
       "overlay_dichiara_i_tipi_prodotti"
     ],
     "crates/plenora-kernels-geo/src/arrow_adapter.rs": [
+      "checkpoint_annulla_a_confini_misurabili",
+      "sottoblocchi_equivalenti_alla_mappa_sequenziale",
+      "annullamento_durante_un_sottoblocco_parallelo",
       "geo_metadata_embeds_projjson_objects_and_plain_codes",
       "geometry_output_field_carries_extension_and_crs_metadata",
       "geo_metadata_with_dimensions_embeds_icd_string",
@@ -1389,6 +1410,7 @@
       "contract_keys_reject_divergent_legacy_metadata"
     ],
     "crates/plenora-kernels-geo/src/cluster.rs": [
+      "adapter_conserva_interruzione_dentro_dbscan",
       "two_separated_clouds_and_an_outlier_make_two_clusters_plus_noise",
       "density_connected_chain_is_one_cluster",
       "min_points_boundaries_core_border_noise",
@@ -2077,6 +2099,8 @@
       "adapter_rifiutano_schemi_divergenti",
       "split_lineare_rispetta_la_precisione",
       "make_valid_repairs_bowtie_and_preserves_valid_geometries",
+      "make_valid_mantieni_collasso_null_default_e_batch",
+      "make_valid_mantieni_rifiuta_promozione_multipoligono_invalido",
       "polygonize_classifies_faces_and_residuals",
       "adapter_multigeometria_preservano_passanti_e_primaria",
       "polygonize_honours_require_complete_and_the_row_limit",
@@ -2133,6 +2157,11 @@
       "hole_one_ulp_outside_the_shell_is_promoted",
       "linework_crossing_hole_is_the_geos_symmetric_difference"
     ],
+    "crates/plenora-kernels-geo/src/rust_backend/mantieni.rs": [
+      "dimensioni_per_zero_una_molte_parti_e_collezioni_miste",
+      "ingresso_misto_dimensione_massima_e_conteggio_atomico",
+      "overflow_conteggi_esplicito_e_atomico"
+    ],
     "crates/plenora-kernels-geo/src/rust_backend/mod.rs": [
       "repairs_self_intersection_with_both_methods",
       "valid_input_is_returned_byte_for_byte",
@@ -2187,6 +2216,18 @@
       "coincide_con_l_encoder_canonico_senza_poligoni_vuoti",
       "il_poligono_vuoto_ha_zero_anelli_e_torna_identico",
       "line_rect_e_triangle_come_l_encoder_canonico"
+    ],
+    "crates/plenora-kernels-geo/src/sjoin.rs": [
+      "checkpoint_validazione_include_i_null",
+      "checkpoint_first_dentro_una_sola_riga_sinistra",
+      "checkpoint_dwithin_dentro_una_sola_riga_sinistra",
+      "checkpoint_duplicati_dentro_una_sola_riga_sinistra",
+      "first_non_materializza_i_duplicati_e_conta_le_capacita",
+      "predicati_tipi_join_e_duplicati",
+      "distanza_inclusiva_esatta_e_sottorappresentabile"
+    ],
+    "crates/plenora-kernels-geo/src/sjoin/distanza.rs": [
+      "proiezione_razionale_segmento_ed_estremi"
     ],
     "crates/plenora-kernels-geo/src/spatial_join.rs": [
       "join_is_exact_and_deterministically_ordered",
@@ -2479,6 +2520,9 @@
       "il_wkt_valido_resta_valido",
       "empty_seguito_da_un_segno_e_rifiutato",
       "le_dimensioni_oltre_xy_sono_rifiutate_ovunque"
+    ],
+    "crates/plenora-kernels-table/src/aggregation/aggregate.rs": [
+      "distinct_conserva_il_primo_zero_testuale"
     ],
     "crates/plenora-kernels-table/src/aggregation/grouping.rs": [
       "l_accumulatore_rifiuta_invarianti_rotte_in_entrambe_le_forme"
@@ -3227,6 +3271,11 @@
     "crates/plenora-pipeline/tests/censimento_parametri.rs": [
       "ogni_campo_di_ogni_config_tabellare_e_censito"
     ],
+    "crates/plenora-pipeline/tests/checkpoint.rs": [
+      "tutti_i_kernel_tabellari_delle_fixture_si_interrompono_dentro_la_chiamata",
+      "passi_geometrici_collettivi_e_binari_avanzano_e_si_interrompono",
+      "scansioni_lunghe_oltre_un_blocco"
+    ],
     "crates/plenora-pipeline/tests/diagnostica_righe.rs": [
       "dopo_un_passo_che_cambia_le_righe_la_diagnostica_ha_solo_i_conteggi",
       "con_la_catena_che_conserva_le_righe_gli_indici_restano_della_sorgente",
@@ -3273,6 +3322,7 @@
       "union_con_fattore_sotto_uno_ora_si_rifiuta_come_le_altre_booleane"
     ],
     "crates/plenora-pipeline/tests/geo_binari.rs": [
+      "join_completo_null_duplicati_e_campi_destra",
       "i_join_sono_i_kernel",
       "ritaglio_overlay_e_booleane_sono_i_kernel",
       "le_booleane_chiedono_le_stesse_righe",
@@ -3280,10 +3330,15 @@
       "un_join_si_concatena_con_le_tabellari"
     ],
     "crates/plenora-pipeline/tests/geo_collettivi.rs": [
+      "dissolve_per_campi_e_aggregazioni",
+      "dissolve_aggregati_vuoti_e_limite_stringhe",
+      "collettivi_avanzano_dopo_la_scansione_wkb",
+      "make_valid_avanza_e_si_annulla_durante_un_solo_passo",
       "le_espansioni_sono_i_kernel",
       "le_aggregazioni_sono_i_kernel",
       "collect_ordina_i_gruppi_per_valore",
       "make_valid_e_l_adapter_dei_kernel",
+      "make_valid_mantieni_json_e_resoconto",
       "il_crs_attraversa_reproject_buffer_dissolve",
       "una_griglia_oltre_il_budget_si_rifiuta_prima_di_eseguire",
       "le_espansioni_rispettano_il_limite_dell_arco",

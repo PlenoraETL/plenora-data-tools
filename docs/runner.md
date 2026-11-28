@@ -246,7 +246,7 @@ colonne di un batch letto da Arrow IPC non aggiungono nulla.
 con una scadenza (`Instant`, assoluta) e un segnale di annullamento
 (`Arc<AtomicBool>`, alzato da un altro thread), entrambi facoltativi; `run`
 è `run_interrompibile` senza nessuno dei due. Il runner li controlla prima
-di ogni passo e prima di consegnare gli output:
+di ogni passo, nelle scansioni strumentate e prima di consegnare gli output:
 
 - annullamento alzato: `Cancelled` (categoria `cancelled`, codice
   `EXECUTION_CANCELLED`);
@@ -256,15 +256,20 @@ di ogni passo e prima di consegnare gli output:
 - con entrambi vince sempre la scadenza (GOP-028), in tutto il workspace.
   Runner, IO, CLI, SDK e kernel usano lo stesso controllo in `plenora-core`.
 
-Il testo dice dove («prima del passo `x` (table.sort)», «prima di
-consegnare gli output»), la fase anche: `write` prima di un passo,
+Il testo dice dove («prima del passo `x` (table.sort)», «durante il passo»,
+«prima di consegnare gli output»), la fase anche: `write` prima di un passo,
 `finalize` prima della consegna. Nessun output è reso, quindi effetto `none` e
 ritentativo `safe`: rieseguire lo stesso piano è deterministico (se
 ritentare dopo un annullamento voluto lo decide il chiamante). Una scadenza
 RFC 3339 (`plenora.execution.deadline` del binding di runtime) la converte
 in `Instant` chi la riceve. Con una scadenza l'esito (output o `Timeout`) dipende
-dal tempo, per natura; gli output resi sono sempre quelli di `run`. Il controllo è fra i passi, mai dentro un
-kernel (limite in [«Limiti dichiarati del runner»](#limiti-dichiarati-del-runner)).
+dal tempo, per natura; gli output resi sono sempre quelli di `run`.
+`run_con_avanzamento` aggiunge una callback sincrona: indice del passo da zero
+e visite cumulative, non righe uniche o percentuale. Gli adapter WKB controllano
+blocchi di al massimo 4096 celle; gli altri cicli strumentati controllano ogni
+visita. Senza visite, le operazioni di solo schema non emettono progresso
+artificiale. Le chiamate atomiche alle dipendenze terminano prima del controllo
+successivo (limite in [«Limiti dichiarati del runner»](#limiti-dichiarati-del-runner)).
 
 Fra un passo e il controllo del successivo, e in `plenora-io` fra un output
 scritto e il controllo del successivo, gira una sonda delle prove
@@ -849,21 +854,19 @@ esplicito.
   duplicano o creano righe (`join`, `explode`, `aggregate`) restano senza
   esempi, perché il contratto v1 vuole un indice della sorgente unico per
   esempio.
-- **Scadenza e annullamento solo fra i passi.**
-  *Regola*: `run_interrompibile` controlla scadenza e annullamento prima
-  di ogni passo e prima di consegnare gli output
-  ([«Scadenza e annullamento»](#scadenza-e-annullamento)), mai dentro un
-  kernel.
-  *Ambito*: `PipelineValidata::run_interrompibile`; anche i controlli dopo
-  il passo (budget, contratto) e la validazione degli input girano fino in
-  fondo.
-  *Hazard*: un passo lungo (un join enorme, un overlay) finisce anche
-  oltre la scadenza o dopo l'annullamento, e l'errore arriva al controllo
-  successivo: il ritardo è al più la durata del passo in corso. Il
-  risultato non è mai sbagliato: un'esecuzione interrotta non rende
-  output, una finita prima della scadenza li rende tutti.
-  *Rientro*: controlli cooperativi dentro i kernel lunghi (per blocco di
-  righe o di coppie), con lo stesso `Interruzione` passato ai kernel.
+- **Interruzione cooperativa, senza limite temporale di arresto.**
+  *Regola*: `run_interrompibile` e `run_con_avanzamento` controllano
+  scadenza e annullamento nei passi, nelle scansioni strumentate dei kernel,
+  nella preparazione e nella materializzazione
+  ([«Scadenza e annullamento»](#scadenza-e-annullamento)).
+  *Ambito*: pipeline e kernel tabellari e geografici; con controllo attivo
+  i percorsi Rayon senza propagazione del contesto usano il ramo sequenziale.
+  *Hazard*: una chiamata atomica Arrow o geometrica, anche su una sola
+  geometria, puo' durare oltre la scadenza. Una dipendenza puo' elaborare
+  il prefisso consumato prima del controllo successivo; il risultato viene
+  scartato. Nessun output parziale viene consegnato.
+  *Rientro*: checkpoint interni alle dipendenze; la copertura del dispatch
+  e le fixture non sono una prova formale di ogni loro ciclo interno.
 - **Run-end e union rifiutati al confine.**
   *Regola*: uno schema con una colonna `RunEndEncoded` o `Union`, a
   qualunque profondità (valori di una dictionary, figli di liste, struct e

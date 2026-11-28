@@ -39,7 +39,7 @@ FASE_PRIMA = "read"
 # quella che `PlenoraError` deriva per un annullamento o una scadenza del
 # runner, e il messaggio che dice dove.
 FASE_FRA_PASSI = "write"
-FRA_PASSI = "prima del passo `s1`"
+FINE_PASSO = "esecuzione annullata durante il passo"
 
 
 def test_scadenza_passata_e_timeout_zero() -> None:
@@ -349,9 +349,9 @@ def test_ctrl_c_fra_la_fine_e_la_consegna(tmp_path: Any) -> None:
 def test_gettone_alzato_da_un_altro_thread() -> None:
     """Deterministico: fra il primo e il secondo passo la sonda alza il
     gettone da un altro thread e tiene il lavoro finché il segnale non gli
-    arriva; il lavoro si ferma al controllo prima del secondo passo. Senza
+    arriva; il lavoro si ferma al checkpoint di chiusura del primo passo. Senza
     la sorveglianza dei gettoni durante l'attesa del chiamante, o senza
-    quel controllo, l'annullamento si vedrebbe solo alla consegna."""
+    quel checkpoint, l'annullamento si vedrebbe solo alla consegna."""
     gettone = pd.CancellationToken()
 
     def alza() -> float:
@@ -365,7 +365,7 @@ def test_gettone_alzato_da_un_altro_thread() -> None:
         pd.run(piano_lungo(PASSI), {"t": tabella_semplice()}, cancel=gettone)
     assert sonda.punti == ["prima", "fra_passi"]
     assert errore.value.phase == FASE_FRA_PASSI
-    assert FRA_PASSI in str(errore.value)
+    assert FINE_PASSO in str(errore.value)
     assert errore.value.remote_effect == "none"
     assert errore.value.code == "EXECUTION_CANCELLED"
 
@@ -390,7 +390,7 @@ def test_ctrl_c_annulla_e_propaga_keyboard_interrupt() -> None:
     assert isinstance(causa, pd.PlenoraCancelledError), repr(causa)
     assert sonda.punti == ["prima", "fra_passi"]
     assert causa.phase == FASE_FRA_PASSI
-    assert FRA_PASSI in str(causa)
+    assert FINE_PASSO in str(causa)
     assert causa.remote_effect == "none"
 
 
@@ -476,7 +476,7 @@ def test_annullare_il_task_ferma_il_lavoro() -> None:
     assert sollevato is not None
     assert isinstance(sollevato.__cause__, pd.PlenoraCancelledError)
     assert sollevato.__cause__.phase == FASE_FRA_PASSI
-    assert FRA_PASSI in str(sollevato.__cause__)
+    assert FINE_PASSO in str(sollevato.__cause__)
     assert sollevato.__cause__.remote_effect == "none"
 
 

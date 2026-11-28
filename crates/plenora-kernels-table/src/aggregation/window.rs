@@ -185,6 +185,7 @@ pub fn tipo_uscita_finestra(funzione: &WindowKind, data_type: &DataType) -> Data
 /// sono: l'errore si mette da parte e lo rende il chiamante. Rendere `Equal`
 /// e proseguire in silenzio sarebbe fail-open proprio dove si decide un
 /// ordine.
+#[deny(clippy::disallowed_methods)]
 #[cfg(test)]
 fn confronta(
     ordine: &OrdineNumerico<'_>,

@@ -2812,7 +2812,7 @@
         }
       ],
       "classification": "ingresso guardato",
-      "implementation_sha256": "881fa63eb60830d46097cd0fdf1aadc2b6381220d61890034e1a9c1a11c8eb5d",
+      "implementation_sha256": "8f19908896ff0f9d42df4fb2cc33de3767f9c8e16e6c83bfa2c24c6e0433f14e",
       "reason": "Implementazione del punto comune di validazione.",
       "signature": "pub fn array(array: &dyn Array) -> Result<()>"
     },
@@ -2824,7 +2824,7 @@
         }
       ],
       "classification": "ingresso guardato",
-      "implementation_sha256": "7cc1b82ea6047acefd510d09528885dd96cd7c4d7b539c82e4cd2c10154c7b06",
+      "implementation_sha256": "1514c76a413aad93d01c421f2383f7d2a14ee4d0b674252ca52d289af007ca05",
       "reason": "Implementazione del punto comune di validazione.",
       "signature": "pub fn batch(batch: &RecordBatch) -> Result<()>"
     },
@@ -8000,7 +8000,7 @@
       "checks": [
         {
           "function": "crates/plenora-kernels-table/src/joins.rs::concat_by_name",
-          "contains": "for batch_arrow in inputs {\n        plenora_core::valida_arrow::batch(batch_arrow)?;\n    }"
+          "contains": "for batch_arrow in inputs {\n        plenora_core::avanzamento::checkpoint(1)?;\n        plenora_core::valida_arrow::batch(batch_arrow)?;\n    }"
         }
       ],
       "classification": "ingresso guardato",
@@ -8080,7 +8080,7 @@
       "checks": [
         {
           "function": "crates/plenora-kernels-table/src/lib.rs::batch_with_rows",
-          "contains": "for array_arrow in &columns {\n        plenora_core::valida_arrow::array(array_arrow.as_ref())?;\n    }"
+          "contains": "for array_arrow in &columns {\n        plenora_core::avanzamento::checkpoint(1)?;\n        plenora_core::valida_arrow::array(array_arrow.as_ref())?;\n    }"
         }
       ],
       "classification": "ingresso guardato",
@@ -9169,12 +9169,17 @@
       "checks": [
         {
           "function": "crates/plenora-pipeline/src/esecuzione.rs::run_interrompibile",
-          "contains": "for (_, batch_arrow) in &tables {\n        plenora_core::valida_arrow::batch(batch_arrow)?;\n    }"
+          "contains": "self.run_con_avanzamento(tables, interruzione, None)"
+        },
+        {
+          "contains": "for (_, batch_arrow) in &tables {\n                    plenora_core::valida_arrow::batch(batch_arrow)?;\n                }",
+          "function": "crates/plenora-pipeline/src/esecuzione.rs::run_con_avanzamento"
         }
       ],
       "classification": "ingresso guardato",
-      "reason": "Validazione completa dei dati Arrow prima del primo uso.",
-      "signature": "pub fn run_interrompibile( self, tables: Vec<(String, RecordBatch)>, interruzione: &Interruzione, ) -> Result<Esito>"
+      "reason": "Validazione Arrow prima dell'uso; checkpoint e delega conservano il confine verificato.",
+      "signature": "pub fn run_interrompibile( self, tables: Vec<(String, RecordBatch)>, interruzione: &Interruzione, ) -> Result<Esito>",
+      "prefix": "self.run_con_avanzamento(tables, interruzione, None)"
     },
     "crates/plenora-pipeline/src/esecuzione.rs::verifica": {
       "arrow_arguments": [],
@@ -9264,12 +9269,12 @@
       "checks": [
         {
           "function": "crates/plenora-pipeline/src/geo/mod.rs::esegui",
-          "contains": "for batch_arrow in ingressi {\n        plenora_core::valida_arrow::batch(batch_arrow)?;\n    }"
+          "contains": "for batch_arrow in ingressi {\n            plenora_core::avanzamento::checkpoint(1)?;\n            plenora_core::valida_arrow::batch(batch_arrow)?;\n        }"
         }
       ],
       "classification": "ingresso guardato",
       "reason": "Validazione completa dei dati Arrow prima del primo uso.",
-      "signature": "pub fn esegui( &self, ingressi: &[&RecordBatch], uscita: &DataContract, margine: usize, ) -> Result<RecordBatch>"
+      "signature": "pub fn esegui( &self, ingressi: &[&RecordBatch], uscita: &DataContract, margine: usize, parti_scartate: &mut Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>, ) -> Result<RecordBatch>"
     },
     "crates/plenora-pipeline/src/geo/mod.rs::prepara": {
       "arrow_arguments": [],
@@ -9546,6 +9551,187 @@
       "classification": "non riceve dati esterni",
       "reason": "Classificazione di errori kernel tipizzati, nessun dato Arrow.",
       "signature": "fn classe(&self) -> Classe"
+    },
+    "crates/plenora-core/src/avanzamento.rs::attivo": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn attivo() -> bool"
+    },
+    "crates/plenora-core/src/avanzamento.rs::checkpoint": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn checkpoint(righe: usize) -> Result<()>"
+    },
+    "crates/plenora-core/src/avanzamento.rs::checkpoint_kernel": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn checkpoint_kernel(id: &str) -> Result<()>"
+    },
+    "crates/plenora-core/src/avanzamento.rs::checkpoint_tipizzato": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn checkpoint_tipizzato(visite: usize) -> std::result::Result<(), Interruzione>"
+    },
+    "crates/plenora-core/src/avanzamento.rs::con_iter": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn con_iter<I: IntoIterator, T>( input: I, consume: impl FnOnce(&mut IterControllato<'_, I::IntoIter>) -> T, ) -> std::result::Result<T, Interruzione>"
+    },
+    "crates/plenora-core/src/avanzamento.rs::drop": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "fn drop(&mut self)"
+    },
+    "crates/plenora-core/src/avanzamento.rs::from": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "fn from(error: Interruzione) -> Self"
+    },
+    "crates/plenora-core/src/avanzamento.rs::nel_passo": {
+      "arrow_arguments": [
+        "Result"
+      ],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn nel_passo<T>( passo: usize, scadenza: Option<Instant>, annullamento: Option<Arc<AtomicBool>>, osservatore: Option<Osservatore>, esegui: impl FnOnce() -> Result<T>, ) -> Result<T>"
+    },
+    "crates/plenora-core/src/avanzamento.rs::next": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "fn next(&mut self) -> Option<Self::Item>"
+    },
+    "crates/plenora-core/src/avanzamento.rs::ordina": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn ordina<T>( values: &mut [T], mut compare: impl FnMut(&T, &T) -> std::cmp::Ordering, ) -> std::result::Result<(), Interruzione>"
+    },
+    "crates/plenora-core/src/avanzamento.rs::ordina_instabile": {
+      "arrow_arguments": [
+        "Result"
+      ],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn ordina_instabile<T>( values: &mut [T], mut compare: impl FnMut(&T, &T) -> Result<std::cmp::Ordering>, ) -> Result<()>"
+    },
+    "crates/plenora-core/src/avanzamento.rs::ordina_stabile": {
+      "arrow_arguments": [
+        "Result"
+      ],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn ordina_stabile<T>( values: &mut [T], mut compare: impl FnMut(&T, &T) -> Result<std::cmp::Ordering>, ) -> Result<()>"
+    },
+    "crates/plenora-core/src/avanzamento.rs::raccogli": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn raccogli<I: IntoIterator>(iter: I) -> Result<Vec<I::Item>>"
+    },
+    "crates/plenora-core/src/avanzamento.rs::size_hint": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "fn size_hint(&self) -> (usize, Option<usize>)"
+    },
+    "crates/plenora-kernels-geo/src/dissolve.rs::dissolve_by_fields": {
+      "checks": [
+        {
+          "contains": "plenora_core::valida_arrow::batch(batch)?;",
+          "function": "crates/plenora-kernels-geo/src/dissolve.rs::dissolve_by_fields"
+        }
+      ],
+      "classification": "ingresso guardato",
+      "reason": "Validazione Arrow prima dell'uso; checkpoint e delega conservano il confine verificato.",
+      "signature": "pub fn dissolve_by_fields( batch: &RecordBatch, geometry_index: usize, config: &DissolveConfig, precision: Precision, limits: &plenora_kernels_table::Limits, ) -> Result<(Vec<ArrayRef>, usize)>"
+    },
+    "crates/plenora-kernels-geo/src/dissolve.rs::gruppi_in_ordine": {
+      "checks": [
+        {
+          "contains": "plenora_core::valida_arrow::batch(batch)?;",
+          "function": "crates/plenora-kernels-geo/src/dissolve.rs::gruppi_in_ordine"
+        }
+      ],
+      "classification": "ingresso guardato",
+      "reason": "Validazione Arrow prima dell'uso; checkpoint e delega conservano il confine verificato.",
+      "signature": "pub fn gruppi_in_ordine( op: &str, batch: &RecordBatch, chiavi: &[usize], ) -> Result<Vec<Vec<usize>>>"
+    },
+    "crates/plenora-kernels-geo/src/dissolve.rs::valida_config": {
+      "arrow_arguments": [
+        "Schema"
+      ],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn valida_config( schema: &Schema, config: &DissolveConfig, limits: &plenora_kernels_table::Limits, ) -> Result<()>"
+    },
+    "crates/plenora-kernels-geo/src/predicates.rs::from": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "fn from(error: plenora_core::avanzamento::Interruzione) -> Self"
+    },
+    "crates/plenora-kernels-geo/src/rust_backend/arrow.rs::make_valid_batches_con_mantieni": {
+      "checks": [
+        {
+          "contains": "let mut output = make_valid_batches(schema, batches, geometry_column, precision)?;",
+          "function": "crates/plenora-kernels-geo/src/rust_backend/arrow.rs::make_valid_batches_con_mantieni"
+        },
+        {
+          "contains": "for batch_arrow in batches {\n        plenora_core::valida_arrow::batch(batch_arrow)?;\n    }",
+          "function": "crates/plenora-kernels-geo/src/rust_backend/arrow.rs::make_valid_batches"
+        }
+      ],
+      "classification": "ingresso guardato",
+      "prefix": "let mut output = make_valid_batches(schema, batches, geometry_column, precision)?;",
+      "reason": "Validazione Arrow prima dell'uso; checkpoint e delega conservano il confine verificato.",
+      "signature": "pub fn make_valid_batches_con_mantieni( schema: &SchemaRef, batches: &[RecordBatch], geometry_column: &str, precision: Precision, mantieni: super::mantieni::Mantieni, ) -> Result<(Vec<RecordBatch>, super::mantieni::PartiScartate), PlenoraError>"
+    },
+    "crates/plenora-kernels-geo/src/sjoin.rs::right_fields": {
+      "arrow_arguments": [
+        "Schema"
+      ],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn right_fields( left: &plenora_core::arrow::Schema, right: &plenora_core::arrow::Schema, config: &SJoinConfig, ) -> Result<Vec<(usize, String)>>"
+    },
+    "crates/plenora-kernels-geo/src/sjoin.rs::spatial_join_complete": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn spatial_join_complete( left: &[Option<Geometry<f64>>], right: &[Option<Geometry<f64>>], config: &SJoinConfig, max_rows: u64, margin: MargineMemoria, ) -> Result<Vec<SpatialMatch>>"
+    },
+    "crates/plenora-kernels-geo/src/sjoin.rs::validate_config": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn validate_config(config: &SJoinConfig) -> Result<()>"
+    },
+    "crates/plenora-pipeline/src/esecuzione.rs::run_con_avanzamento": {
+      "checks": [
+        {
+          "contains": "for (_, batch_arrow) in &tables {\n                    plenora_core::valida_arrow::batch(batch_arrow)?;\n                }",
+          "function": "crates/plenora-pipeline/src/esecuzione.rs::run_con_avanzamento"
+        }
+      ],
+      "classification": "ingresso guardato",
+      "implementation_sha256": "2f948643d92f6bd636cf1dd80254ca164b7a53507592536af44352b3440a4c45",
+      "prefix": "\n        if let Some(passo) = self.passi.first() {\n            interruzione.verifica(&format!(\n                \"prima del passo `{}` ({})\",\n                passo.out, passo.descrittore.id\n            ))?;\n        } else {\n            interruzione\n                .verifica(\"prima di consegnare gli output\")\n                .map_err(|e| e.with_phase(plenora_core::ErrorPhase::Finalize))?;\n        }\n        plenora_core::avanzamento::nel_passo(\n            0,\n            interruzione.scadenza,\n            interruzione.annullamento.clone(),\n            None,\n            || {\n                for (_, batch_arrow) in &tables {\n                    plenora_core::valida_arrow::batch(batch_arrow)?;\n                }",
+      "reason": "Validazione Arrow prima dell'uso; checkpoint e delega conservano il confine verificato.",
+      "signature": "pub fn run_con_avanzamento( self, tables: Vec<(String, RecordBatch)>, interruzione: &Interruzione, osservatore: Option<plenora_core::avanzamento::Osservatore>, ) -> Result<Esito>"
+    },
+    "crates/plenora-pipeline/src/validazione.rs::limiti_dei_kernel_tabellari": {
+      "arrow_arguments": [],
+      "classification": "non riceve dati esterni",
+      "reason": "Controllo cooperativo, configurazione, schema o geometrie decodificate: nessun buffer Arrow del chiamante.",
+      "signature": "pub fn limiti_dei_kernel_tabellari(limiti: &Limits) -> Result<plenora_kernels_table::Limits>"
     }
   },
   "rust_variants": {

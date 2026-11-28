@@ -39,7 +39,10 @@
     "[[\"token\",\"|\"],[\"token\",\"errore\"],[\"token\",\"|\"],[\"token\",\"nel_contesto\"],[\"token\",\"(\"],[\"string\",\"input\"],[\"token\",\",\"],[\"token\",\"errore\"],[\"token\",\")\"],[\"token\",\")\"],[\"token\",\"?\"]]",
     "[[\"token\",\"|\"],[\"token\",\"errore\"],[\"token\",\"|\"],[\"token\",\"nel_contesto\"],[\"token\",\"(\"],[\"string\",\"input\"],[\"token\",\",\"],[\"token\",\"errore\"],[\"token\",\")\"],[\"token\",\".\"],[\"token\",\"with_phase\"]]",
     "[[\"token\",\"|\"],[\"token\",\"json\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"token\",\"{\"],[\"string\",\"name\"],[\"token\",\":\"],[\"token\",\"uscita\"],[\"token\",\".\"],[\"token\",\"nome\"],[\"token\",\",\"]]",
-    "[[\"token\",\"|\"],[\"token\",\"json\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"token\",\"{\"],[\"string\",\"out\"],[\"token\",\":\"],[\"token\",\"passo\"],[\"token\",\".\"],[\"token\",\"out\"],[\"token\",\",\"]]"
+    "[[\"token\",\"|\"],[\"token\",\"json\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"token\",\"{\"],[\"string\",\"out\"],[\"token\",\":\"],[\"token\",\"passo\"],[\"token\",\".\"],[\"token\",\"out\"],[\"token\",\",\"]]",
+    "[[\"token\",\",\"],[\"token\",\"json\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"token\",\"{\"],[\"string\",\"out\"],[\"token\",\":\"],[\"token\",\"passo\"],[\"token\",\".\"],[\"token\",\"out\"],[\"token\",\",\"]]",
+    "[[\"token\",\".\"],[\"token\",\"parti_scartate_make_valid\"],[\"token\",\"{\"],[\"token\",\"documento\"],[\"token\",\"[\"],[\"string\",\"losses\"],[\"token\",\"]\"],[\"token\",\"=\"],[\"token\",\"json\"],[\"token\",\"!\"],[\"token\",\"(\"]]",
+    "[[\"token\",\"=\"],[\"token\",\"json\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"token\",\"{\"],[\"string\",\"make_valid_dimension_discarded\"],[\"token\",\":\"],[\"token\",\"perse\"],[\"token\",\"}\"],[\"token\",\")\"],[\"token\",\";\"]]"
   ],
   "crates/plenora-cli/src/argomenti.rs": [
     "[[\"token\",\",\"],[\"token\",\"]\"],[\"token\",\",\"],[\"token\",\"&\"],[\"token\",\"[\"],[\"string\",\"--input\"],[\"token\",\",\"],[\"string\",\"--output\"],[\"token\",\"]\"],[\"token\",\",\"],[\"token\",\")\"]]",
@@ -66,7 +69,8 @@
     "[[\"token\",\"colonne\"],[\"token\",\",\"],[\"string\",\"artifact\"],[\"token\",\":\"],[\"token\",\"{\"],[\"string\",\"content_type\"],[\"token\",\":\"],[\"token\",\"pronto\"],[\"token\",\".\"],[\"token\",\"destinazione\"],[\"token\",\".\"]]",
     "[[\"token\",\"{\"],[\"string\",\"schema_version\"],[\"token\",\":\"],[\"token\",\"1\"],[\"token\",\",\"],[\"string\",\"outputs\"],[\"token\",\":\"],[\"token\",\"outputs\"],[\"token\",\",\"],[\"string\",\"steps\"],[\"token\",\":\"]]",
     "[[\"token\",\"{\"],[\"token\",\"json\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"token\",\"{\"],[\"string\",\"name\"],[\"token\",\":\"],[\"token\",\"pronto\"],[\"token\",\".\"],[\"token\",\"destinazione\"],[\"token\",\".\"]]",
-    "[[\"token\",\"{\"],[\"token\",\"json\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"token\",\"{\"],[\"string\",\"out\"],[\"token\",\":\"],[\"token\",\"passo\"],[\"token\",\".\"],[\"token\",\"out\"],[\"token\",\",\"]]"
+    "[[\"token\",\"{\"],[\"token\",\"json\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"token\",\"{\"],[\"string\",\"out\"],[\"token\",\":\"],[\"token\",\"passo\"],[\"token\",\".\"],[\"token\",\"out\"],[\"token\",\",\"]]",
+    "[[\"token\",\",\"],[\"token\",\"json\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"token\",\"{\"],[\"string\",\"out\"],[\"token\",\":\"],[\"token\",\"passo\"],[\"token\",\".\"],[\"token\",\"out\"],[\"token\",\",\"]]"
   ],
   "crates/plenora-cli/src/capacita.rs": [
     "[[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{ARTEFATTO_PYTHON} / {IMPORT_PYTHON}\"],[\"token\",\")\"],[\"token\",\",\"],[\"string\",\"discovery\"],[\"token\",\":\"],[\"token\",\"SCOPERTA_PYTHON\"],[\"token\",\",\"],[\"string\",\"bindings\"],[\"token\",\":\"]]",
@@ -1022,7 +1026,9 @@
     "[[\"token\",\";\"],[\"token\",\"validate_geometries\"],[\"token\",\"(\"],[\"token\",\"right\"],[\"token\",\",\"],[\"string\",\"right\"],[\"token\",\")\"],[\"token\",\"?\"],[\"token\",\";\"],[\"token\",\"}\"],[\"token\",\"let\"]]",
     "[[\"token\",\"CALCOLO_NON_CONCLUSO\"],[\"token\",\":\"],[\"token\",\"&\"],[\"token\",\"str\"],[\"token\",\"=\"],[\"string\",\"CalcoloNonConcluso\"],[\"token\",\";\"],[\"token\",\"fn\"],[\"token\",\"impronta\"],[\"token\",\"(\"],[\"token\",\"esito\"]]",
     "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{altro:?}\"],[\"token\",\")\"]]",
-    "[[\"token\",\"{\"],[\"token\",\"validate_geometries\"],[\"token\",\"(\"],[\"token\",\"left\"],[\"token\",\",\"],[\"string\",\"left\"],[\"token\",\")\"],[\"token\",\"?\"],[\"token\",\";\"],[\"token\",\"validate_geometries\"],[\"token\",\"(\"]]"
+    "[[\"token\",\"{\"],[\"token\",\"validate_geometries\"],[\"token\",\"(\"],[\"token\",\"left\"],[\"token\",\",\"],[\"string\",\"left\"],[\"token\",\")\"],[\"token\",\"?\"],[\"token\",\";\"],[\"token\",\"validate_geometries\"],[\"token\",\"(\"]]",
+    "[[\"token\",\"usable_right\"],[\"token\",\")\"],[\"token\",\".\"],[\"token\",\"expect\"],[\"token\",\"(\"],[\"string\",\"indice\"],[\"token\",\")\"],[\"token\",\";\"],[\"token\",\"let\"],[\"token\",\"sinistra\"],[\"token\",\"=\"]]",
+    "[[\"token\",\"usable\"],[\"token\",\")\"],[\"token\",\".\"],[\"token\",\"expect\"],[\"token\",\"(\"],[\"string\",\"indice\"],[\"token\",\")\"],[\"token\",\";\"],[\"token\",\"assert\"],[\"token\",\"!\"],[\"token\",\"(\"]]"
   ],
   "crates/plenora-kernels-geo/src/analyze/dispatch.rs": [
     "[[\"string\",\"geo.line_merge\"],[\"token\",\",\"],[\"token\",\"fields\"],[\"token\",\")\"],[\"token\",\"}\"],[\"string\",\"geo.collect\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"],[\"token\",\"validate_requirement\"],[\"token\",\"(\"]]",
@@ -1161,7 +1167,16 @@
     "[[\"token\",\"}\"],[\"string\",\"geo.area\"],[\"token\",\"|\"],[\"string\",\"geo.length\"],[\"token\",\"|\"],[\"string\",\"geo.perimeter\"],[\"token\",\"|\"],[\"string\",\"geo.geodesic_line_length\"],[\"token\",\"|\"],[\"string\",\"geo.geodesic_area\"],[\"token\",\"=\"]]",
     "[[\"token\",\"}\"],[\"string\",\"geo.dissolve\"],[\"token\",\"|\"],[\"string\",\"geo.line_builder\"],[\"token\",\"|\"],[\"string\",\"geo.polygon_builder\"],[\"token\",\"|\"],[\"string\",\"geo.line_merge\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"]]",
     "[[\"token\",\"}\"],[\"string\",\"geo.distance\"],[\"token\",\"|\"],[\"string\",\"geo.hausdorff_distance\"],[\"token\",\"|\"],[\"string\",\"geo.frechet_distance\"],[\"token\",\"|\"],[\"string\",\"geo.haversine_distance\"],[\"token\",\"|\"],[\"string\",\"geo.geodesic_distance\"],[\"token\",\"|\"]]",
-    "[[\"token\",\"}\"],[\"token\",\")\"],[\"token\",\",\"],[\"string\",\"geo.simplify\"],[\"token\",\"|\"],[\"string\",\"geo.affine_transform\"],[\"token\",\"|\"],[\"string\",\"geo.translate\"],[\"token\",\"|\"],[\"string\",\"geo.scale\"],[\"token\",\"|\"]]"
+    "[[\"token\",\"}\"],[\"token\",\")\"],[\"token\",\",\"],[\"string\",\"geo.simplify\"],[\"token\",\"|\"],[\"string\",\"geo.affine_transform\"],[\"token\",\"|\"],[\"string\",\"geo.translate\"],[\"token\",\"|\"],[\"string\",\"geo.scale\"],[\"token\",\"|\"]]",
+    "[[\"token\",\"{\"],[\"string\",\"geo.centroid\"],[\"token\",\"|\"],[\"string\",\"geo.convex_hull\"],[\"token\",\"|\"],[\"string\",\"geo.envelope\"],[\"token\",\"|\"],[\"string\",\"geo.boundary\"],[\"token\",\"|\"],[\"string\",\"geo.point_on_surface\"],[\"token\",\"=\"]]",
+    "[[\"token\",\"|\"],[\"string\",\"geo.convex_hull\"],[\"token\",\"|\"],[\"string\",\"geo.envelope\"],[\"token\",\"|\"],[\"string\",\"geo.boundary\"],[\"token\",\"|\"],[\"string\",\"geo.point_on_surface\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"]]",
+    "[[\"token\",\"|\"],[\"string\",\"geo.envelope\"],[\"token\",\"|\"],[\"string\",\"geo.boundary\"],[\"token\",\"|\"],[\"string\",\"geo.point_on_surface\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"],[\"token\",\"let\"],[\"token\",\"_\"]]",
+    "[[\"token\",\"config\"],[\"token\",\")\"],[\"token\",\"?\"],[\"token\",\";\"],[\"token\",\"}\"],[\"string\",\"geo.make_valid\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"],[\"token\",\"let\"],[\"token\",\"_\"]]",
+    "[[\"token\",\"geometry\"],[\"token\",\",\"],[\"token\",\"fields\"],[\"token\",\")\"],[\"token\",\"}\"],[\"string\",\"geo.dissolve\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"],[\"token\",\"validate_requirement\"],[\"token\",\"(\"]]",
+    "[[\"token\",\"config\"],[\"token\",\",\"],[\"token\",\"fields\"],[\"token\",\")\"],[\"token\",\"}\"],[\"string\",\"geo.line_builder\"],[\"token\",\"|\"],[\"string\",\"geo.polygon_builder\"],[\"token\",\"|\"],[\"string\",\"geo.line_merge\"],[\"token\",\"=\"]]",
+    "[[\"token\",\"fields\"],[\"token\",\")\"],[\"token\",\"}\"],[\"string\",\"geo.line_builder\"],[\"token\",\"|\"],[\"string\",\"geo.polygon_builder\"],[\"token\",\"|\"],[\"string\",\"geo.line_merge\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"]]",
+    "[[\"token\",\"}\"],[\"string\",\"geo.line_builder\"],[\"token\",\"|\"],[\"string\",\"geo.polygon_builder\"],[\"token\",\"|\"],[\"string\",\"geo.line_merge\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"],[\"token\",\"let\"],[\"token\",\"_\"]]",
+    "[[\"token\",\",\"],[\"token\",\"allocator\"],[\"token\",\",\"],[\"token\",\")\"],[\"token\",\"}\"],[\"string\",\"geo.nearest\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"],[\"token\",\"let\"],[\"token\",\"parsed\"]]"
   ],
   "crates/plenora-kernels-geo/src/analyze/helpers.rs": [
     "[[\"token\",\"(\"],[\"token\",\"invalid_param\"],[\"token\",\"(\"],[\"token\",\"op\"],[\"token\",\",\"],[\"string\",\"output_column\"],[\"token\",\",\"],[\"string\",\"non deve essere vuoto\"],[\"token\",\")\"],[\"token\",\")\"],[\"token\",\"}\"]]",
@@ -1489,7 +1504,8 @@
     "[[\"token\",\";\"],[\"token\",\"validate\"],[\"token\",\"(\"],[\"token\",\"right\"],[\"token\",\",\"],[\"string\",\"right\"],[\"token\",\")\"],[\"token\",\"?\"],[\"token\",\";\"],[\"token\",\"relate_matrix\"],[\"token\",\"(\"]]",
     "[[\"token\",\"[\"],[\"token\",\"serde\"],[\"token\",\"(\"],[\"token\",\"rename_all\"],[\"token\",\"=\"],[\"string\",\"snake_case\"],[\"token\",\")\"],[\"token\",\"]\"],[\"token\",\"pub\"],[\"token\",\"enum\"],[\"token\",\"SpatialPredicate\"]]",
     "[[\"token\",\"{\"],[\"token\",\"validate\"],[\"token\",\"(\"],[\"token\",\"left\"],[\"token\",\",\"],[\"string\",\"left\"],[\"token\",\")\"],[\"token\",\"?\"],[\"token\",\";\"],[\"token\",\"validate\"],[\"token\",\"(\"]]",
-    "[[\"token\",\",\"],[\"token\",\"#\"],[\"token\",\"[\"],[\"token\",\"error\"],[\"token\",\"(\"],[\"string\",\"GEOMETRY_ACCURACY_UNPROVEN\"],[\"token\",\")\"],[\"token\",\"]\"],[\"token\",\"AccuracyUnproven\"],[\"token\",\",\"],[\"token\",\"#\"]]"
+    "[[\"token\",\",\"],[\"token\",\"#\"],[\"token\",\"[\"],[\"token\",\"error\"],[\"token\",\"(\"],[\"string\",\"GEOMETRY_ACCURACY_UNPROVEN\"],[\"token\",\")\"],[\"token\",\"]\"],[\"token\",\"AccuracyUnproven\"],[\"token\",\",\"],[\"token\",\"#\"]]",
+    "[[\"token\",\"Self\"],[\"token\",\":\"],[\"token\",\":\"],[\"token\",\"CalcoloNonConcluso\"],[\"token\",\"(\"],[\"string\",\"checkpoint\"],[\"token\",\")\"],[\"token\",\",\"],[\"token\",\"}\"],[\"token\",\"}\"],[\"token\",\"}\"]]"
   ],
   "crates/plenora-kernels-geo/src/predicates/arrangement.rs": [
     "[[\"token\",\";\"],[\"token\",\"a\"],[\"token\",\".\"],[\"token\",\"validate_rings\"],[\"token\",\"(\"],[\"string\",\"left\"],[\"token\",\",\"],[\"token\",\"work\"],[\"token\",\")\"],[\"token\",\"?\"],[\"token\",\";\"]]",
@@ -2301,7 +2317,8 @@
     "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"tabella `{nome}` fornita due volte\"],[\"token\",\")\"]]",
     "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"tabella `{nome}` non dichiarata tra gli input del piano\"],[\"token\",\")\"]]",
     "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: byte vivi con l'output {con_uscita} oltre il budget {budget} \\\\\\n                     (max_governed_memory_bytes)\"],[\"token\",\")\"]]",
-    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: previsti {byte_previsti} byte oltre i {residenti} residenti, \\\\\\n                     oltre il budget {budget} (max_governed_memory_bytes)\"],[\"token\",\")\"]]"
+    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: previsti {byte_previsti} byte oltre i {residenti} residenti, \\\\\\n                     oltre il budget {budget} (max_governed_memory_bytes)\"],[\"token\",\")\"]]",
+    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"prima del passo `{}` ({})\"],[\"token\",\",\"],[\"token\",\"passo\"],[\"token\",\".\"],[\"token\",\"out\"],[\"token\",\",\"],[\"token\",\"passo\"],[\"token\",\".\"],[\"token\",\"descrittore\"],[\"token\",\".\"],[\"token\",\"id\"],[\"token\",\")\"]]"
   ],
   "crates/plenora-pipeline/src/geo/binari.rs": [
     "[[\"token\",\"(\"],[\"token\",\")\"],[\"token\",\"?\"],[\"token\",\")\"],[\"token\",\",\"],[\"string\",\"geo.overlay\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"],[\"token\",\"let\"],[\"token\",\"letta\"]]",
@@ -2319,7 +2336,8 @@
     "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: posizione oltre le righe\"],[\"token\",\")\"]]",
     "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: {superato}\"],[\"token\",\")\"]]",
     "[[\"token\",\"letta\"],[\"token\",\".\"],[\"token\",\"predicate\"],[\"token\",\")\"],[\"token\",\"}\"],[\"string\",\"geo.nearest\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"],[\"token\",\"let\"],[\"token\",\"letta\"]]",
-    "[[\"token\",\"tetto\"],[\"token\",\")\"],[\"token\",\",\"],[\"token\",\"}\"],[\"token\",\"}\"],[\"string\",\"geo.within\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"Self\"],[\"token\",\":\"],[\"token\",\":\"]]"
+    "[[\"token\",\"tetto\"],[\"token\",\")\"],[\"token\",\",\"],[\"token\",\"}\"],[\"token\",\"}\"],[\"string\",\"geo.within\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"Self\"],[\"token\",\":\"],[\"token\",\":\"]]",
+    "[[\"token\",\"Unione\"],[\"token\",\"(\"],[\"token\",\"letta\"],[\"token\",\")\"],[\"token\",\"}\"],[\"string\",\"geo.nearest\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"],[\"token\",\"let\"],[\"token\",\"letta\"]]"
   ],
   "crates/plenora-pipeline/src/geo/collettivi.rs": [
     "[[\"token\",\"(\"],[\"token\",\")\"],[\"token\",\"?\"],[\"token\",\")\"],[\"token\",\",\"],[\"string\",\"geo.dissolve\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"Self\"],[\"token\",\":\"],[\"token\",\":\"]]",
@@ -2356,7 +2374,10 @@
     "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: posizione oltre le righe\"],[\"token\",\")\"]]",
     "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: riga non rappresentabile\"],[\"token\",\")\"]]",
     "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: righe non rappresentabili\"],[\"token\",\")\"]]",
-    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: righe prodotte oltre il limite {righe_massime} dell'arco\"],[\"token\",\")\"]]"
+    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: righe prodotte oltre il limite {righe_massime} dell'arco\"],[\"token\",\")\"]]",
+    "[[\"token\",\")\"],[\"token\",\"?\"],[\"token\",\",\"],[\"token\",\"}\"],[\"token\",\"}\"],[\"string\",\"geo.make_valid\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"],[\"token\",\"let\"],[\"token\",\"letta\"]]",
+    "[[\"token\",\"unwrap_or_default\"],[\"token\",\"(\"],[\"token\",\")\"],[\"token\",\")\"],[\"token\",\"}\"],[\"string\",\"geo.dissolve\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"{\"],[\"token\",\"let\"],[\"token\",\"parsed\"]]",
+    "[[\"token\",\"parsed\"],[\"token\",\",\"],[\"token\",\"limits\"],[\"token\",\")\"],[\"token\",\"}\"],[\"string\",\"geo.line_builder\"],[\"token\",\"=\"],[\"token\",\">\"],[\"token\",\"Self\"],[\"token\",\":\"],[\"token\",\":\"]]"
   ],
   "crates/plenora-pipeline/src/geo/mod.rs": [
     "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: colonna geometria assente dallo schema\"],[\"token\",\")\"]]",
@@ -2522,5 +2543,40 @@
     "[[\"token\",\"&\"],[\"token\",\"'\"],[\"token\",\"static\"],[\"token\",\"str\"],[\"token\",\"=\"],[\"string\",\"shortest_geodesic\"],[\"token\",\";\"],[\"token\",\"pub\"],[\"token\",\"const\"],[\"token\",\"UNIT\"],[\"token\",\":\"]]",
     "[[\"token\",\"&\"],[\"token\",\"'\"],[\"token\",\"static\"],[\"token\",\"str\"],[\"token\",\"=\"],[\"string\",\"metre\"],[\"token\",\";\"],[\"token\",\"pub\"],[\"token\",\"const\"],[\"token\",\"OUTPUT_MODEL\"],[\"token\",\":\"]]",
     "[[\"token\",\"&\"],[\"token\",\"'\"],[\"token\",\"static\"],[\"token\",\"str\"],[\"token\",\"=\"],[\"string\",\"linear_lonlat\"],[\"token\",\";\"],[\"token\",\"}\"],[\"token\",\"#\"],[\"token\",\"[\"],[\"token\",\"derive\"]]"
+  ],
+  "crates/plenora-core/src/avanzamento.rs": [
+    "[[\"token\",\"str\"],[\"token\",\"]\"],[\"token\",\"=\"],[\"token\",\"&\"],[\"token\",\"[\"],[\"string\",\"geo.affine_transform\"],[\"token\",\",\"],[\"string\",\"geo.area\"],[\"token\",\",\"],[\"string\",\"geo.bearing\"],[\"token\",\",\"]]",
+    "[[\"token\",\"=\"],[\"token\",\"&\"],[\"token\",\"[\"],[\"string\",\"geo.affine_transform\"],[\"token\",\",\"],[\"string\",\"geo.area\"],[\"token\",\",\"],[\"string\",\"geo.bearing\"],[\"token\",\",\"],[\"string\",\"geo.boundary\"],[\"token\",\",\"]]",
+    "[[\"token\",\"[\"],[\"string\",\"geo.affine_transform\"],[\"token\",\",\"],[\"string\",\"geo.area\"],[\"token\",\",\"],[\"string\",\"geo.bearing\"],[\"token\",\",\"],[\"string\",\"geo.boundary\"],[\"token\",\",\"],[\"string\",\"geo.bounds_extractor\"],[\"token\",\",\"]]"
+  ],
+  "crates/plenora-kernels-geo/src/analyze/producers.rs": [
+    "[[\"token\",\":\"],[\"token\",\"json\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"token\",\"{\"],[\"string\",\"group_by\"],[\"token\",\":\"],[\"token\",\"parsed\"],[\"token\",\".\"],[\"token\",\"group_by\"],[\"token\",\"}\"]]",
+    "[[\"token\",\":\"],[\"token\",\"json\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"token\",\"{\"],[\"string\",\"group_by\"],[\"token\",\":\"],[\"token\",\"keys\"],[\"token\",\",\"],[\"string\",\"aggregations\"],[\"token\",\":\"]]",
+    "[[\"token\",\"{\"],[\"string\",\"group_by\"],[\"token\",\":\"],[\"token\",\"keys\"],[\"token\",\",\"],[\"string\",\"aggregations\"],[\"token\",\":\"],[\"token\",\"config\"],[\"token\",\"[\"],[\"string\",\"aggregations\"],[\"token\",\"]\"]]",
+    "[[\"token\",\",\"],[\"string\",\"aggregations\"],[\"token\",\":\"],[\"token\",\"config\"],[\"token\",\"[\"],[\"string\",\"aggregations\"],[\"token\",\"]\"],[\"token\",\"}\"],[\"token\",\")\"],[\"token\",\",\"],[\"token\",\"allocator\"]]"
+  ],
+  "crates/plenora-kernels-geo/src/dissolve.rs": [
+    "[[\"token\",\"{\"],[\"token\",\"let\"],[\"token\",\"mut\"],[\"token\",\"name\"],[\"token\",\"=\"],[\"string\",\"__plenora_dissolve_group\"],[\"token\",\".\"],[\"token\",\"to_owned\"],[\"token\",\"(\"],[\"token\",\")\"],[\"token\",\";\"]]",
+    "[[\"token\",\"}\"],[\"token\",\"else\"],[\"token\",\"{\"],[\"token\",\"gruppi_in_ordine\"],[\"token\",\"(\"],[\"string\",\"geo.dissolve\"],[\"token\",\",\"],[\"token\",\"batch\"],[\"token\",\",\"],[\"token\",\"&\"],[\"token\",\"keys\"]]",
+    "[[\"token\",\"from\"],[\"token\",\"(\"],[\"token\",\"vec\"],[\"token\",\"!\"],[\"token\",\"[\"],[\"string\",\"\"],[\"token\",\"]\"],[\"token\",\")\"],[\"token\",\")\"],[\"token\",\"}\"],[\"token\",\"_\"]]",
+    "[[\"token\",\"INDICE\"],[\"token\",\":\"],[\"token\",\"&\"],[\"token\",\"str\"],[\"token\",\"=\"],[\"string\",\"__plenora_riga\"],[\"token\",\";\"],[\"token\",\"let\"],[\"token\",\"mut\"],[\"token\",\"campi\"],[\"token\",\"=\"]]",
+    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: colonna chiave oltre lo schema\"],[\"token\",\")\"]]",
+    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"k{posizione}\"],[\"token\",\")\"]]",
+    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: righe non rappresentabili\"],[\"token\",\")\"]]",
+    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: indice di riga non UInt64\"],[\"token\",\")\"]]",
+    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{op}: riga non rappresentabile\"],[\"token\",\")\"]]",
+    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"geo.dissolve: {error}\"],[\"token\",\")\"]]"
+  ],
+  "crates/plenora-kernels-geo/src/rust_backend/mantieni.rs": [
+    "[[\"token\",\"[\"],[\"token\",\"serde\"],[\"token\",\"(\"],[\"token\",\"rename_all\"],[\"token\",\"=\"],[\"string\",\"snake_case\"],[\"token\",\")\"],[\"token\",\"]\"],[\"token\",\"pub\"],[\"token\",\"enum\"],[\"token\",\"Mantieni\"]]"
+  ],
+  "crates/plenora-kernels-geo/src/sjoin.rs": [
+    "[[\"token\",\";\"],[\"token\",\"names\"],[\"token\",\".\"],[\"token\",\"insert\"],[\"token\",\"(\"],[\"string\",\"__right_index\"],[\"token\",\".\"],[\"token\",\"into\"],[\"token\",\"(\"],[\"token\",\")\"],[\"token\",\")\"]]",
+    "[[\"token\",\"(\"],[\"token\",\")\"],[\"token\",\".\"],[\"token\",\"unwrap_or\"],[\"token\",\"(\"],[\"string\",\"_right\"],[\"token\",\")\"],[\"token\",\")\"],[\"token\",\"}\"],[\"token\",\"else\"],[\"token\",\"{\"]]",
+    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"{}{}{}\"],[\"token\",\",\"],[\"token\",\"config\"],[\"token\",\".\"],[\"token\",\"right_prefix\"],[\"token\",\".\"],[\"token\",\"as_deref\"],[\"token\",\"(\"],[\"token\",\")\"],[\"token\",\".\"],[\"token\",\"unwrap_or\"],[\"token\",\"(\"],[\"string\",\"\"],[\"token\",\")\"],[\"token\",\",\"],[\"token\",\"field\"],[\"token\",\".\"],[\"token\",\"name\"],[\"token\",\"(\"],[\"token\",\")\"],[\"token\",\",\"],[\"token\",\"config\"],[\"token\",\".\"],[\"token\",\"right_suffix\"],[\"token\",\".\"],[\"token\",\"as_deref\"],[\"token\",\"(\"],[\"token\",\")\"],[\"token\",\".\"],[\"token\",\"unwrap_or\"],[\"token\",\"(\"],[\"string\",\"_right\"],[\"token\",\")\"],[\"token\",\")\"]]",
+    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"geo.sjoin: {error}\"],[\"token\",\")\"]]"
+  ],
+  "crates/plenora-kernels-geo/src/sjoin/distanza.rs": [
+    "[[\"token\",\"format\"],[\"token\",\"!\"],[\"token\",\"(\"],[\"string\",\"geo.sjoin dwithin: {error}\"],[\"token\",\")\"]]"
   ]
 }

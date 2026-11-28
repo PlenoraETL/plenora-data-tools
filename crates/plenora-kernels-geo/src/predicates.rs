@@ -466,6 +466,7 @@ impl From<plenora_core::avanzamento::Interruzione> for PredicateError {
     }
 }
 
+#[deny(clippy::disallowed_methods)]
 #[cfg(test)]
 mod tests {
     use super::*;

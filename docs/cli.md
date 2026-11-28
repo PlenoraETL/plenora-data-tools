@@ -370,10 +370,11 @@ non modificano le campagne Rust di questo repository.
   (mandare Ctrl-C a un sottoprocesso vorrebbe FFI). Un secondo Ctrl-C non
   interrompe di più: il processo finisce al controllo successivo.
   *Rientro*: un test d'integrazione Unix che manda SIGTERM al sottoprocesso.
-- **Controlli fra le fasi, mai dentro.** Scadenza e annullamento si
-  controllano fra letture, passi e scritture ([«Limiti dichiarati del
-  runner»](runner.md#limiti-dichiarati-del-runner)): la lettura di un file grande o
-  un passo lungo finiscono anche oltre la scadenza.
+- **Interruzione cooperativa.** Scadenza e annullamento si controllano
+  fra letture e scritture e anche nelle scansioni strumentate dei kernel
+  ([«Limiti dichiarati del runner»](runner.md#limiti-dichiarati-del-runner)).
+  La lettura di un file e le chiamate atomiche alle dipendenze possono
+  terminare oltre la scadenza: non esiste un limite temporale di arresto.
 - **Stdout non scrivibile.**
   *Regola*: CLI 2.0, sezione 4: un documento JSON completo su stdout.
   *Ambito*: ogni comando (`plenora_cli::consegna`).

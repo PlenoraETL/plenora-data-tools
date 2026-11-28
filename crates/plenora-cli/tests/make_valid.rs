@@ -1,4 +1,4 @@
-//! L-D8 sulle superfici JSON e CLI, inclusa la forma additiva del resoconto.
+//! make_valid sulle superfici JSON e CLI, inclusa la forma additiva del resoconto.
 mod comune;
 #[path = "comune/qualifica_415.rs"]
 #[allow(dead_code)]

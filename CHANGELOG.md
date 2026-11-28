@@ -14,7 +14,7 @@ la cui versione non ha qui una voce datata.
 
 ### Aggiunte
 
-- L-D8: `geo.make_valid` accetta `mantieni: "tipo_ingresso"` nella config
+- `geo.make_valid` accetta `mantieni: "tipo_ingresso"` nella config
   del piano JSON, anche tramite CLI e SDK Python: conserva solo le parti
   della dimensione d'ingresso, con tipo semplice per una parte e Multi
   per zero o piu' parti. Nelle collezioni d'ingresso vale la dimensione
@@ -37,7 +37,7 @@ la cui versione non ha qui una voce datata.
   contratti adottati del repository; nessuna migrazione di `make_valid`
   sul noder, solo filtro successivo alla riparazione attuale.
 
-- L-D1: checkpoint cooperativo comune ai kernel tabellari e geometrici e
+- checkpoint cooperativo comune ai kernel tabellari e geometrici e
   ai passi di preparazione e materializzazione della pipeline. Il registro
   statico dei kernel controllati e' confrontato con il catalogo completo
   da un test che fallisce per ogni omissione. Le visite a righe, geometrie,
@@ -55,7 +55,7 @@ la cui versione non ha qui una voce datata.
   non e' un limite temporale alla singola geometria. L'avanzamento conta
   visite ripetute, non righe uniche ne' percentuali.
 
-- L-D2: `geo.dissolve` accetta `group_by` e `aggregations`, con le funzioni
+- `geo.dissolve` accetta `group_by` e `aggregations`, con le funzioni
   di `table.aggregate`. Chiavi in ordine naturale; un solo gruppo senza
   chiavi, anche sul vuoto (geometria null, conteggi zero, concat vuota,
   altri aggregati null). Le geometrie null non partecipano all'unione ma
@@ -66,7 +66,7 @@ la cui versione non ha qui una voce datata.
   con prove Python di esecuzione e rifiuti tipizzati; schema locale `schemas/dissolve.schema.json` della CLI.
   Il resoconto conserva i conteggi di righe in ingresso e in uscita.
 
-- L-D3: `geo.sjoin` estende i sei predicati esistenti con `dwithin` e
+- `geo.sjoin` estende i sei predicati esistenti con `dwithin` e
   `distance` finita non negativa, inclusiva e nelle unita' planari del CRS.
   Il confronto usa interi esatti per binary64, senza arrotondare la soglia.
   `join_type` ammette `inner` (default) e `left`; `duplicates` ammette `all`

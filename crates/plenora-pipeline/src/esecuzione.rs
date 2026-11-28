@@ -112,9 +112,9 @@ pub struct ReportPasso {
 /// Interruzione cooperativa di [`PipelineValidata::run_interrompibile`]: una
 /// scadenza assoluta e un segnale di annullamento, entrambi facoltativi.
 ///
-/// Il runner li controlla prima di ogni passo e prima di consegnare gli
-/// output, mai durante un kernel: un passo lungo finisce anche oltre la
-/// scadenza, e l'errore arriva al controllo successivo (limite dichiarato
+/// Il runner li controlla prima di ogni passo, nelle scansioni strumentate
+/// dei kernel e prima di consegnare gli output. Le chiamate atomiche alle
+/// dipendenze terminano prima del controllo successivo (limite dichiarato
 /// in docs/runner.md, «Scadenza e annullamento»). La scadenza prevale
 /// sull'annullamento quando valgono entrambi.
 #[derive(Clone, Debug, Default)]
@@ -611,7 +611,12 @@ impl PipelineValidata {
             interruzione.scadenza,
             interruzione.annullamento.clone(),
             None,
-            || self.run_con_avanzamento_impl(tables, interruzione, osservatore),
+            || {
+                for (_, batch_arrow) in &tables {
+                    plenora_core::valida_arrow::batch(batch_arrow)?;
+                }
+                self.run_con_avanzamento_impl(tables, interruzione, osservatore)
+            },
         )
     }
 
@@ -623,9 +628,6 @@ impl PipelineValidata {
         interruzione: &Interruzione,
         osservatore: Option<plenora_core::avanzamento::Osservatore>,
     ) -> Result<Esito> {
-        for (_, batch_arrow) in &tables {
-            plenora_core::valida_arrow::batch(batch_arrow)?;
-        }
         let budget = self.limiti.max_governed_memory_bytes;
         // Input: esattamente quelli dichiarati, con lo schema validato.
         let mut vivi: BTreeMap<String, RecordBatch> = BTreeMap::new();

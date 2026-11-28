@@ -196,6 +196,7 @@ pub fn gruppi_in_ordine(
     batch: &RecordBatch,
     chiavi: &[usize],
 ) -> Result<Vec<Vec<usize>>> {
+    plenora_core::valida_arrow::batch(batch)?;
     const INDICE: &str = "__plenora_riga";
     let mut campi = Vec::with_capacity(chiavi.len() + 1);
     let mut colonne: Vec<ArrayRef> = Vec::with_capacity(chiavi.len() + 1);

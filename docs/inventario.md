@@ -12,13 +12,13 @@ esegue.
 
 | crate | versione | descrizione |
 | --- | --- | --- |
-| `plenora-cli` | 6.1.0 | CLI pubblica `plenora-data` di plenora-data-tools2 (CLI 2.0 di plenora-contracts) e la sua superficie Rust |
-| `plenora-core` | 6.1.0 | Fondamenta condivise di plenora-data-tools2: re-export Arrow, errori, limiti, catalogo, CRS |
-| `plenora-data-py` | 6.1.0 | SDK Python `plenora-data` di plenora-data-tools2: il modulo nativo PyO3 `plenora_data._native` |
-| `plenora-io` | 6.1.0 | Ingresso e uscita su file: Arrow IPC (file e stream), Parquet e GeoParquet 1.1, scrittura atomica, esecuzione di un piano da file a file |
-| `plenora-kernels-geo` | 6.1.0 | Kernel geografici su geo::Geometry e adapter Arrow GeoArrow-WKB |
-| `plenora-kernels-table` | 6.1.0 | Kernel tabellari puri su RecordBatch |
-| `plenora-pipeline` | 6.1.0 | Runner minimo di pipeline: piano SSA di kernel tabellari e geografici su RecordBatch interi in memoria |
+| `plenora-cli` | 7.0.0 | CLI pubblica `plenora-data` di plenora-data-tools2 (CLI 2.0 di plenora-contracts) e la sua superficie Rust |
+| `plenora-core` | 7.0.0 | Fondamenta condivise di plenora-data-tools2: re-export Arrow, errori, limiti, catalogo, CRS |
+| `plenora-data-py` | 7.0.0 | SDK Python `plenora-data` di plenora-data-tools2: il modulo nativo PyO3 `plenora_data._native` |
+| `plenora-io` | 7.0.0 | Ingresso e uscita su file: Arrow IPC (file e stream), Parquet e GeoParquet 1.1, scrittura atomica, esecuzione di un piano da file a file |
+| `plenora-kernels-geo` | 7.0.0 | Kernel geografici su geo::Geometry e adapter Arrow GeoArrow-WKB |
+| `plenora-kernels-table` | 7.0.0 | Kernel tabellari puri su RecordBatch |
+| `plenora-pipeline` | 7.0.0 | Runner minimo di pipeline: piano SSA di kernel tabellari e geografici su RecordBatch interi in memoria |
 
 ## Catalogo delle operazioni
 
@@ -80,14 +80,14 @@ dalla suite ([«Suite lunga»](../README.md#suite-lunga)).
 
 | crate | unitari | integrazione | totale |
 | --- | --- | --- | --- |
-| `plenora-cli` | 7 | 75 | 82 |
-| `plenora-core` | 214 | 107 | 321 |
+| `plenora-cli` | 7 | 79 | 86 |
+| `plenora-core` | 217 | 107 | 324 |
 | `plenora-data-py` | 0 | 0 | 0 |
 | `plenora-io` | 20 | 268 | 288 |
-| `plenora-kernels-geo` | 876 | 156 | 1032 |
-| `plenora-kernels-table` | 478 | 138 | 616 |
-| `plenora-pipeline` | 17 | 177 | 194 |
-| **totale** | 1612 | 921 | 2533 |
+| `plenora-kernels-geo` | 894 | 156 | 1050 |
+| `plenora-kernels-table` | 479 | 138 | 617 |
+| `plenora-pipeline` | 17 | 186 | 203 |
+| **totale** | 1634 | 934 | 2568 |
 
 ### Prove Python dell'SDK
 
@@ -100,11 +100,12 @@ che gira sul wheel installato (`scripts/verifica_sdk_python.py`): il
 | `crates/plenora-data-py/python/tests/test_arrow_import.py` | 9 |
 | `crates/plenora-data-py/python/tests/test_controlli.py` | 24 |
 | `crates/plenora-data-py/python/tests/test_errori.py` | 12 |
+| `crates/plenora-data-py/python/tests/test_geo_dissolve_sjoin.py` | 5 |
 | `crates/plenora-data-py/python/tests/test_operazioni.py` | 15 |
 | `crates/plenora-data-py/python/tests/test_qualifica_415.py` | 4 |
 | `crates/plenora-data-py/python/tests/test_struct_bitmap.py` | 3 |
 | `crates/plenora-data-py/python/tests/test_superficie.py` | 9 |
-| **totale** | 76 |
+| **totale** | 81 |
 
 ### Prove delle guardie
 

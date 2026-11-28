@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.plenora.dev/data-make-valid-ld8.schema.json",
-  "title": "Estensione additiva L-D8 del resoconto data.run",
+  "title": "Estensione additiva del resoconto data.run",
   "description": "Si applica insieme allo schema del resoconto preesistente, proiettato senza il membro opzionale losses. Le copie dei contratti adottati restano invariate.",
   "type": "object",
   "properties": {

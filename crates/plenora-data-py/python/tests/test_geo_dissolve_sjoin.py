@@ -29,7 +29,7 @@ def piano_geo(op: str, config: dict) -> dict:
 @pytest.fixture
 def schema_piano(contratti: Path):
     """Schemi locali e contratto adottato, senza accessi alla rete."""
-    root = Path(__file__).resolve().parents[4] / "crates" / "plenora-cli" / "schemas"
+    root = contratti.parents[2] / "schemas"
     schemi = [json.loads((contratti / "data-plan-v1.schema.json").read_text(encoding="utf-8"))]
     schemi += [json.loads((root / name).read_text(encoding="utf-8")) for name in
                ("data-run.schema.json", "dissolve.schema.json", "sjoin.schema.json")]
