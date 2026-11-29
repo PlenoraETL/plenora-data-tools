@@ -168,7 +168,7 @@ pub enum PolygonizeError {
     IndexOverflow,
     /// Un segno o un confronto d'area che il filtro in `f64` non decide e
     /// che le coordinate non permettono di calcolare in modo esatto (vedi
-    /// [`super::exact`]). Deviazione dal laboratorio, che decideva comunque.
+    /// [`super::exact`]).
     #[error("coordinate fuori dal dominio dell'aritmetica esatta delle aree")]
     NumericRange,
     /// Un punto di noding arrotondato in `f64` dista da uno dei segmenti che
@@ -1177,9 +1177,7 @@ fn next_half_edge(
 }
 
 /// Orientamento esatto dell'anello chiuso (`Greater` antiorario, `Equal`
-/// solo se degenere). Il laboratorio usava il segno di una somma di Gauss in
-/// `f64`, che su coordinate grandi si annulla per cancellazione: deviazione
-/// dichiarata in `super`.
+/// solo se degenere), con il filtro e il dominio di `super::exact`.
 fn ring_orientation(ring: &[Coord<f64>]) -> Result<Ordering, PolygonizeError> {
     exact::orientamento(ring).map_err(|_| PolygonizeError::NumericRange)
 }

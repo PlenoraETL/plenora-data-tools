@@ -1,11 +1,6 @@
 //! Segno e confronto **esatti** delle aree degli anelli.
 //!
-//! Il laboratorio decideva orientamento e annidamento delle facce dal segno
-//! e dall'ordine di aree calcolate in `f64` senza compensazione: su
-//! coordinate grandi la cancellazione le azzera o le scambia (il quadrato
-//! unitario con vertice in `(2^30, 2^30)` ha area calcolata `0`), e la
-//! faccia spariva fra gli anelli invalidi senza errore. Qui ogni decisione
-//! passa da due stadi:
+//! Orientamento e annidamento delle facce passano da due stadi:
 //!
 //! 1. **filtro**: la somma di Gauss in `f64` con un limite d'errore
 //!    dimostrato; se il valore supera il limite, il suo segno e' quello vero;

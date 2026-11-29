@@ -9,11 +9,9 @@
 //! nell'ambiente ([`verifica_ambiente`]). Un piano che passa non fallisce in
 //! esecuzione per un motivo che la validazione poteva vedere.
 //!
-//! I passi 2 e 5 di `validate` di `plenora-engine/src/planner.rs` a
-//! `190c493` sono portati quasi alla lettera: contratti di input con un solo
-//! `FieldAllocator` e rimappatura dei `FieldId` geometrici, `sorted_by`
-//! rifiutato sugli input, analisi per passo. Il controllo di provenance delle
-//! diagnostiche per riga non rifiuta più: decide la base degli indici del
+//! I contratti di input condividono un solo `FieldAllocator`, con rimappatura
+//! dei `FieldId` geometrici; `sorted_by` è rifiutato sugli input. L'analisi
+//! procede per passo e la provenance delle diagnostiche decide la base degli indici del
 //! passo ([`BaseIndici`]). Restano fuori versioni e migrazioni del piano,
 //! isolamento, capability, profilo di publish, `plan_hash` e
 //! `catalog_fingerprint`.
@@ -249,8 +247,7 @@ pub fn geometria_large_binary(campo: &plenora_core::arrow::schema::Field) -> boo
 
 /// Limiti dei kernel tabellari derivati dai limiti effettivi del piano.
 ///
-/// Porting di `limiti_dei_kernel_tabellari` di `plenora-engine/src/prepare.rs`
-/// a `190c493`: `max_rows` è un limite per tabella, ancorato a
+/// `max_rows` è un limite per tabella, ancorato a
 /// `max_input_rows`; `max_columns` e `max_split_columns` sono limiti interni
 /// dei kernel, non del piano. Le conversioni verso `usize` sono fail-closed:
 /// un limite non rappresentabile si rifiuta, non si allarga.
@@ -294,8 +291,7 @@ fn verifica_ambiente(preparato: &PassoPreparato) -> Result<()> {
 /// Numero di input che il runner accetta per l'arietà del catalogo.
 ///
 /// `NAry` (`table.concat`) si esegue col dispatch binario, quindi con
-/// esattamente due input: oltre si rifiuta come faceva `prepare_table` a
-/// `190c493`, prima dell'esecuzione.
+/// esattamente due input: oltre si rifiuta prima dell'esecuzione.
 fn verifica_arieta(descrittore: &OperationDescriptor, ricevuti: usize) -> Result<()> {
     let id = descrittore.id;
     match descrittore.arity {

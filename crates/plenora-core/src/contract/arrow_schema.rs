@@ -59,9 +59,7 @@ fn errore_di_contratto(messaggio: impl Into<String>) -> PlenoraError {
 /// e `Union`, a qualunque profondita' (valori di dictionary, figli di
 /// liste, struct e mappe).
 ///
-/// Arrow 60.1.0 corregge i difetti noti di `concat` sulle run-end e di
-/// `logical_nulls` sulle union. L'aggiornamento di sicurezza non amplia il
-/// contratto: questi tipi restano esclusi finché non sono qualificati su
+/// Questi tipi restano esclusi finché non sono qualificati su
 /// tutti i kernel. Il rifiuto precede lettura e concatenazione dei blocchi.
 /// docs/runner.md, «Limiti dichiarati del runner».
 ///
@@ -279,7 +277,7 @@ pub fn contract_from_arrow_schema(
 ///    solo `srid` non basta: il vocabolario Arrow 1.0 (sezione 4) vuole
 ///    per `declared_unresolved` un identificatore o una definizione, e uno
 ///    stato emesso senza l'uno e l'altra sarebbe uno schema non conforme;
-///    si rifiuta con la regola 5 (prima si accettava);
+///    si rifiuta come dichiarazione contraddittoria;
 /// 2. conflitti decidibili senza risolutore, che danno `DeclaredUnresolved`:
 ///    (2a) solo per input **non dichiarati** (`crs_resolution` assente),
 ///    `crs_id` e `crs_definition` co-presenti, perché il loro accordo non è

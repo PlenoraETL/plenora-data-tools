@@ -293,8 +293,7 @@ impl SommaEsatta {
 
     /// La media, dalla somma esatta: un solo arrotondamento della somma a
     /// double (nessuno fino a 2^53) e la divisione IEEE. `None` senza
-    /// addendi. Non e' la media del vecchio percorso in `f64`, che sommava
-    /// arrotondando a ogni passo: `[2^53, 1, -2^53]` dava 0, qui 1/3.
+    /// addendi. Per `[2^53, 1, -2^53]` restituisce 1/3.
     #[must_use]
     pub fn media(&self) -> Option<f64> {
         if self.valori == 0 {

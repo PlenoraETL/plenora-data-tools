@@ -731,10 +731,8 @@ mod prove_della_soglia_scalata {
     use super::*;
     use geo::LineString;
 
-    /// Sul percorso scalato (coordinate oltre `1e150`) l'area si scala con
-    /// il quadrato del fattore: il risultato e' quello delle stesse
-    /// coordinate e della stessa area alla scala naturale. Prima si scalava
-    /// come una distanza, e la soglia valeva `1e150` volte di piu'.
+    /// Sul percorso scalato (coordinate oltre `1e150`) l'area si scala col
+    /// quadrato del fattore, mantenendo il risultato alla scala naturale.
     #[test]
     fn l_area_si_scala_con_il_quadrato() {
         let fattore = 1e152;
@@ -822,11 +820,8 @@ mod tests {
         rect(0.0, 0.0, 4.0, 2.0)
     }
 
-    /// Regressione trovata dal fuzz target `wkt_operations` del progetto
-    /// d'origine.
-    ///
-    /// Poligono valido con `-0.0` accanto a `0.0`: la sweep line di
-    /// `interior_point()` ne viola l'invariante (vedi `point_on_surface`).
+    /// Un poligono valido con `-0.0` accanto a `0.0` esercita l'invariante
+    /// della sweep line di `interior_point()` (vedi `point_on_surface`).
     #[test]
     fn point_on_surface_survives_negative_zero_coordinates() {
         let with_negative_zero = Geometry::Polygon(polygon![

@@ -375,7 +375,7 @@ certificato aggiunge m(phi0). Anche LAEA e stereografica qualificate hanno
 origini ristrette. Senza ulteriori dimostrazioni i casi a 70 gradi restano
 UnsupportedSurface. Non e' implementata una ricomposizione multi-proiezione.
 
-## Integrazione 6.2.0: pubblicazione e verifica
+## Pubblicazione e verifica
 
 Dischi, corridoi e superfici entrano nell'unione molti-a-uno delle booleane
 generali: un solo grafo razionale e una sola pubblicazione, con lo stesso

@@ -62,3 +62,6 @@ Toolchain fissata in `rust-toolchain.toml` (1.98.1).
 
 Il piano e le ricevute dell'esecutore locale sono descritti in
 [README, CI locale derivata dai workflow](README.md#ci-locale-derivata-dai-workflow).
+
+Le corse di qualifica usano `CARGO_INCREMENTAL=0`: le ricevute e i log si
+conservano separatamente dai prodotti di compilazione prima di una pulizia.

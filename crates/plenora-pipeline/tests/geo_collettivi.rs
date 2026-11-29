@@ -774,10 +774,8 @@ fn le_aggregazioni_sono_i_kernel() {
     assert_eq!(di_nuovo, uscita);
 }
 
-/// `collect`: i gruppi escono nell'ordine naturale dei valori tipizzati
-/// delle chiavi (il comparatore di `table.sort`), null in coda. A `190c493`
-/// la chiave testuale metteva la lunghezza in testa come testo: un valore di
-/// 10 caratteri prima di uno di 9, `3` prima di `-5`, `-1` prima di `-10`.
+/// `collect`: gruppi nell'ordine naturale dei valori tipizzati delle chiavi
+/// (comparatore di `table.sort`), null in coda, senza chiavi testuali ausiliarie.
 #[test]
 fn collect_ordina_i_gruppi_per_valore() {
     let base = punti();

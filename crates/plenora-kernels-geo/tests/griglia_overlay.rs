@@ -332,12 +332,10 @@ fn la_griglia_del_buffer_comprende_la_distanza() {
     ));
 }
 
-/// Il `Buffer` di `geo` salta senza errore la componente che la griglia di
-/// `i_overlay` riduce a un punto, anche quando il suo buffer e' grande: una
-/// linea di 0,4 mm accanto a una di 1.300 km perdeva un disco di 10 m (9 m
-/// fuori dal buffer della linea lunga). Ora prima del calcolo una linea
-/// piu' corta di due passi di griglia diventa il suo primo punto, e le parti
-/// si bufferizzano una per una prima dell'unione: il disco c'e' comunque.
+/// Prima del buffer, una linea più corta di due passi di griglia diventa
+/// il suo primo punto; le parti si bufferizzano singolarmente prima dell'unione.
+/// Una linea di 0,4 mm accanto a una di 1.300 km conserva così il disco di 10 m,
+/// anche per i 9 m esterni al buffer della linea lunga.
 #[test]
 fn il_buffer_di_una_componente_minuscola_resta() {
     use geo::Contains as _;

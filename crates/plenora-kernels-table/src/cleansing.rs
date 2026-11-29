@@ -2369,9 +2369,7 @@ mod tests {
         }
     }
 
-    /// Regressione: su una colonna `Int64` un `value` numerico non intero o
-    /// fuori da `i64` valeva come assente e la colonna restava con i suoi
-    /// null, senza errore. Ora si rifiuta anche senza l'analisi.
+    /// Su una colonna `Int64`, un `value` non intero o fuori dominio si rifiuta anche senza analisi.
     #[test]
     fn fill_int_rifiuta_un_numero_non_intero_invece_di_ignorarlo() {
         let array: ArrayRef = Arc::new(Int64Array::from(vec![Some(1), None]));
@@ -2570,10 +2568,7 @@ mod tests {
         }
     }
 
-    /// Le colonne temporali si convertono dal valore nativo, non dal testo
-    /// (regressione: `datetime` su un `Timestamp` falliva su ogni riga,
-    /// perche' il testo RFC 3339 con `+00:00` non era un formato di
-    /// default, e un `Timestamp` in microsecondi non si leggeva affatto).
+    /// Le colonne temporali si convertono dal valore nativo.
     ///
     /// Oracolo: per `str`, `binary_utf8`, `dictionary_utf8` su `Date32` e
     /// `Timestamp(ms)` il percorso testuale di prima (`generic_type_cast_entry`,
@@ -3010,10 +3005,7 @@ mod tests {
         );
     }
 
-    /// Regressione (classe «segni ripetuti»): ogni target numerico rifiuta
-    /// un secondo segno. Il decimale toglieva `-` e poi `+`, e leggeva
-    /// `"-+5"` come -5; interi e float passano dai `parse` della libreria
-    /// standard, che gia' rifiutavano: il test fissa che restino allineati.
+    /// Ogni target numerico rifiuta un secondo segno, anche il decimale.
     #[test]
     fn type_cast_rifiuta_i_segni_ripetuti_su_ogni_target_numerico() {
         let valori = ["-+5", "+-5", "--5", "++5", "-5", "+5"];

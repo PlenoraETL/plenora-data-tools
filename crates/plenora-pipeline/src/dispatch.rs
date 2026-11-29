@@ -1,11 +1,7 @@
 //! Dispatch delle operazioni tabellari: la config tipizzata una volta in
 //! validazione, il kernel chiamato con quella in esecuzione.
 //!
-//! Porting di `prepare_step`, `execute_step` ed `execute_binary` di
-//! `plenora-engine/src/table_engine/executor.rs` a `190c493`, con la forma
-//! allineata all'API corrente dei kernel di
-//! `plenora-memory-lab/operations/table_catalog/src/dispatch.rs`. Il dispatch
-//! e' per id canonico del catalogo: nessun alias, nessun nome legacy.
+//! Il dispatch usa gli id canonici del catalogo, senza alias.
 
 use plenora_core::arrow::array::RecordBatch;
 use plenora_core::arrow::schema::Schema;

@@ -431,11 +431,9 @@ proptest! {
     }
 }
 
-/// Buchi che si toccano in due vertici: il bordo dei
-/// figli della faccia esce dal polygonize in catene aperte, che il
-/// laboratorio scartava, e la faccia perdeva il buco centrale coprendone la
-/// faccia figlia. GEOS: la shell con i tre buchi, piu' il bow-tie diviso,
-/// area `100 - 4 - 4 - 2 + 2 = 92`, nessuna linea.
+/// Buchi che si toccano in due vertici: le catene aperte dei figli si
+/// ricuciono senza coprire il buco centrale. Atteso GEOS: shell con tre
+/// buchi e bow-tie diviso, area `100 - 4 - 4 - 2 + 2 = 92`, nessuna linea.
 #[test]
 fn holes_touching_at_two_vertices_stay_holes() {
     let input = wkt(

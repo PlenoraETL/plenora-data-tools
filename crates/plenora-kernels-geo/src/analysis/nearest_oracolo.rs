@@ -1,9 +1,8 @@
 //! Oracolo di `geo.nearest`: la forza bruta O(n*m) di prima dell'indice
 //! R-tree, copiata alla lettera, confrontata input per input con
 //! [`nearest_matches`] e [`nearest_matches_validated`]. Il confronto e' sui
-//! bit delle distanze (`to_bits`) e sul testo degli errori. Dove la forza
-//! bruta andava in panico dentro `geo`, il contratto chiede
-//! `CalcoloNonConcluso`: il percorso pubblico non deve mai andare in panico.
+//! bit delle distanze (`to_bits`) e sul testo degli errori. I panici di `geo`
+//! devono diventare `CalcoloNonConcluso` nel percorso pubblico.
 
 // Le coordinate di prova sono scritte come `a + k * b`: `mul_add` le
 // renderebbe meno leggibili senza cambiare che cosa si prova.

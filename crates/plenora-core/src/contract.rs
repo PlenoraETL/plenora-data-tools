@@ -1681,9 +1681,7 @@ mod tests {
         assert_eq!(allocator.peek(), FieldId(9));
     }
 
-    /// Regressione: l'ultimo ID rappresentabile si assegna, e osservarlo
-    /// esaurisce lo spazio invece di farlo riconsegnare (il cursore `u32`
-    /// saturava e `alloc` rendeva un ID gia' osservato).
+    /// L'ultimo ID rappresentabile si assegna una volta; osservarlo esaurisce lo spazio.
     #[test]
     fn field_allocator_arriva_a_u32_max_e_non_riconsegna_l_osservato() {
         let mut allocator = FieldAllocator::new(u32::MAX);

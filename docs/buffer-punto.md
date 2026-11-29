@@ -349,7 +349,7 @@ puo' superare il termine quadratico, gia' coperto dal budget numerico.
 Una prova di soglia isola una tolleranza che accetterebbe il vecchio
 certificato e verifica che il nuovo termine imponga il raddoppio di n.
 
-## Integrazione 6.2.0
+## Integrazione nel runner
 
 L'API multipunto usa l'unione molti-a-uno delle booleane generali con un solo
 contesto di lavoro e limiti cumulativi. Tutte le superfici pubblicate, anche

@@ -1445,10 +1445,8 @@ mod tests {
         assert_eq!(ids.values(), &[10, 40]);
     }
 
-    /// Regressione: un risultato intero oltre 2^53 diventava in silenzio il
-    /// double piu' vicino (un altro intero) nella colonna `Float64`. Ora si
-    /// rifiuta, nel kernel e nell'analisi, con la stessa regola; il testo
-    /// resta testo e un intero esatto resta valido.
+    /// Un risultato intero non rappresentabile in `Float64` si rifiuta nel kernel
+    /// e nell'analisi; testo e interi esatti restano validi.
     #[test]
     fn conditional_rifiuta_un_risultato_intero_inesatto() {
         let batch = single_column_batch(

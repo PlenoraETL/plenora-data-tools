@@ -10,9 +10,7 @@
 //! l'analisi dei contratti geo (`crs_requirement`) e il generatore di
 //! `docs/operazioni.md`, che ne riporta i campi nella tabella «dal
 //! catalogo» di ogni operazione. I campi che nessun codice di questo
-//! repository consulta lo dicono nel proprio rustdoc: vengono da
-//! `plenora-data-tools@190c493`, dove li usavano engine e planner, e restano
-//! come dichiarazione.
+//! repository consulta lo dicono nel proprio rustdoc e restano dichiarativi.
 
 /// Famiglia dell'operazione: il prefisso del suo `id`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -50,9 +48,7 @@ pub enum Arity {
 /// Classe di esecuzione: quanto dell'ingresso serve prima di produrre
 /// l'uscita.
 ///
-/// Dichiarazione del progetto d'origine per il planner a segmenti: il
-/// runner di questo repository esegue sempre su tabelle intere e non la
-/// consulta.
+/// Dichiarazione non consultata dal runner, che esegue su tabelle intere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ExecutionClass {
     /// Riga per riga, senza stato fra un batch e l'altro: si può eseguire
@@ -67,25 +63,23 @@ pub enum ExecutionClass {
 
 /// Dove l'operazione può osservare una richiesta di annullamento.
 ///
-/// Dichiarazione del progetto d'origine: in questo repository non c'è un
-/// meccanismo di cancellazione e nessun codice la consulta.
+/// Classificazione dichiarativa, non consultata dal runner e non descrittiva
+/// dei checkpoint correnti. L'annullamento cooperativo usa `avanzamento` nei
+/// kernel e fra i passi; le chiamate atomiche alle dipendenze non si interrompono.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CancellationBehavior {
-    /// Fra un batch e l'altro (kernel streaming).
+    /// Classe nominale cooperativa; non misura la copertura dei checkpoint.
     Cooperative,
-    /// Solo prima e dopo l'operazione, non durante (kernel bloccanti).
+    /// Classe nominale al confine; non esclude checkpoint interni.
     BoundaryOnly,
-    /// Nessun punto di cancellazione: il kernel gira fino in fondo
-    /// (`geo.make_valid`, `geo.polygonize`, `geo.split`, `geo.reproject`).
+    /// Classe nominale non interrompibile; non disattiva i checkpoint.
     NonInterruptible,
 }
 
 /// Fondibilità di un'operazione geo con le vicine, per decodificare la
 /// geometria una volta sola lungo una catena di passi 1:1.
 ///
-/// Dichiarazione del progetto d'origine: il runner di questo repository non
-/// esegue le geo e non fonde passi. È una proprietà fisica, non semantica:
-/// il fingerprint del catalogo del progetto d'origine non la comprendeva.
+/// Proprietà fisica dichiarativa: il runner esegue le geo senza fondere passi.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GeoFusion {
     /// Non fondibile: si esegue da sola. Tutte le tabellari e le geo che non
@@ -402,7 +396,7 @@ impl JoinExpansion {
     }
 }
 
-/// Livello di maturità dell'operazione, dal progetto d'origine.
+/// Livello dichiarativo di maturità dell'operazione.
 ///
 /// Nessun codice di questo repository lo consulta: il runner non filtra per
 /// maturità (esegue le operazioni che hanno un dispatch).
@@ -411,16 +405,13 @@ pub enum Maturity {
     /// Dichiarata, senza kernel. Nessuna operazione del catalogo è in
     /// questo stato.
     Planned,
-    /// Kernel scritto ma in attesa di un backend esterno (GEOS o PROJ nel
-    /// progetto d'origine). Nessuna operazione del catalogo è in questo
-    /// stato: qui non ci sono backend esterni.
+    /// Kernel in attesa di un backend esterno. Nessuna operazione usa
+    /// questo stato: non ci sono backend esterni.
     BackendPending,
-    /// Kernel validato dai propri test; nel progetto d'origine non era
-    /// ancora esposto dal protocollo pubblico dell'engine.
+    /// Kernel validato dai propri test; non governa l'esposizione pubblica.
     KernelValidated,
-    /// Kernel validato ed esposto dal protocollo pubblico dell'engine del
-    /// progetto d'origine. Qui non c'è un protocollo pubblico: la
-    /// distinzione da `KernelValidated` è storica.
+    /// Classificazione di esposizione pubblica; non governa il dispatch
+    /// né la disponibilità delle superfici CLI, SDK e runtime.
     PublicProtocol,
 }
 
@@ -442,8 +433,8 @@ pub struct OperationDescriptor {
     /// Quanto dell'ingresso serve prima dell'uscita (vedi
     /// [`ExecutionClass`]: il runner non la consulta).
     pub execution_class: ExecutionClass,
-    /// Dove l'operazione può essere annullata (vedi
-    /// [`CancellationBehavior`]: qui non c'è cancellazione).
+    /// Classificazione dichiarativa dell'annullamento (vedi
+    /// [`CancellationBehavior`]); non governa i checkpoint correnti.
     pub cancellation_behavior: CancellationBehavior,
     /// Fondibilità con i passi geo vicini (vedi [`GeoFusion`]): proprietà
     /// fisica, fuori dalla compatibilità semantica. `NotFusible` per tutte
@@ -456,8 +447,7 @@ pub struct OperationDescriptor {
     /// per tutte le geo (l'analisi geo rifiuta con `InvalidPlan` una geo
     /// senza requisito).
     pub crs_requirement: Option<CrsRequirement>,
-    /// Backend esterni richiesti. Vuoto per tutte le operazioni: GEOS e
-    /// PROJ sono stati sostituiti da kernel in Rust puro.
+    /// Backend esterni richiesti. Vuoto: i kernel sono in Rust puro.
     pub required_capabilities: &'static [&'static str],
     /// Politica d'ordine delle righe d'uscita.
     pub determinism: DeterminismPolicy,
@@ -670,10 +660,8 @@ impl OperationDescriptor {
 //   colonne dello stesso ingresso restano `Unary`;
 // - `execution_class`: da `result_shape` (1:1 -> Streaming, aggregazioni e
 //   tessellazioni -> Blocking, overlay e join -> BinaryBlocking);
-// - `cancellation_behavior`: `Cooperative` per i kernel streaming,
-//   `BoundaryOnly` per i bloccanti, `NonInterruptible` per i kernel senza
-//   punti di cancellazione (`make_valid`, `polygonize`, `split`,
-//   `reproject`);
+// - `cancellation_behavior`: classificazione nominale conservata per
+//   compatibilità; i checkpoint effettivi non dipendono da questo campo;
 // - `result_shape`: quella che il runner rende, non quella del progetto
 //   d'origine (`verifica_forma` in `plenora-io/tests/operazioni_doc.rs` la
 //   prova sull'esempio di ogni scheda); gli abbinamenti delle binarie geo
@@ -2353,8 +2341,8 @@ pub static CATALOG: &[OperationDescriptor] = &[
     //
     // Backend Rust puro (`plenora_kernels_geo::rust_backend`) al posto di
     // GEOS: nessuna capability richiesta, `kernel_version` 2 per il cambio
-    // di kernel. Resta `NonInterruptible`: il kernel non ha punti di
-    // cancellazione. Stesso trattamento per `polygonize` e `split`.
+    // di kernel. `NonInterruptible` è dichiarativo e non governa i checkpoint,
+    // anche per `polygonize` e `split`.
     op!(
         "geo.make_valid",
         Geo,
@@ -2377,9 +2365,8 @@ pub static CATALOG: &[OperationDescriptor] = &[
     // `plenora_kernels_geo::riproiezione`) al posto di PROJ: nessuna
     // capability, `kernel_version` 2 per il cambio di kernel e
     // `config_schema_version` 2 per i parametri nuovi
-    // (`accuratezza_accettata_m`, `trasformazioni`, `griglie`). Resta
-    // `NonInterruptible` come in `plenora-data-tools@190c493`: il kernel non
-    // ha punti di cancellazione.
+    // (`accuratezza_accettata_m`, `trasformazioni`, `griglie`).
+    // `NonInterruptible` è dichiarativo e non governa i checkpoint.
     op!(
         "geo.reproject",
         Geo,

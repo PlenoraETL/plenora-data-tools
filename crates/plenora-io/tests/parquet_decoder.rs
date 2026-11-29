@@ -7,13 +7,8 @@
 //! una pagina di dizionario. Cambia solo il contenuto codificato della
 //! pagina, cioè proprio ciò che il decoder legge. Ogni caso pretende un
 //! errore del decoder (non il panico che la barriera di lettura convertirebbe
-//! in `DataMapping`, «parquet in panico»), o, dove il difetto era
-//! un'accettazione silenziosa, il rifiuto di un file che prima si leggeva.
-//!
-//! Senza la patch: panici (`attempt to add with overflow`, `index out of
-//! bounds`, `range end index`, `attempt to multiply with overflow`) e due
-//! letture riuscite che non dovevano riuscire (il prefisso oltre il valore
-//! precedente, il resto di `BYTE_STREAM_SPLIT`).
+//! in `DataMapping`, «parquet in panico»), compresi prefissi oltre il valore
+//! precedente e resti di `BYTE_STREAM_SPLIT`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -1755,7 +1750,7 @@ fn le_codifiche_non_qualificate_si_rifiutano_in_ogni_forma() {
 }
 
 /// L'API per colonne del fork rifiuta le stesse codifiche; il salto della
-/// pagina intera, che prima la passava senza guardarla, non è qualificato.
+/// pagina intera non è qualificato.
 #[test]
 fn l_api_per_colonne_rifiuta_le_codifiche_non_qualificate() {
     for (nome, codifica, colonna, valori, contenuto) in pagine_non_qualificate() {
@@ -2451,8 +2446,7 @@ fn un_salto_di_pagine_intere_non_e_qualificato() {
 /// Una pagina deve finire dove finiscono i suoi valori e i suoi livelli:
 /// valori `PLAIN` in più (`INT32`, `BYTE_ARRAY`, anche come viste, FLBA),
 /// una corsa di livelli in più, indici di dizionario in più, un byte dopo
-/// lo stream dei booleani `RLE`. Prima si leggevano i valori dichiarati e il
-/// resto si ignorava, in silenzio.
+/// lo stream dei booleani `RLE` sono rifiutati.
 #[test]
 #[allow(clippy::too_many_lines)] // Un caso per decoder.
 fn una_pagina_con_byte_o_valori_in_piu_e_un_errore() {
@@ -4010,13 +4004,11 @@ fn i_metadati_negativi_sono_un_errore() {
     assert_eq!(arrow(&byte), Ok(1));
 }
 
-/// Conteggi e dimensioni negativi in campi del footer che il fork leggeva
-/// senza controllo: il conteggio delle pagine di `PageEncodingStats` (nei
-/// due decoder, a maschera e completo), gli istogrammi e i byte di
-/// `SizeStatistics`, `RowGroup.total_compressed_size` (prima non letto),
-/// `RowGroup.ordinal`, `SortingColumn.column_idx` e le righe del file. Ora
-/// un errore; l'inventario di ogni campo intero e della sua regola è in
-/// `tests/parquet_campi_thrift.rs`.
+/// Conteggi e dimensioni negativi nel footer sono errori: pagine di
+/// `PageEncodingStats` nei due decoder, istogrammi e byte di `SizeStatistics`,
+/// `RowGroup.total_compressed_size`, `RowGroup.ordinal`,
+/// `SortingColumn.column_idx` e righe del file. L'inventario di ogni campo
+/// intero e della sua regola è in `tests/parquet_campi_thrift.rs`.
 #[test]
 fn i_campi_negativi_del_footer_sono_un_errore() {
     let atteso = "negative count, size or offset";
@@ -4312,8 +4304,7 @@ fn statistiche_di_pagina(
 /// esatta o senza segno ha la larghezza del tipo; una marcata non esatta è
 /// un limite non esatto di 1 fino alla larghezza (il minimo troncato è un
 /// prefisso, il massimo troncato è incrementato). Le statistiche di pagina
-/// si verificano anche con le proprietà di default, che non le espongono:
-/// prima il decoder le saltava senza controllarle.
+/// si verificano anche con le proprietà di default, che non le espongono.
 #[test]
 #[allow(clippy::too_many_lines)] // Fixture e attesi espliciti tenuti insieme.
 fn la_matrice_delle_statistiche_flba() {
@@ -4831,13 +4822,9 @@ fn un_tipo_logico_non_qualificato_e_rifiutato() {
     }
 }
 
-/// Un `INTERVAL` (mesi, giorni, millisecondi, interi senza segno) si
-/// leggeva nell'unità Arrow `DayTime` senza schema Arrow nel file: i mesi
-/// sparivano in silenzio (`YearMonth` perdeva giorni e millisecondi), e una
-/// componente oltre `i32::MAX` (2^31 giorni) diventava negativa. Ora le
-/// parti che l'unità non tiene devono essere zero
-/// (`INTERVAL_NOT_AS_DECLARED`) e quelle che tiene stare in `i32`
-/// (`INTERVAL_OUT_OF_RANGE`).
+/// In un `INTERVAL` le componenti non rappresentabili nell'unità Arrow
+/// devono essere zero (`INTERVAL_NOT_AS_DECLARED`); quelle rappresentabili
+/// devono stare in `i32` (`INTERVAL_OUT_OF_RANGE`).
 #[test]
 fn un_intervallo_con_parti_perse_e_un_errore() {
     let intervallo = Colonna {

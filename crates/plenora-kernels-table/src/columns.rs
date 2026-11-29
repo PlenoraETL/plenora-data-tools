@@ -1499,10 +1499,7 @@ mod tests {
         );
     }
 
-    /// Regressione (classe «segni ripetuti»): il `default` di `Decimal128`
-    /// toglieva tutti i segni iniziali e contava il primo (`"--5"` valeva
-    /// -5, `"+-5"` valeva 5). Ora un segno solo, come per gli interi e i
-    /// float dello stesso `default`.
+    /// Il `default` numerico accetta un solo segno, anche per `Decimal128`.
     #[test]
     fn align_schema_default_rifiuta_i_segni_ripetuti() {
         for tipo in ["Decimal128", "Int64", "UInt64", "Float64"] {

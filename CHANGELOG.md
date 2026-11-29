@@ -12,6 +12,51 @@ la cui versione non ha qui una voce datata.
 
 ## [7.0.0] - non rilasciata
 
+### Manutenzione
+
+- Unica proiezione JSON dei passi per memoria, artefatti ed effetti runtime.
+  Campi, omissione delle perdite assenti e separazione degli effetti nel
+  manifesto chiuso restano invariati; nessun campo di budget Rust è esposto.
+
+- Profili dev e test con simboli ridotti e separati; qualifica senza
+  incremental per contenere PDB e copie delle build Windows.
+- Documentazione allineata ai checkpoint cooperativi: i campi dichiarativi
+  del catalogo non decidono l'annullabilità corrente né la fusione dei passi.
+- Cronaca rimossa dai commenti, conservando contratti, oracoli e limiti.
+  Motivazioni pregresse ora registrate: il budget conta ogni allocazione
+  Arrow una sola volta, mentre le stime di copia contano le viste; confondere
+  le due misure sovrastima i batch IPC. I gruppi geo usano il confronto
+  naturale tipizzato, perché le chiavi testuali con lunghezza prefissa
+  alterano l'ordine. I tipi run-end e union restano esclusi finché non sono
+  qualificati su tutti i kernel, anche dopo le correzioni upstream.
+- Le correzioni numeriche pregresse preservano ID e contatori fino all'ultimo
+  valore rappresentabile, lettura esatta dei limiti JSON oltre 2^53,
+  distanze asof senza arrotondamento e conversioni temporali dal valore
+  nativo. Gli offset dipendono dall'istante della cella; i segni numerici
+  ripetuti sono rifiutati. Queste motivazioni restano coperte dai test invariati.
+- Nel backend Rust, segni e ordini d'area esatti evitano la cancellazione
+  delle somme di Gauss. LINEWORK dipende dall'insieme dei lati nodati;
+  ricucitura delle catene e conservazione dei lati comuni impediscono buchi
+  persi. I controlli di split sono riferiti alla precisione geografica,
+  perché tolleranze relative fisse rifiutavano geometrie traslate valide.
+  Il ripristino dell'overlay aggancia solo vertici e lati assiali vicini:
+  agganci per singola ascissa a componenti lontane spostavano anche incroci
+  esatti. I predicati di contatto lavorano sulle coordinate originali e le
+  componenti collassate restano linee o punti; la copertura si somma per
+  anello per impedire che tolleranze per pezzo nascondano un buco intero.
+  L'aritmetica separata di Dekker conserva i propri arrotondamenti: le
+  sostituzioni con FMA o midpoint non sono trasformazioni meccaniche.
+  I confronti GEOS del laboratorio d'origine non qualificano automaticamente
+  il backend modificato; restano necessari test e limiti del workspace.
+
+- Le correzioni pregresse dei decoder Parquet rifiutano dati residui,
+  dimensioni negative e statistiche malformate anche se non esposte dal lettore;
+  INTERVAL richiede componenti rappresentabili nell'unità Arrow, senza perdita
+  dei mesi né cambio di segno. La suite distingue gli errori dei decoder dai
+  panici intercettati al confine. Le linee sotto la griglia del buffer sono
+  trattate come punti per non perdere un buffer di dimensione significativa.
+  La chiave HMAC non UTF-8 viene rifiutata dalla lettura comune in validazione.
+
 ### Aggiunte
 
 - `geo.make_valid` accetta `mantieni: "tipo_ingresso"` nella config

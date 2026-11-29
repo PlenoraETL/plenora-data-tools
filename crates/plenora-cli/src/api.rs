@@ -352,25 +352,36 @@ fn documento_esecuzione(uscite: &[UscitaDescritta<'_>], report: &Report) -> Valu
         "steps": report
             .passi
             .iter()
-            .map(|passo| con_perdite_make_valid(passo, json!({
-                "out": passo.out,
-                "op": passo.op,
-                "rows_in": passo.righe_in,
-                "rows_out": passo.righe_out,
-                "division_by_zero_rows": passo.righe_divisione_per_zero,
-                "effects": passo.effetti_localizzati,
-            })))
+            .map(|passo| documento_passo(passo, FormatoPasso::Completo))
             .collect::<Vec<_>>(),
     })
 }
 
-/// Estensione additiva del passo: categoria stabile e conteggi per dimensione.
-pub(crate) fn con_perdite_make_valid(
+/// Le superfici mantengono i rispettivi contratti: effetti inclusi nel
+/// risultato in memoria, separati nel runtime, assenti nel manifesto artefatti.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FormatoPasso {
+    Completo,
+    Artefatto,
+    Effetti,
+}
+
+/// Proiezione comune del passo; `losses` è assente senza filtro dimensionale.
+pub(crate) fn documento_passo(
     passo: &plenora_pipeline::ReportPasso,
-    mut documento: Value,
+    formato: FormatoPasso,
 ) -> Value {
-    if let Some(perse) = passo.parti_scartate_make_valid {
-        documento["losses"] = json!({"make_valid_dimension_discarded": perse});
+    let mut documento = json!({"out": passo.out, "op": passo.op});
+    if formato != FormatoPasso::Effetti {
+        documento["rows_in"] = json!(passo.righe_in);
+        documento["rows_out"] = json!(passo.righe_out);
+        documento["division_by_zero_rows"] = json!(passo.righe_divisione_per_zero);
+        if let Some(perse) = passo.parti_scartate_make_valid {
+            documento["losses"] = json!({"make_valid_dimension_discarded": perse});
+        }
+    }
+    if formato != FormatoPasso::Artefatto {
+        documento["effects"] = json!(passo.effetti_localizzati);
     }
     documento
 }

@@ -3,11 +3,7 @@
 //! diagnostica, `reproject`, `snap`, e i produttori `from_coords` e
 //! `from_wkt`.
 //!
-//! Porting dei bracci per cella di `transform_cells` e `apply_transform_cell`
-//! (`plenora-engine/src/geo_transport/unary.rs`) e delle funzioni
-//! `geo_*_batch` (`executor/geo.rs`) a `190c493`, sulle forme del contratto
-//! dell'analisi: le misure **aggiungono** una colonna (il trasporto legacy
-//! sostituiva la geometria), la diagnostica sostituisce la geometria con le
+//! Le misure aggiungono una colonna; la diagnostica sostituisce la geometria con le
 //! sue dieci colonne. Ogni cella si decodifica (struttura WKB, dominio del
 //! CRS) e passa al kernel che valida la geometria: la validazione OGC e'
 //! una per geometria. Righe indipendenti: `map_nullable` le calcola in
@@ -860,7 +856,7 @@ fn colonna_accessoria(
 
 /// Le dieci colonne diagnostiche (`DIAGNOSTIC_COLUMNS`). Solo la struttura
 /// WKB si verifica: una geometria OGC non valida e' il dato che la
-/// diagnostica riporta, non un errore (come a `190c493`).
+/// diagnostica riporta, non un errore.
 fn diagnostica(op: &str, lato: &Lato, batch: &RecordBatch) -> Result<Vec<ArrayRef>> {
     let valori = per_cella(lato.celle(batch)?, |g| {
         extended_algorithms::geometry_diagnostics(g)
@@ -975,8 +971,7 @@ fn coordinate(op: &str, batch: &RecordBatch, indice: usize) -> Result<Vec<Option
 }
 
 /// `geo.from_coords`: un punto per riga. Il contratto dichiara la geometria
-/// non nullable: una coordinata null e' un errore esplicito (a `190c493` il
-/// punto diventava null in una colonna dichiarata non-null).
+/// non nullable: una coordinata null e' un errore esplicito.
 fn da_coordinate(
     op: &str,
     batch: &RecordBatch,

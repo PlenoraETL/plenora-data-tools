@@ -100,8 +100,7 @@ pub enum SplitError {
     Polygonize(PolygonizeError),
     /// Le aree confrontate non entrano nell'errore: sono grandezze derivate
     /// dalla geometria di input, cioe' dato di cella (regola «errori senza
-    /// dati»). Deviazione dalla sorgente del laboratorio, che le
-    /// portava nel messaggio; il controllo e' invariato.
+    /// dati»).
     #[error("lo split poligonale non conserva l'area dell'input")]
     AreaMismatch,
     /// Il bordo della sorgente non e' ricoperto dalle parti entro la
@@ -274,11 +273,9 @@ fn segment_distance(point: Coord<f64>, start: Coord<f64>, end: Coord<f64>) -> f6
     (point.x - (start.x + t * dx)).hypot(point.y - (start.y + t * dy))
 }
 
-/// Test pari-dispari del laboratorio con il lato del punto deciso da
-/// `orient2d` esatto invece che dall'ascissa d'incrocio in `f64`, che su
-/// facce sottili o lontane dall'origine sbagliava lato (deviazione
-/// dichiarata in `super`). `point.x < x_incrocio` equivale a «il punto sta a
-/// sinistra del lato orientato verso l'alto».
+/// Test pari-dispari con il lato del punto deciso da `orient2d` esatto.
+/// `point.x < x_incrocio` equivale a «il punto sta a sinistra del lato
+/// orientato verso l'alto».
 fn ring_contains_point(ring: &LineString<f64>, point: Point<f64>) -> bool {
     let mut inside = false;
     for pair in ring.0.windows(2) {
@@ -440,10 +437,7 @@ fn union_fraction(intervals: &mut [(f64, f64)]) -> f64 {
 /// lati, deve restare entro `p`: le parti sono fatte dei pezzi nodati dei
 /// lati, che condividono i vertici, e un bordo coperto non ha buchi.
 ///
-/// Il laboratorio confrontava lato per lato la somma delle lunghezze dei
-/// pezzi con la lunghezza del lato, entro una tolleranza per pezzo: un buco
-/// di 1 m^2 a lati di 1 cm, omesso dall'output, lasciava scoperto ogni lato
-/// per meno della tolleranza e passava. La somma per anello non si divide.
+/// Il limite si applica alla somma per anello, senza una tolleranza per pezzo.
 fn checked_boundary_coverage(
     source: &Geometry<f64>,
     boundary_segments: &[(Coord<f64>, Coord<f64>)],
@@ -923,9 +917,8 @@ mod tests {
         ));
     }
 
-    /// Il punto sta a sinistra del lato `s -> e` (segno esatto), ma
-    /// l'ascissa d'incrocio in `f64` del laboratorio lo metteva a destra:
-    /// il test pari-dispari lo dava fuori da un triangolo che lo contiene.
+    /// Il punto sta a sinistra del lato `s -> e` (segno esatto) e il test
+    /// pari-dispari lo include nel triangolo.
     #[test]
     fn even_odd_side_is_decided_exactly() {
         let hex = |bits: u64| f64::from_bits(bits);
@@ -953,10 +946,8 @@ mod tests {
         assert!(Polygon::new(ring, Vec::new()).contains(&point));
     }
 
-    /// Campagna differenziale traslata di `2^30`, seme 1 caso 5: GEOS lo
-    /// risolve esattamente, le tolleranze `1e-9` del laboratorio lo
-    /// rifiutavano ("non ricopre esattamente l'input"). In metri con 1 cm
-    /// escono le due parti.
+    /// Caso traslato di `2^30`, seme 1 caso 5 della campagna differenziale:
+    /// in metri con precisione 1 cm escono le due parti attese da GEOS.
     #[test]
     fn translated_split_within_the_precision_is_accepted() -> Result<(), SplitError> {
         let base = 1_073_741_824.0; // 2^30

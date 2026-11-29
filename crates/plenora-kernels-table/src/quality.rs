@@ -958,9 +958,7 @@ mod tests {
         assert_successo!(assert_range(&uints_ok, &config_u64_min()), uints_ok);
     }
 
-    /// Regressione: gli estremi si leggono esatti dal JSON. Come `f64`,
-    /// `max = 2^53 + 1` arrivava come 2^53 e rifiutava il valore 2^53 + 1,
-    /// che e' dentro; `min = 2^53 + 1` lasciava passare 2^53, che e' fuori.
+    /// Gli estremi si leggono esatti dal JSON, anche oltre 2^53.
     #[test]
     #[allow(clippy::too_many_lines)] // Matrice degli estremi numerici e delle loro forme JSON.
     fn assert_range_legge_gli_estremi_interi_esatti_dal_json() {

@@ -1351,10 +1351,8 @@ fn run_end_e_union_si_rifiutano_a_ogni_profondita() {
     );
 }
 
-/// La chiave HMAC si legge con la stessa funzione nel runner e nel kernel:
-/// prima il runner (`var_os`) accettava un valore non UTF-8 che il kernel
-/// (`env::var`) trattava come variabile assente, e l'errore arrivava al
-/// passo. Ora il valore non UTF-8 si rifiuta in validazione, con la sua causa.
+/// Runner e kernel condividono la lettura della chiave HMAC: un valore
+/// non UTF-8 si rifiuta in validazione con la sua causa.
 #[test]
 fn la_chiave_hmac_non_utf8_si_rifiuta_in_validazione() {
     fn valore_non_utf8() -> std::ffi::OsString {

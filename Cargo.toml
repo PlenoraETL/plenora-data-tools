@@ -160,7 +160,7 @@ tempfile = "=3.27.0"
 # Annullamento della CLI `plenora-data` (crates/plenora-cli): Ctrl-C
 # (SIGINT, CTRL_C_EVENT) e, con la feature `termination`, SIGTERM e
 # CTRL_CLOSE/CTRL_BREAK diventano un segnale cooperativo che il runner legge
-# fra i passi, e l'invocazione finisce con l'inviluppo `cancelled` ed exit
+# fra i passi e nei checkpoint dei kernel; l'invocazione finisce con l'inviluppo `cancelled` ed exit
 # 130 (CLI 2.0, sezione 9) invece di morire senza documento su stdout. La
 # libreria standard non ha un'API per i segnali, e scriverla qui vorrebbe
 # FFI (`unsafe`, vietato nel workspace): `ctrlc` contiene quell'`unsafe`, in
@@ -226,6 +226,15 @@ unexpected_cfgs = "deny"
 all = "deny"
 pedantic = "deny"
 nursery = "deny"
+
+# Simboli ridotti; su Windows MSVC i simboli separati sono raccolti nel PDB.
+[profile.dev]
+debug = 1
+split-debuginfo = "packed"
+
+[profile.test]
+debug = 1
+split-debuginfo = "packed"
 
 [profile.release]
 codegen-units = 1

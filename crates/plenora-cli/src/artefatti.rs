@@ -765,18 +765,7 @@ fn documento_artefatti(pronti: &[Pronto<'_>], report: &plenora_pipeline::Report)
     let steps: Vec<Value> = report
         .passi
         .iter()
-        .map(|passo| {
-            crate::api::con_perdite_make_valid(
-                passo,
-                json!({
-                    "out": passo.out,
-                    "op": passo.op,
-                    "rows_in": passo.righe_in,
-                    "rows_out": passo.righe_out,
-                    "division_by_zero_rows": passo.righe_divisione_per_zero,
-                }),
-            )
-        })
+        .map(|passo| crate::api::documento_passo(passo, crate::api::FormatoPasso::Artefatto))
         .collect();
     json!({"schema_version": 1, "outputs": outputs, "steps": steps})
 }

@@ -2932,10 +2932,7 @@ mod tests {
         assert_eq!(classi.value(1), "alta", "2^53 + 1 supera il bordo 2^53");
     }
 
-    /// Regressione: i bordi espliciti si leggono esatti dal JSON. Come `f64`,
-    /// `9007199254740993` diventava 2^53 e i bordi non erano piu' crescenti
-    /// (piano rifiutato), o una classe si spostava; ora il bordo e' quello
-    /// scritto, anche nell'etichetta.
+    /// I bordi espliciti si leggono esatti dal JSON, anche nelle etichette.
     #[test]
     fn bin_legge_i_bordi_interi_esatti_dal_json() {
         let base = 1_i64 << 53;

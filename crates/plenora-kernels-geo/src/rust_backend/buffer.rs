@@ -832,7 +832,7 @@ mod tests {
     /// `miter_min_turn` (5 gradi di default); il porting di `geo` lo porta a
     /// `1e-4` rad. Una svolta di 4 gradi con `Miter(1.0)` a 100 m tiene la
     /// punta a `d / cos(2 gradi)` dal vertice, sia sui tratti sia sui
-    /// contorni (lo smusso la perdeva di 12 cm).
+    /// contorni.
     #[test]
     fn la_giunzione_miter_tiene_la_punta_sotto_i_5_gradi() {
         let d = 100.0;

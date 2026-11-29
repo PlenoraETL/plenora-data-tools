@@ -1,15 +1,8 @@
-//! Le operazioni geo bloccanti: espansioni 1:N, aggregazioni a sole
-//! geometrie, operazioni collettive allineate alle righe, coperture e la
-//! griglia generativa.
+//! Operazioni geo bloccanti: espansioni 1:N, aggregazioni e operazioni
+//! collettive, coperture e griglia generativa.
 //!
-//! Porting delle funzioni `explode_batches`, `collect_batches`,
-//! `voronoi_batches`, `clean_topology_batches`, `line_merge_batches` di
-//! `plenora-engine/src/geo_transport/unary.rs` e `geo_*_batch` di
-//! `executor/geo.rs` a `190c493`, sulle forme del contratto dell'analisi;
-//! `make_valid`, `polygonize` e `split` con gli adapter Arrow dei kernel
-//! (`rust_backend::arrow`). Una tabella intera per passo: i kernel collettivi
-//! vedono tutte le righe insieme, come l'executor d'origine dopo il
-//! drenaggio del ramo.
+//! I kernel collettivi vedono tutte le righe della tabella del passo.
+//! `make_valid`, `polygonize` e `split` usano gli adapter `rust_backend::arrow`.
 
 // Singolare e plurale (`cella`/`celle`, `madre`/`madri`) sono i nomi
 // giusti, non refusi.
@@ -53,12 +46,10 @@ use super::errori::del_kernel;
 const BYTE_RIGA_PROBLEMA: u64 = 64;
 use super::{binaria, config, sostituisci, Lato};
 
-/// Punti massimi di `voronoi` senza `max_points` in config: il default del
-/// trasporto a `190c493` (`DEFAULT_MAX_POINTS`).
+/// Punti massimi di `voronoi` senza `max_points` in config.
 const VORONOI_PUNTI_PREDEFINITI: u64 = 100_000;
 
-/// Geometrie massime di `clean_topology`: `MAX_ROWS` del trasporto a
-/// `190c493`.
+/// Geometrie massime di `clean_topology`.
 const PULIZIA_GEOMETRIE_MASSIME: u64 = 100_000_000;
 
 /// Espansione 1:N di una riga.
@@ -541,7 +532,7 @@ fn un_batch(op: &str, uscite: &[RecordBatch]) -> Result<(Vec<ArrayRef>, usize)> 
 }
 
 /// Espansione 1:N: una riga per parte con gli attributi della riga madre e
-/// il suo indice in `__parent_index`. Come a `190c493`: `explode` e
+/// il suo indice in `__parent_index`. `explode` e
 /// `delaunay` saltano le geometrie null (nessuna parte), `subdivide` le
 /// tiene come una riga con geometria null.
 fn espandi(
@@ -665,10 +656,6 @@ fn allineate_alle_righe(
 /// valori). Le geometrie del gruppo restano in ordine d'ingresso; per ogni
 /// gruppo la geometria raccolta e i valori chiave della prima riga.
 ///
-/// A `190c493` l'ordine era quello di una chiave testuale con la lunghezza
-/// del valore scritta in testa come testo: `"10"` prima di `"9"`, ma anche
-/// un valore di 10 caratteri prima di uno di 9.
-///
 /// La permutazione e' quella di `table.sort` (stabile, crescente) su una
 /// tabella delle sole chiavi con l'indice di riga in coda: le righe di uno
 /// stesso gruppo restano nell'ordine d'ingresso, e il gruppo cambia dove
@@ -715,7 +702,7 @@ fn raccogli(
 }
 
 /// `generate_grid`: geometria, `cell_i`, `cell_j` e, se chiesti, i
-/// centroidi; l'ingresso fa solo da innesco (come a `190c493`).
+/// centroidi; l'ingresso fa solo da innesco.
 fn griglia(
     estensione: &GridExtent,
     lato: f64,

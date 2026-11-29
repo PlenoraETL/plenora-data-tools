@@ -4,10 +4,8 @@
 //!
 //! - **barriera anti-panico** ([`barriera`]) attorno a ogni chiamata ad
 //!   `arrow-ipc`, `parquet` e `concat_batches` sui byte del file: le
-//!   dipendenze vanno in panico su input malformati (`unwrap` sui campi
-//!   opzionali del footer; lo schema IPC passa da `try_fb_to_schema`, che
-//!   da `arrow-ipc` 60 restituisce un errore dove `fb_to_schema` andava in
-//!   panico);
+//!   dipendenze possono andare in panico su input malformati. Lo schema
+//!   IPC passa dall'API fallibile `try_fb_to_schema`;
 //! - **limiti economici** ([`LimitiLettura`]): metadati IPC e footer
 //!   Parquet entro [`LimitiLettura::max_byte_metadati`], metadati di schema e
 //!   di campo entro [`LimitiLettura::max_byte_metadati_custom`], blocchi IPC

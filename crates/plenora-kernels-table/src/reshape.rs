@@ -1791,8 +1791,7 @@ struct DiffRow {
 /// Forma testuale `"yes"`/`"no"` come nel piano; un enum chiuso e non una
 /// stringa, cosi' un valore diverso e' un errore di config invece di valere
 /// `"no"` in silenzio. Si deserializza da una stringa e solo da quella: la
-/// forma a oggetto di serde (`{"yes": null}`) non e' accettata, come non lo
-/// era dal vecchio campo `String`.
+/// forma a oggetto di serde (`{"yes": null}`) non e' accettata.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
 pub enum IncludeUnchanged {

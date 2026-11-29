@@ -43,8 +43,9 @@ pull request, con la suite ordinaria, e verifica la CLI contro
 `scripts/coverage_budget.json` ([«Fuzz»](#fuzz), [«Catena delle dipendenze»](#catena-delle-dipendenze),
 [«Copertura»](#copertura)). Non c'è ancora, e si dichiara assente, il
 mutation testing del codice Rust. Non sono in programma l'identità del piano (`plan_hash`,
-fingerprint del catalogo) e, nel runner, l'interruzione di un kernel a metà: scadenza e
-annullamento si controllano solo fra i passi
+fingerprint del catalogo). Scadenza e annullamento si controllano fra i passi
+e nei checkpoint cooperativi dei kernel; una chiamata atomica a una dipendenza
+termina prima del controllo successivo
 ([«Scadenza e annullamento»](docs/runner.md#scadenza-e-annullamento)).
 
 Lo stato generato dai sorgenti (crate, operazioni del catalogo, operazioni

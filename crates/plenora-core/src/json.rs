@@ -900,9 +900,7 @@ mod tests {
         assert_successo!(ensure_no_duplicate_keys("non json"), ());
     }
 
-    /// Regressione: un numero che il double non tiene si
-    /// rifiuta invece di diventare un altro numero; le forme che il double
-    /// rende esattamente passano.
+    /// I numeri non rappresentabili esattamente in double si rifiutano.
     #[test]
     fn i_numeri_del_documento_valgono_quello_che_si_legge() {
         for esatto in [

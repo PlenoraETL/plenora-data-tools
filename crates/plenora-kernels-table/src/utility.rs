@@ -997,11 +997,8 @@ mod tests {
         }
     }
 
-    /// Regressione: una colonna `Timestamp` si legge dal valore nativo (il
-    /// suo testo RFC 3339 con `+00:00` falliva con i formati di default, e
-    /// un `Timestamp` in microsecondi non si leggeva). Le parti sono dell'ora
-    /// locale della colonna; `date_format` con una colonna temporale si
-    /// rifiuta, e una parte ripetuta anche.
+    /// Una colonna `Timestamp` si legge dal valore nativo. Le parti sono dell'ora
+    /// locale; `date_format` su una colonna temporale e parti ripetute si rifiutano.
     #[test]
     fn date_extract_legge_le_colonne_temporali_senza_testo() {
         use plenora_core::arrow::array::{ArrayRef, Date32Array, TimestampMicrosecondArray};
@@ -1076,10 +1073,8 @@ mod tests {
         ));
     }
 
-    /// Regressione: con e senza `partition_column` la numerazione raggiunge
-    /// esattamente `i64::MAX` e fallisce solo oltre. Con la partizione il
-    /// contatore veniva incrementato prima di rendere il numero, e l'ultimo
-    /// rappresentabile falliva.
+    /// Con e senza `partition_column` la numerazione raggiunge esattamente
+    /// `i64::MAX` e fallisce solo oltre.
     #[test]
     fn add_row_number_arriva_a_i64_max_con_e_senza_partizione() {
         let batch = single_column_batch(

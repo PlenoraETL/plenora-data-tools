@@ -3027,12 +3027,8 @@ mod tests {
         );
     }
 
-    /// Regressione: le distanze di `asof_join` si decidono esatte. Con
-    /// chiavi `Int64` esatte in f64, `2^53 - (-5) = 2^53 + 5` si arrotonda a
-    /// `2^53 + 4`: `nearest` vedeva pari merito con il candidato a distanza
-    /// `2^53 + 4` e sceglieva quello prima, e una `tolerance` di `2^53 + 4`
-    /// lasciava passare la distanza `2^53 + 5`. Una tolleranza intera non
-    /// esatta in f64 ora si rifiuta invece di diventare un'altra soglia.
+    /// `asof_join` confronta distanze esatte anche oltre 2^53; una tolleranza
+    /// intera non rappresentabile in f64 si rifiuta senza arrotondarla.
     #[test]
     fn asof_decide_distanze_e_tolleranza_sul_valore_esatto() {
         let base = 1_i64 << 53;

@@ -132,8 +132,7 @@ pub enum MakeValidError {
     #[error("prenotazione di memoria fallita per {0}")]
     AllocationFailed(&'static str),
     /// Un segno d'area non decidibile in `f64` su coordinate fuori dal
-    /// dominio dell'aritmetica esatta (vedi `super::exact`). Deviazione dal
-    /// laboratorio, che decideva comunque.
+    /// dominio dell'aritmetica esatta (vedi `super::exact`).
     #[error("coordinate fuori dal dominio dell'aritmetica esatta delle aree")]
     NumericRange,
     /// Lo spostamento che il calcolo introdurrebbe supera la precisione
@@ -559,11 +558,6 @@ impl OverlayNormalizer {
     /// spostamento dell'aggancio e' al piu' `sqrt(2) * r`, e con quello del
     /// ritorno (al piu' `r`) resta sotto `(1 + sqrt(2)) * r`: il bilancio che
     /// [`checked_grid`] confronta con la precisione dichiarata.
-    ///
-    /// Il laboratorio agganciava ogni coordinata, asse per asse, a qualunque
-    /// ascissa od ordinata d'ingresso entro `span * 2^-29` (due passi), anche
-    /// di una componente lontana e anche quando il valore era gia' esatto:
-    /// con `span_x = 2^23` m un incrocio a `x = 100` finiva a `100.0155`.
     // Un lato e' assiale solo se lo e' esattamente: il confronto esatto e'
     // il predicato voluto, non un'approssimazione.
     #[allow(clippy::float_cmp)]
@@ -831,13 +825,9 @@ fn normalized_difference(
     Ok(finished_overlay(normalizer, &normalized, left, right))
 }
 
-/// Se i due operandi si toccano, deciso sulle coordinate **originali** con i
-/// predicati esatti di `geo` (`orient2d` esatto). Il laboratorio lo decideva
-/// sulle coordinate normalizzate, dove l'arrotondamento puo' far toccare due
-/// feature disgiunte o separare due che si toccano: in `structure_polygon`
-/// questo sceglie fra buco da sottrarre e buco da promuovere, e un buco
-/// esterno sottratto invece che promosso sparirebbe in silenzio. Il nome
-/// resta quello della sorgente.
+/// Se i due operandi si toccano, deciso sulle coordinate originali con i
+/// predicati esatti di `geo`. In `structure_polygon` decide se sottrarre
+/// o promuovere un buco, senza normalizzazione delle coordinate.
 fn normalized_intersects(left: &MultiPolygon<f64>, right: &MultiPolygon<f64>) -> bool {
     left.intersects(right)
 }
@@ -1006,10 +996,7 @@ fn side_of_area(
 /// L'unione di `GeometryFixer::fixMultiPolygon` di GEOS fra l'area e le
 /// parti collassate (linee e punti di `keep_collapsed`): le linee nodate fra
 /// loro e con il bordo dell'area, meno cio' che l'area copre; i punti non
-/// coperti ne' dall'area ne' dalle linee. Il laboratorio polygonizzava le
-/// linee e ne dava le facce come area: tre poligoni collassati che formano
-/// un triangolo diventavano un triangolo pieno, e una linea dentro l'area
-/// restava. Qui le linee restano linee.
+/// coperti ne' dall'area ne' dalle linee. Le linee restano linee.
 fn normalize_collapsed_union(
     components: Vec<Geometry<f64>>,
     area: &MultiPolygon<f64>,

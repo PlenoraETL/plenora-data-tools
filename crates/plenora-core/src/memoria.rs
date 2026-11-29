@@ -15,15 +15,9 @@
 //!   colonna o una tabella, cioè la somma delle lunghezze delle sue viste. Serve alle stime per riga di un output
 //!   ancora da costruire (`column_bytes_per_row` dei kernel): la capacità di
 //!   un'allocazione condivisa non appartiene a nessuna colonna in
-//!   particolare. Contare la capacità per colonna gonfiava di circa dieci
-//!   volte i batch letti da IPC, dove ogni buffer di ogni colonna dichiara
-//!   come capacità l'intero messaggio.
-//!
-//! Base di `byte_vivi`: `buffers.rs` di
-//! `plenora-memory-lab/operations/table_catalog`, corretto. Quello contava
-//! `as_ptr`/`len`, cioè la **vista**: una slice contava solo la sua parte e
-//! due viste disgiunte della stessa allocazione non si riconoscevano come
-//! una.
+//!   particolare: nei batch IPC più colonne possono condividere l'intero
+//!   messaggio. Viste disgiunte della stessa allocazione contano una volta
+//!   in `byte_vivi`, separatamente in `byte_viste`.
 //!
 //! **Esatto** per le allocazioni Arrow fatte da Rust: buffer di valori, di
 //! offset, di validità, dei figli (liste, struct, dizionari, run-end,

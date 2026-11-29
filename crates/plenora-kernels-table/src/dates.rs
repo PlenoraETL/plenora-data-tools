@@ -1375,11 +1375,8 @@ mod tests {
         assert_eq!(uscita.value(0), "2020-01-01 13:00 +0100 CET");
     }
 
-    /// Regressione: le operazioni su date leggono le colonne
-    /// temporali dal valore nativo, per ogni unita' e fuso. Passando dal
-    /// testo RFC 3339 di un `Timestamp` (`...+00:00`) un formato come
-    /// `%Y-%m-%d %H:%M:%S` non lo leggerebbe, e un `Timestamp` in
-    /// microsecondi non si leggerebbe affatto. Valori attesi scritti a mano.
+    /// Le operazioni su date leggono il valore temporale nativo per ogni unità e fuso.
+    /// Valori attesi scritti a mano.
     #[test]
     #[allow(clippy::too_many_lines, clippy::float_cmp)] // Valori scritti a mano, esatti.
     fn le_operazioni_su_date_leggono_le_colonne_temporali_senza_testo() {
@@ -1504,9 +1501,7 @@ mod tests {
         ));
     }
 
-    /// Regressione: con un formato che legge l'offset, `date_diff` sottrae gli
-    /// istanti. Prima l'offset si scartava: 10:00+01:00 e 10:00+02:00
-    /// davano zero ore invece di -1.
+    /// Con un formato che legge l'offset, `date_diff` sottrae gli istanti.
     #[test]
     #[allow(clippy::float_cmp)] // -1 ora e' esatto in f64.
     fn date_diff_sottrae_gli_istanti_dei_testi_con_offset() {
@@ -2634,12 +2629,9 @@ mod tests {
         );
     }
 
-    /// Regressione: l'offset d'arrivo e' della cella, non della config.
-    /// `Australia/Adelaide` vale +09:00 dal 1895 al 1899 e +10:30 d'estate
-    /// nel 2000. Prima la validazione scriveva un istante di prova del 2000
-    /// e rifiutava `%:::z` (solo ore) per ogni dato, anche per il 1896, che
-    /// si scrive esatto. Ora la validazione accetta, il 1896 si scrive e il
-    /// 2000 rifiuta la sua riga. Valori attesi scritti a mano.
+    /// L'offset d'arrivo è della cella, non della config. Con `%:::z`,
+    /// `Australia/Adelaide` nel 1896 si scrive esattamente (+09:00),
+    /// mentre nell'estate del 2000 (+10:30) si rifiuta la riga. Attesi scritti a mano.
     #[test]
     fn l_offset_d_arrivo_si_controlla_per_cella_non_in_validazione() {
         use plenora_core::contract::{DataContract, FieldAllocator};

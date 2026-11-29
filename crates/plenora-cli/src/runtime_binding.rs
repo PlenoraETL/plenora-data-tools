@@ -185,7 +185,7 @@ impl RuntimeBinding<'_> {
                     interruption,
                 )?;
                 let effects = json!({"contract": plenora_core::contract::geometry_metadata_policy::report::CONTRACT,
-                    "steps": report.passi.iter().map(|p| json!({"out":p.out,"op":p.op,"effects":p.effetti_localizzati})).collect::<Vec<_>>()});
+                    "steps": report.passi.iter().map(|p| crate::api::documento_passo(p, crate::api::FormatoPasso::Effetti)).collect::<Vec<_>>()});
                 (document, Some(effects))
             }
             _ => return Err(unsupported("operazione runtime non implementata")),

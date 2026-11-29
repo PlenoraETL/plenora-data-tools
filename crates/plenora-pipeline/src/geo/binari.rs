@@ -1,8 +1,6 @@
 //! Le operazioni geo su due tabelle (left, right).
 //!
-//! Semantica delle righe come a `190c493` (`execute_geo_binary` di
-//! `executor/geo.rs` per i join, `pair_arrow` di `geo_transport/pair.rs`
-//! per ritaglio, overlay e booleane), sulle forme del contratto dell'analisi
+//! Semantica delle righe sulle forme del contratto dell'analisi
 //! (docs/runner.md, «Operazioni geo»):
 //!
 //! - `sjoin`, `nearest`: una riga per coppia trovata, le colonne di left

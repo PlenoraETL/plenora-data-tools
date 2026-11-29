@@ -20,10 +20,8 @@
 //! Dopo ogni passo l'output del kernel deve avere nomi e tipi del contratto
 //! inferito in validazione (altrimenti `Internal`: analisi e kernel
 //! divergono) e riceve lo schema del contratto
-//! (`arrow_schema_from_contract`). I controlli sui dati sono quelli di
-//! `validate_batch` di `table_engine/executor.rs` e di `check_edge_counts`,
-//! `check_expansion`, `check_join_expansion` di `executor/validation.rs` a
-//! `190c493`, per un solo batch per arco.
+//! (`arrow_schema_from_contract`). Si controllano limiti di righe, colonne
+//! ed espansione, per un solo batch per arco.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::AtomicBool;
@@ -159,7 +157,7 @@ fn righe(batch: &RecordBatch) -> Result<u64> {
         .map_err(|_| PlenoraError::Internal("numero di righe non rappresentabile".to_owned()))
 }
 
-/// Limiti del piano su un batch (porting di `validate_batch`): righe,
+/// Limiti del piano su un batch: righe,
 /// colonne, nomi di colonna ripetuti.
 fn validate_batch(batch: &RecordBatch, limits: &plenora_kernels_table::Limits) -> Result<()> {
     if batch.num_rows() > limits.max_rows {
@@ -190,8 +188,8 @@ fn validate_batch(batch: &RecordBatch, limits: &plenora_kernels_table::Limits) -
 }
 
 /// `LargeUtf8` di primo livello in `Utf8`, geometrie `geoarrow.wkb`
-/// `LargeBinary` in `Binary`, voce `pandas` tolta dai metadati di schema
-/// (porting di `normalize_large_utf8`). Stessa trasformazione di
+/// `LargeBinary` in `Binary`, voce `pandas` tolta dai metadati di schema.
+/// Stessa trasformazione di
 /// [`crate::validazione::normalizza_schema`] sugli schemi.
 fn normalize_large_utf8(batch: RecordBatch) -> Result<RecordBatch> {
     let schema = crate::validazione::normalizza_schema(&batch.schema());
@@ -296,8 +294,7 @@ fn conforma(batch: &RecordBatch, contratto: &DataContract) -> Result<RecordBatch
     })
 }
 
-/// Righe di un arco contro `max_rows_per_edge` (porting di
-/// `check_edge_counts` per un batch per arco: `max_batches` vale 1).
+/// Righe di un arco contro `max_rows_per_edge`, per un solo batch per arco.
 fn check_edge_counts(limiti: &plenora_core::limits::Limits, righe: u64) -> Result<()> {
     if righe > limiti.rows.max_rows_per_edge {
         return Err(PlenoraError::ResourceLimit(format!(
@@ -308,8 +305,7 @@ fn check_edge_counts(limiti: &plenora_core::limits::Limits, righe: u64) -> Resul
     Ok(())
 }
 
-/// Fattore di espansione (porting di `check_expansion` e
-/// `check_join_expansion`): base le righe di input per le unarie, il vincolo
+/// Fattore di espansione: base le righe di input per le unarie, il vincolo
 /// del catalogo per le binarie; le operazioni esenti non si controllano.
 ///
 /// Un passo con un'espansione fissata dalla config (`melt`,

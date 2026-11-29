@@ -747,8 +747,7 @@ type Partizioni<'a> = [(Option<std::borrow::Cow<'a, str>>, Vec<usize>)];
 /// differenze esatte, poi `Float64`). `None` per le altre combinazioni, che
 /// restano sul percorso `f64` e dei ranghi.
 ///
-/// Sono il valore corretto anche dove il vecchio percorso in `f64`
-/// arrotondava a ogni passo (somme parziali oltre 2^53).
+/// Le somme parziali intere restano esatte anche oltre 2^53.
 ///
 /// # Errors
 ///

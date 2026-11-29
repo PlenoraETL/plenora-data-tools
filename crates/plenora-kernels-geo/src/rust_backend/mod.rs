@@ -8,108 +8,69 @@
 //! priori, senza controlli a posteriori del risultato (docs/limiti.md, «Precisione
 //! delle operazioni geografiche: 1 cm a terra»).
 //!
-//! Sostituisce `geos_backend` di `plenora-data-tools@190c493` con le stesse
-//! firme e gli stessi nomi d'errore, senza dipendenze native.
+//! Non richiede dipendenze native.
 //!
-//! # Provenienza
+//! # Contratti numerici
 //!
-//! I tre kernel ([`polygonize`], [`split`], [`make_valid`]) vengono da
-//! `plenora-memory-lab/operations/geo_rust`, dove sono stati qualificati
-//! contro GEOS (28.672 confronti differenziali su 12.288 configurazioni, 861
-//! casi curati e di matrice, 1.097 controlli indipendenti da GEOS). Gli
-//! algoritmi sono quelli, riga per riga, salvo le decisioni numeriche
-//! corrette sotto. Le sole modifiche:
+//! Segni, confronti e precisione sono controllati esplicitamente:
 //!
-//! - **meccaniche, per i lint del workspace**: `const fn` dove clippy lo
-//!   chiede, `Eq` derivato su `PolygonizeError`, catene `if` di confronto
-//!   riscritte come `match` su `Ord::cmp`, `Option::unwrap_or`/`map_or_else`
-//!   al posto di `match` equivalenti, chiusure ridondanti sostituite dal
-//!   metodo, due bracci identici fusi, `use` riordinati da `rustfmt`, gli
-//!   import del crate `plenora-polygonize-rust-candidate` diventati
-//!   `super::polygonize`. Nessuna cambia il valore calcolato;
-//! - **lint lasciati spenti, con motivo, in testa a ogni file**:
-//!   `suboptimal_flops` e `manual_midpoint` (un `mul_add` o `f64::midpoint`
-//!   cambierebbe l'arrotondamento, e il double-double di Dekker si regge
-//!   proprio su prodotti e somme separati), `float_cmp` (spareggi esatti
-//!   voluti), `bool_to_int_with_if` (`usize::from` invertirebbe il ramo su
-//!   un NaN), `similar_names`, `too_many_lines`, `needless_pass_by_value`;
-//! - **non meccaniche**:
-//!   - `split::SplitError::AreaMismatch` non porta piu' le due aree (dato
-//!     derivato dalla cella, regola «errori senza dati»); il controllo di
-//!     conservazione dell'area e' invariato;
-//!   - **segni e ordini d'area esatti** ([`exact`]): il laboratorio decideva
-//!     da somme di Gauss in `f64` senza compensazione, che la cancellazione
-//!     azzera o scambia (il quadrato unitario in `(2^30, 2^30)` spariva fra
-//!     gli anelli invalidi, senza errore). Ora sono esatti: l'orientamento
-//!     delle facce in `polygonize::extract_faces`; i confronti d'area che
-//!     scelgono genitori e figli in `assemble_face_holes` e
-//!     `atomize_contained_faces` (e la loro scorciatoia «tutte uguali»); il
-//!     lato del punto nel test pari-dispari di `split` (con `orient2d`
-//!     esatto al posto dell'ascissa d'incrocio in `f64`) e il verso del
-//!     campione interno; l'«area positiva» del passthrough di `make_valid`.
-//!     Fuori dal dominio esatto, quando il filtro non decide, l'errore
-//!     `PolygonizeError::NumericRange` sostituisce il segno indovinato. Un
-//!     test del laboratorio cambia attesa per questo: un triangolo di area
-//!     circa 3,45e-31 che GEOS scarta come anello invalido e' ora un
-//!     poligono (docs/topologia.md, «Differenze da GEOS»). Nessun chiamante di [`exact`] traduce
-//!     un esito non decidibile in una decisione: `polygonize` e
-//!     `make_valid` restituiscono `NumericRange`, e `split::face_sample`
-//!     rinuncia al verso e passa a `interior_point`;
-//!   - **precisione dichiarata** ([`precision`]): 1 cm a terra, passata
-//!     esplicitamente ai kernel (`make_valid`, `polygonize`, `split`) nelle
-//!     unita' delle coordinate. Prima di ogni overlay di `make_valid` il
-//!     bilancio di spostamento dei vertici (ritorno dalla griglia intera
-//!     `i64` di `i_overlay`, al piu' `span * 2^-49 + 4 ulp(M)` per asse,
-//!     piu' l'aggancio ai vertici d'ingresso vicini: `1 + sqrt(2)`
-//!     diagonali, vedi `make_valid::checked_grid`) si confronta
-//!     con la precisione; nel noding di `polygonize` ogni punto
-//!     d'intersezione arrotondato in `f64` deve stare entro un quinto della
-//!     precisione da entrambi i segmenti che divide (cinque giri al piu').
-//!     Oltre, `PrecisionInsufficient`. Sotto la precisione le feature
-//!     possono fondersi o sparire, come dichiarato;
-//!   - **`make_valid` `LINEWORK` riscritto sui lati**: il
-//!     laboratorio univa e sottraeva anelli con overlay, con casi speciali
-//!     per i buchi che condividono un lato con la shell e per le parti di
-//!     un multipoligono che si toccano, e l'area dipendeva dall'ordine di
-//!     buchi e parti. Ora e' la regola di `MakeValid` di GEOS (noding del
-//!     bordo, poi a giri `BuildArea`, XOR, lati meno il bordo) eseguita come
-//!     operazioni esatte sull'insieme dei lati nodati, senza overlay ne'
-//!     tolleranze (`make_valid::linework`): una funzione dell'insieme dei
-//!     lati, quindi indipendente dall'ordine per costruzione. Spariscono le
-//!     classificazioni con banda (`64 * EPSILON * |coordinata|` nel
-//!     laboratorio, poi la precisione) e la soglia d'area della sporgenza
-//!     (`1e-12 * max(area, 1)`). `STRUCTURE` scorre buchi e parti in ordine
-//!     canonico, e `normalized_intersects`, che vi sceglie fra buco da
-//!     sottrarre e da promuovere, e' deciso sulle coordinate originali con i
-//!     predicati esatti di `geo`;
-//!   - **`make_valid` `STRUCTURE`, anelli e parti collassate**: un anello si
-//!     ripara come `GeometryFixer::fixRing` di GEOS (regioni ad avvolgimento
-//!     diverso da zero), non con tutte le facce del polygonize, che
-//!     riempivano l'isola di un anello che gira dentro se stesso; le parti
-//!     collassate di un multipoligono si uniscono come linee e punti (meno
-//!     cio' che l'area copre), non polygonizzate in area;
-//!   - **`make_valid` `LINEWORK`, incroci arrotondati**: un incrocio del
-//!     noding non esatto a meno della precisione da un altro vertice o lato
-//!     e' `PrecisionInsufficient` (`make_valid::checked_rounded_nodes`);
-//!   - **lati obliqui condivisi da due figli** (`union_boundary_rings`): il
-//!     punto medio in `f64` cadeva dentro uno dei due figli e il lato,
-//!     contato una volta, lasciava il buco aperto; un lato comune ai due
-//!     figli non si scarta piu';
-//!   - **buchi che toccano il bordo dei figli in due o piu' vertici**
-//!     (`polygonize::union_boundary_rings`): il laboratorio scartava le
-//!     catene aperte in cui `edge_chains` spezza un tale anello, e la faccia
-//!     perdeva il buco in silenzio, sovrapponendosi alle facce figlie. Ora
-//!     le catene si ricuciono per estremi comuni e si scompongono in anelli
-//!     semplici; un bordo che non si chiude e' un errore. Vale per
-//!     `polygonize`, `split` e `make_valid`;
-//!   - **controlli a posteriori di `split` relativi alla precisione**, al
-//!     posto delle tolleranze `1e-9` che rifiutavano circa 600 split
-//!     traslati di `2^30` risolti esattamente da GEOS: l'area entro la
-//!     precisione per la lunghezza dei soli lati di bordo con un estremo
-//!     calcolato dal noding (piu' l'arrotondamento delle aree); la
-//!     copertura del bordo con la lunghezza scoperta sommata per anello
-//!     sorgente, entro la precisione. Una parte mancante piu' larga della
-//!     precisione lascia scoperto il bordo: errore.
+//! - `split::SplitError::AreaMismatch` non espone aree, che sono dati di cella.
+//! - **segni e ordini d'area esatti** ([`exact`]): l'orientamento
+//!   delle facce in `polygonize::extract_faces`; i confronti d'area che
+//!   scelgono genitori e figli in `assemble_face_holes` e
+//!   `atomize_contained_faces` (e la loro scorciatoia «tutte uguali»); il
+//!   lato del punto nel test pari-dispari di `split` (con `orient2d`
+//!   esatto al posto dell'ascissa d'incrocio in `f64`) e il verso del
+//!   campione interno; l'«area positiva» del passthrough di `make_valid`.
+//!   Fuori dal dominio esatto, quando il filtro non decide, l'errore
+//!   `PolygonizeError::NumericRange` sostituisce il segno indovinato. Un
+//!   triangolo di area circa 3,45e-31 scartato da GEOS resta un poligono
+//!   (docs/topologia.md, «Differenze da GEOS»). Nessun chiamante di [`exact`] traduce
+//!   un esito non decidibile in una decisione: `polygonize` e
+//!   `make_valid` restituiscono `NumericRange`, e `split::face_sample`
+//!   rinuncia al verso e passa a `interior_point`;
+//! - **precisione dichiarata** ([`precision`]): 1 cm a terra, passata
+//!   esplicitamente ai kernel (`make_valid`, `polygonize`, `split`) nelle
+//!   unita' delle coordinate. Prima di ogni overlay di `make_valid` il
+//!   bilancio di spostamento dei vertici (ritorno dalla griglia intera
+//!   `i64` di `i_overlay`, al piu' `span * 2^-49 + 4 ulp(M)` per asse,
+//!   piu' l'aggancio ai vertici d'ingresso vicini: `1 + sqrt(2)`
+//!   diagonali, vedi `make_valid::checked_grid`) si confronta
+//!   con la precisione; nel noding di `polygonize` ogni punto
+//!   d'intersezione arrotondato in `f64` deve stare entro un quinto della
+//!   precisione da entrambi i segmenti che divide (cinque giri al piu').
+//!   Oltre, `PrecisionInsufficient`. Sotto la precisione le feature
+//!   possono fondersi o sparire, come dichiarato;
+//! - **`make_valid` `LINEWORK` sui lati**: la regola di `MakeValid` di GEOS (noding del
+//!   bordo, poi a giri `BuildArea`, XOR, lati meno il bordo) eseguita come
+//!   operazioni esatte sull'insieme dei lati nodati, senza overlay ne'
+//!   tolleranze (`make_valid::linework`): una funzione dell'insieme dei
+//!   lati, quindi indipendente dall'ordine per costruzione. `STRUCTURE`
+//!   scorre buchi e parti in ordine
+//!   canonico, e `normalized_intersects`, che vi sceglie fra buco da
+//!   sottrarre e da promuovere, e' deciso sulle coordinate originali con i
+//!   predicati esatti di `geo`;
+//! - **`make_valid` `STRUCTURE`, anelli e parti collassate**: un anello si
+//!   ripara come `GeometryFixer::fixRing` di GEOS (regioni ad avvolgimento
+//!   diverso da zero); le parti
+//!   collassate di un multipoligono si uniscono come linee e punti (meno
+//!   cio' che l'area copre), non polygonizzate in area;
+//! - **`make_valid` `LINEWORK`, incroci arrotondati**: un incrocio del
+//!   noding non esatto a meno della precisione da un altro vertice o lato
+//!   e' `PrecisionInsufficient` (`make_valid::checked_rounded_nodes`);
+//! - **lati obliqui condivisi da due figli** (`union_boundary_rings`): il
+//!   lato comune ai due figli si conserva;
+//! - **buchi che toccano il bordo dei figli in due o piu' vertici**
+//!   (`polygonize::union_boundary_rings`): le catene aperte di `edge_chains`
+//!   si ricuciono per estremi comuni e si scompongono in anelli
+//!   semplici; un bordo che non si chiude e' un errore. Vale per
+//!   `polygonize`, `split` e `make_valid`;
+//! - **controlli a posteriori di `split` relativi alla precisione**: l'area entro la
+//!   precisione per la lunghezza dei soli lati di bordo con un estremo
+//!   calcolato dal noding (piu' l'arrotondamento delle aree); la
+//!   copertura del bordo con la lunghezza scoperta sommata per anello
+//!   sorgente, entro la precisione. Una parte mancante piu' larga della
+//!   precisione lascia scoperto il bordo: errore.
 //!
 //! Decisioni numeriche con tolleranza rimaste, entro la precisione:
 //!
@@ -130,25 +91,22 @@
 //!   `p / 64` (`precision::coordinate_abbastanza_fitte`), in `polygonize` e
 //!   negli overlay.
 //!
-//! Il laboratorio ha girato su `geo` 0.33.1 **non patchato**; qui `geo`
-//! risolve alla copia vendorizzata con `orient2d` esatto (filtro veloce piu'
-//! ricaduta esatta, `vendor/geo-0.33.1-exact-filtered`). Dove il vecchio
-//! predicato sbagliava il segno i due percorsi possono divergere: le prove
-//! del laboratorio sono rieseguite qui (test del modulo e
-//! `tests/geo_rust_assurance.rs`), la campagna differenziale contro GEOS no.
+//! `geo` usa la copia vendorizzata con `orient2d` esatto (filtro veloce e
+//! ricaduta esatta). I test del modulo e `tests/geo_rust_assurance.rs`
+//! qualificano il backend; non sostituiscono una campagna differenziale GEOS.
 //!
 //! # Contratto comune
 //!
 //! - **Limiti sempre finiti**: l'adapter chiama solo gli ingressi
 //!   `*_bounded` dei kernel. Un limite a [`u64::MAX`] e' rifiutato con
-//!   [`RustBackendError::UnboundedLimits`] prima di toccare i dati (GEOS lo
-//!   accettava). Un limite superato e' un errore, mai un output troncato.
+//!   [`RustBackendError::UnboundedLimits`] prima di toccare i dati.
+//!   Un limite superato e' un errore, mai un output troncato.
 //! - **Panici delle dipendenze**: il kernel gira dietro
 //!   `calcolo_protetto`; un panico di `geo` o
 //!   `i_overlay` diventa [`RustBackendError::CalcoloNonConcluso`], interno,
 //!   con la sola forma del payload.
 //! - **Errori senza dati**: nessun messaggio porta coordinate, aree o testo
-//!   dei kernel; i conteggi dei limiti sono gli stessi che GEOS riportava.
+//!   dei kernel.
 //! - **Determinismo**: stesso input, stesso output, ordine compreso. I
 //!   kernel usano solo `BTreeMap`/`BTreeSet` e ordinamenti con spareggio
 //!   sull'indice; nessun thread, hash o tempo.
@@ -184,20 +142,17 @@ use self::split::{SplitError, SplitLimits};
 /// Lavoro massimo di noding per `polygonize` e `split` poligonale nel
 /// percorso Arrow.
 ///
-/// Lo stesso valore del trasporto di `plenora-data-tools@190c493`, con il
-/// significato del kernel Rust (coppie di segmenti esaminate, vedi
-/// [`polygonize_linework`]).
+/// Conta le coppie di segmenti esaminate (vedi [`polygonize_linework`]).
 pub const MAX_NODING_WORK: u64 = 100_000_000;
 
-/// Test di intersezione massimi per lo split lineare (`split_line`), come nel
-/// trasporto di `plenora-data-tools@190c493`.
+/// Test di intersezione massimi per lo split lineare (`split_line`).
 pub const MAX_SPLIT_WORK: u64 = 100_000_000;
 
 /// Coordinate massime di input e di output di `polygonize` nel percorso
-/// Arrow, come nel trasporto di `plenora-data-tools@190c493`.
+/// Arrow.
 pub const MAX_CLEAN_VERTICES: u64 = 100_000_000;
 
-/// Profilo di [`make_valid_wkb`], che GEOS non limitava.
+/// Profilo di limiti di [`make_valid_wkb`].
 ///
 /// Input e output entro il limite per cella ([`MAX_CELL_COORDINATES`]),
 /// geometrie di output entro il tetto di componenti del contratto WKB
@@ -213,7 +168,7 @@ pub const MAKE_VALID_LIMITS: MakeValidLimits = MakeValidLimits {
     max_output_coordinates: MAX_CELL_COORDINATES,
 };
 
-/// Metodo di riparazione, come in `geos_backend::RepairMethod`.
+/// Metodo di riparazione.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RepairMethod {
@@ -340,7 +295,7 @@ impl From<RustBackendError> for PlenoraError {
     /// Interno cio' che e' interno; `ResourceLimit` la memoria esaurita e i
     /// limiti di lavoro superati (`CoordinateLimit`, `OutputLimit`,
     /// `WorkLimit`: il piano e' corretto, sono i dati a non entrarci, come
-    /// dice `PlenoraError::ResourceLimit`; a `190c493` erano `InvalidPlan`);
+    /// dice `PlenoraError::ResourceLimit`);
     /// `Unsupported` il noding non convergente, il segno d'area non
     /// decidibile (`NumericRange`) e `PrecisionInsufficient`; `InvalidPlan`
     /// il resto.
@@ -536,8 +491,7 @@ fn checked_input(geometry: &Geometry<f64>, max_coordinates: u64) -> Result<(), R
 /// - «valido» e' la validazione OGC del workspace (quella di `geo` piu' il
 ///   controllo degli anelli con punta), non `IsValid` di GEOS: dove le due
 ///   divergono, passthrough e riparazione possono scambiarsi;
-/// - `precision` (1 cm a terra, [`Precision::from_crs`]) e' un argomento
-///   in piu' rispetto a 190c493: sotto la precisione il risultato puo'
+/// - sotto `precision` (1 cm a terra, [`Precision::from_crs`]) il risultato puo'
 ///   differire (vertici spostati, feature sottili fuse o sparite), e un
 ///   overlay la cui griglia supera la precisione e'
 ///   [`RustBackendError::PrecisionInsufficient`].
@@ -634,8 +588,7 @@ pub fn make_valid_geometry(
     geometry_from_wkb(&repaired).map_err(RustBackendError::from)
 }
 
-/// Esito di [`polygonize_linework`], con la forma di
-/// `geos_backend::PolygonizeResult` a 190c493 (in piu' `PartialEq`).
+/// Esito di [`polygonize_linework`], con poligoni e residui per categoria.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PolygonizeResult {
     /// Le facce, nell'ordine d'estrazione, con l'anello esterno antiorario.
@@ -651,7 +604,7 @@ pub struct PolygonizeResult {
 impl PolygonizeResult {
     /// Residui di tutte le classi.
     ///
-    /// Infallibile come a 190c493: tre `Vec` di `LineString` (24 byte per
+    /// Infallibile: tre `Vec` di `LineString` (24 byte per
     /// elemento) non superano insieme `3 * isize::MAX / 24 < usize::MAX`
     /// elementi, quindi la somma non satura mai; `saturating_add` tiene
     /// comunque fuori l'overflow dal percorso.
@@ -700,8 +653,7 @@ impl From<polygonize::PolygonizeResult> for PolygonizeResult {
 ///   facce intermedie, prima dell'assemblaggio dei buchi;
 /// - un noding che non converge e' [`RustBackendError::NodingDidNotConverge`];
 /// - un limite a [`u64::MAX`] e' [`RustBackendError::UnboundedLimits`];
-/// - `precision` (1 cm a terra, [`Precision::from_crs`]; argomento in piu'
-///   rispetto a 190c493) limita lo spostamento del noding: un punto
+/// - `precision` (1 cm a terra, [`Precision::from_crs`]) limita lo spostamento del noding: un punto
 ///   d'intersezione arrotondato in `f64` che dista da uno dei segmenti che
 ///   divide piu' della sua quota di precisione e'
 ///   [`RustBackendError::PrecisionInsufficient`], mai un grafo spostato.
@@ -768,7 +720,7 @@ pub fn polygonize_linework(
 /// le facce il cui punto campione cade nella sorgente sono le parti, e il
 /// risultato e' verificato in modo indipendente per conservazione dell'area
 /// e copertura del bordo, entro la precisione dichiarata `precision` (1 cm
-/// a terra, [`Precision::from_crs`]; argomento in piu' rispetto a 190c493).
+/// a terra, [`Precision::from_crs`]).
 ///
 /// Differenze dal backend GEOS:
 ///
@@ -1128,8 +1080,8 @@ mod tests {
         );
     }
 
-    /// `Line`, `Rect` e `Triangle` entrano come a 190c493: geozero li
-    /// codificava come `LineString` e `Polygon` (`to_polygon` di `geo`),
+    /// `Line`, `Rect` e `Triangle` si codificano come `LineString` e
+    /// `Polygon` (`to_polygon` di `geo`),
     /// anche dentro una collezione; gia' validi, tornano in quella forma.
     #[test]
     fn make_valid_geometry_normalizes_line_rect_and_triangle() {
@@ -1269,8 +1221,7 @@ mod tests {
         ));
     }
 
-    /// La firma di `geos_backend::PolygonizeResult::residual_count` a
-    /// 190c493: infallibile, `usize`, `const`.
+    /// Il conteggio dei residui è infallibile, `usize`, `const`.
     #[test]
     fn residual_count_keeps_the_190c493_signature() {
         const fn conta(result: &PolygonizeResult) -> usize {

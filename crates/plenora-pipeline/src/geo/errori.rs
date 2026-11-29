@@ -7,7 +7,7 @@
 //! «Precisione delle operazioni geografiche»), `ResourceLimit` un limite di
 //! lavoro, d'uscita o di coppie superato (il piano e' corretto, sono i dati a
 //! non entrarci: la definizione di `PlenoraError::ResourceLimit`, come le
-//! tabellari; a `190c493` erano `InvalidPlan`), `InvalidPlan` i rifiuti del piano. La
+//! tabellari), `InvalidPlan` i rifiuti del piano. La
 //! scadenza e' sempre `Timeout`, l'annullamento `Cancelled`. Il
 //! testo e' quello del kernel, che non porta valori di cella (al piu'
 //! l'indice di una riga del passo).

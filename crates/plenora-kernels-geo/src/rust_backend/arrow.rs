@@ -1,12 +1,7 @@
 //! Esecuzione Arrow di `geo.make_valid`, `geo.polygonize` e `geo.split`
-//! sopra il backend Rust.
+//! sopra il backend Rust, con schema, limiti e nullabilità del contratto.
 //!
-//! Riproduce la semantica del trasporto Arrow di
-//! `plenora-data-tools@190c493` (`plenora-engine::geo_transport`, bracci
-//! `MakeValid`, `polygonize_batches` e `PairOperation::Split`): stesse
-//! colonne, stesse classi, stessi limiti, stesso trattamento dei null.
-//! Engine, envelope e diagnostica per riga non sono in questo workspace: gli
-//! errori tornano come [`PlenoraError`], il primo in ordine di riga.
+//! Gli errori tornano come [`PlenoraError`], il primo in ordine di riga.
 
 use std::sync::Arc;
 
@@ -173,9 +168,8 @@ pub fn make_valid_batches_con_mantieni(
 /// ingresso e in uscita, [`MAX_NODING_WORK`], `max_output_rows` geometrie.
 /// Dentro ogni classe l'ordine e' quello del kernel Rust, non quello di
 /// GEOS (vedi [`polygonize_linework`]). `precision` e' la precisione
-/// dichiarata del noding (1 cm a terra, [`Precision::from_crs`]), argomento
-/// in piu' rispetto a 190c493; `output_crs` di 190c493 non c'e' piu': il CRS
-/// e' quello dell'ingresso, portato dal campo geometria.
+/// dichiarata del noding (1 cm a terra, [`Precision::from_crs`]); il CRS
+/// è quello dell'ingresso, portato dal campo geometria.
 ///
 /// # Errors
 ///
@@ -271,8 +265,7 @@ pub fn polygonize_batches(
 /// sorgente null non produce righe), quella dell'ingresso per `make_valid`.
 ///
 /// E' lo schema che l'analisi dichiara (oracolo
-/// `analyze::tests::kernel_crosscheck`); a 190c493 il campo nasceva da
-/// `geometry_output_field` e perdeva i metadati dell'ingresso.
+/// `analyze::tests::kernel_crosscheck`).
 fn output_geometry_field(input: &Field, nullable: bool) -> Field {
     let mut metadata = input.metadata().clone();
     strip_rewritten_types_declarations(&mut metadata);
@@ -1189,7 +1182,7 @@ mod tests {
         ));
     }
 
-    /// Come `decode_geometry_side` a 190c493: ogni cella non-null dei due
+    /// Ogni cella non-null dei due
     /// lati e' validata anche quando la coppia non produce righe perche'
     /// l'altro lato e' null.
     #[test]
