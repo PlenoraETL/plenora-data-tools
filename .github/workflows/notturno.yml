@@ -54,6 +54,9 @@ jobs:
           if-no-files-found: error
           retention-days: 90
   mutazione:
+    # Solo nel notturno vero (schedule/dispatch): un rilascio non aspetta
+    # cinque ore di mutanti, che non sono un gate.
+    if: ${{ inputs.candidate_sha == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     continue-on-error: true
