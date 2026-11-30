@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")  # il checkout del pin deve restare identico: niente __pycache__
 from pathlib import Path
 import re
 import subprocess

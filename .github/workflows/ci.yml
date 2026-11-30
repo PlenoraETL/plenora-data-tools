@@ -15,6 +15,7 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
+  PYTHONDONTWRITEBYTECODE: "1"
   CARGO_INCREMENTAL: '0'
   CARGO_BUILD_JOBS: '4'
   PYTHONUTF8: '1'
