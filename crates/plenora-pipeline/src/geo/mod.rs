@@ -86,11 +86,6 @@ impl Lato {
         })
     }
 
-    /// Le celle WKB della colonna in un batch.
-    fn celle<'a>(&self, batch: &'a RecordBatch) -> Result<&'a BinaryArray> {
-        batch_geometry_cells(batch, self.indice, &self.nome)
-    }
-
     /// La precisione dichiarata delle operazioni geografiche nel CRS della
     /// colonna: 1 cm a terra.
     fn precisione(&self) -> Result<Precision> {
@@ -107,11 +102,12 @@ impl Lato {
 
     /// Dominio di validita' e tipi dichiarati di ogni cella non-null, dopo la
     /// sola decodifica strutturale (la validazione OGC resta ai kernel).
-    fn verifica(&self, op: &str, batch: &RecordBatch) -> Result<()> {
+    /// Restituisce la colonna risolta, condivisa da tutti gli adattatori del passo.
+    fn verifica<'a>(&self, op: &str, batch: &'a RecordBatch) -> Result<&'a BinaryArray> {
         plenora_core::contract::geometry_metadata_policy::require_planar(
             batch.schema().field(self.indice),
         )?;
-        let celle = self.celle(batch)?;
+        let celle = batch_geometry_cells(batch, self.indice, &self.nome)?;
         verifica_tipi_dichiarati(celle, self.tipi.as_deref())?.map_err(|()| {
             PlenoraError::Schema(format!(
                 "{op}: una geometria della colonna `{}` ha un tipo che il contratto \
@@ -120,10 +116,9 @@ impl Lato {
             ))
         })?;
         if plenora_kernels_geo::analyze::richiede_ordine_assi(op) {
-            verifica_dominio(op, celle, &self.crs)
-        } else {
-            Ok(())
+            verifica_dominio(op, celle, &self.crs)?;
         }
+        Ok(celle)
     }
 }
 
@@ -398,11 +393,14 @@ impl PassoGeo {
                 self.op
             )));
         }
+        let mut lati = Vec::with_capacity(self.lati.len());
         for (lato, batch) in self.lati.iter().zip(ingressi) {
             plenora_core::avanzamento::checkpoint(1)?;
-            if let Some(lato) = lato {
-                lato.verifica(self.op, batch)?;
-            }
+            lati.push(
+                lato.as_ref()
+                    .map(|lato| lato.verifica(self.op, batch).map(|celle| (lato, celle)))
+                    .transpose()?,
+            );
         }
         let (colonne, righe) = match &self.kernel {
             Kernel::Unario(kernel) => {
@@ -414,7 +412,7 @@ impl PassoGeo {
                 };
                 kernel.esegui(
                     self.op,
-                    self.lati.first().and_then(Option::as_ref),
+                    lati.first().copied().flatten(),
                     batch,
                     uscita,
                     margine,
@@ -429,7 +427,7 @@ impl PassoGeo {
                 };
                 kernel.esegui(
                     self.op,
-                    self.lati.first().and_then(Option::as_ref),
+                    lati.first().copied().flatten(),
                     batch,
                     *righe_massime,
                     margine,
@@ -438,7 +436,7 @@ impl PassoGeo {
             }
             Kernel::Binario(kernel, righe_massime) => {
                 let ([sinistra, destra], [Some(geo_left), Some(geo_right)]) =
-                    (ingressi, self.lati.as_slice())
+                    (ingressi, lati.as_slice())
                 else {
                     return Err(PlenoraError::Internal(format!(
                         "{}: operazione binaria senza due ingressi geometrici",
@@ -447,7 +445,7 @@ impl PassoGeo {
                 };
                 kernel.esegui(
                     self.op,
-                    (geo_left, geo_right),
+                    (*geo_left, *geo_right),
                     (sinistra, destra),
                     *righe_massime,
                     margine,

@@ -284,7 +284,7 @@ impl KernelCollettivo {
     pub(super) fn esegui(
         &self,
         op: &str,
-        lato: Option<&Lato>,
+        lato: Option<(&Lato, &BinaryArray)>,
         batch: &RecordBatch,
         righe_massime: u64,
         margine: MargineMemoria,
@@ -299,13 +299,14 @@ impl KernelCollettivo {
         {
             return griglia(estensione, *lato, *forma, *centroidi);
         }
-        let lato = lato.ok_or_else(|| {
+        let (lato, celle) = lato.ok_or_else(|| {
             PlenoraError::Internal(format!("{op}: operazione senza colonna geometria"))
         })?;
-        let celle = lato.celle(batch)?;
         let righe = batch.num_rows();
         match self {
-            Self::Espandi(espansione) => espandi(op, espansione, lato, batch, righe_massime),
+            Self::Espandi(espansione) => {
+                espandi(op, espansione, (lato, celle), batch, righe_massime)
+            }
             Self::Dividi {
                 lama,
                 tolleranza,
@@ -402,7 +403,7 @@ impl KernelCollettivo {
             }
             Self::Raccogli(chiavi) => raccogli(op, celle, batch, chiavi),
             Self::Voronoi { punti, precisione } => {
-                allineate_alle_righe(op, lato, batch, |geometrie| {
+                allineate_alle_righe(op, (lato, celle), batch, |geometrie| {
                     advanced::voronoi_cells(geometrie, *punti, *precisione)
                         .map(|celle| celle.into_iter().map(Some).collect())
                         .map_err(|e| del_kernel(op, &e))
@@ -413,7 +414,7 @@ impl KernelCollettivo {
                 sovrapposizioni,
                 buchi,
                 precisione,
-            } => allineate_alle_righe(op, lato, batch, |geometrie| {
+            } => allineate_alle_righe(op, (lato, celle), batch, |geometrie| {
                 topology::clean_valid_polygon_topology_validated(
                     geometrie,
                     *aggancio,
@@ -538,11 +539,11 @@ fn un_batch(op: &str, uscite: &[RecordBatch]) -> Result<(Vec<ArrayRef>, usize)> 
 fn espandi(
     op: &str,
     espansione: &Espansione,
-    lato: &Lato,
+    (lato, celle): (&Lato, &BinaryArray),
     batch: &RecordBatch,
     righe_massime: u64,
 ) -> Result<(Vec<ArrayRef>, usize)> {
-    let parti = map_nullable(lato.celle(batch)?, |cella| {
+    let parti = map_nullable(celle, |cella| {
         let parti: Vec<Vec<u8>> = match espansione {
             Espansione::Suddividi {
                 vertici,
@@ -616,11 +617,11 @@ fn espandi(
 /// attributi invariati.
 fn allineate_alle_righe(
     op: &str,
-    lato: &Lato,
+    (lato, celle): (&Lato, &BinaryArray),
     batch: &RecordBatch,
     kernel: impl FnOnce(&[Geometry<f64>]) -> Result<Vec<Option<Geometry<f64>>>>,
 ) -> Result<(Vec<ArrayRef>, usize)> {
-    let tutte = decodifica(lato.celle(batch)?)?;
+    let tutte = decodifica(celle)?;
     let mut posizioni = Vec::new();
     let mut presenti = Vec::new();
     for (riga, geometria) in tutte.into_iter().enumerate() {

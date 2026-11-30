@@ -13,7 +13,8 @@ use std::sync::Arc;
 
 use geo::{Geometry, LineString, Point};
 use plenora_core::arrow::array::{
-    Array, ArrayRef, BooleanArray, Float64Array, Int64Array, RecordBatch, StringArray, UInt64Array,
+    Array, ArrayRef, BinaryArray, BooleanArray, Float64Array, Int64Array, RecordBatch, StringArray,
+    UInt64Array,
 };
 use plenora_core::arrow::DataType;
 use plenora_core::contract::arrow_metadata::MAX_CELL_COORDINATES;
@@ -417,8 +418,7 @@ impl Misura {
     }
 
     /// La colonna della misura, riga per riga (null per le geometrie null).
-    fn colonna(&self, op: &str, lato: &Lato, batch: &RecordBatch) -> Result<ArrayRef> {
-        let celle = lato.celle(batch)?;
+    fn colonna(&self, op: &str, celle: &BinaryArray) -> Result<ArrayRef> {
         let reale = |f: &(dyn Fn(&Geometry<f64>) -> Result<Option<f64>> + Sync)| {
             per_cella(celle, f).map(|valori| Arc::new(Float64Array::from(valori)) as ArrayRef)
         };
@@ -706,7 +706,7 @@ impl KernelUnario {
     pub(super) fn esegui(
         &self,
         op: &str,
-        lato: Option<&Lato>,
+        lato: Option<(&Lato, &BinaryArray)>,
         batch: &RecordBatch,
         _uscita: &DataContract,
         margine: MargineMemoria,
@@ -728,17 +728,17 @@ impl KernelUnario {
             }
             _ => {}
         }
-        let lato = lato.ok_or_else(|| {
+        let (lato, celle) = lato.ok_or_else(|| {
             PlenoraError::Internal(format!("{op}: operazione senza colonna geometria"))
         })?;
         match self {
             Self::Trasforma(trasformazione) => {
                 let celle = if matches!(trasformazione, Trasformazione::Buffer { .. }) {
-                    celle_nel_margine(op, lato.celle(batch)?, margine, |g, margine_riga| {
+                    celle_nel_margine(op, celle, margine, |g, margine_riga| {
                         trasformazione.applica(op, g, margine_riga)
                     })?
                 } else {
-                    per_cella(lato.celle(batch)?, |g| {
+                    per_cella(celle, |g| {
                         trasformazione
                             .applica(op, g, MargineMemoria::ILLIMITATO)?
                             .map(|uscita| encode_geometry(&uscita))
@@ -777,12 +777,12 @@ impl KernelUnario {
                 riferimento,
                 tolleranza,
             } => {
-                let celle = extensions2::snap_column(lato.celle(batch)?, riferimento, *tolleranza)?;
+                let celle = extensions2::snap_column(celle, riferimento, *tolleranza)?;
                 sostituisci(op, &mut colonne, lato.indice, vec![binaria(&celle)?])?;
             }
-            Self::Misura(misura) => colonne.push(misura.colonna(op, lato, batch)?),
+            Self::Misura(misura) => colonne.push(misura.colonna(op, celle)?),
             Self::Limiti => {
-                let limiti = per_cella(lato.celle(batch)?, |g| {
+                let limiti = per_cella(celle, |g| {
                     operations::bounds(g).map_err(|e| del_kernel(op, &e))
                 })?;
                 for asse in 0..4 {
@@ -797,7 +797,7 @@ impl KernelUnario {
                 }
             }
             Self::Accessori(scelti) => {
-                let accessori = per_cella(lato.celle(batch)?, |g| {
+                let accessori = per_cella(celle, |g| {
                     extensions::geometry_accessors(g)
                         .map(Some)
                         .map_err(|e| del_kernel(op, &e))
@@ -808,7 +808,7 @@ impl KernelUnario {
                 }
             }
             Self::Diagnostica => {
-                let diagnostiche = diagnostica(op, lato, batch)?;
+                let diagnostiche = diagnostica(op, celle)?;
                 sostituisci(op, &mut colonne, lato.indice, diagnostiche)?;
             }
             Self::DaCoordinate { .. } | Self::DaWkt { .. } => {}
@@ -857,8 +857,8 @@ fn colonna_accessoria(
 /// Le dieci colonne diagnostiche (`DIAGNOSTIC_COLUMNS`). Solo la struttura
 /// WKB si verifica: una geometria OGC non valida e' il dato che la
 /// diagnostica riporta, non un errore.
-fn diagnostica(op: &str, lato: &Lato, batch: &RecordBatch) -> Result<Vec<ArrayRef>> {
-    let valori = per_cella(lato.celle(batch)?, |g| {
+fn diagnostica(op: &str, celle: &BinaryArray) -> Result<Vec<ArrayRef>> {
+    let valori = per_cella(celle, |g| {
         extended_algorithms::geometry_diagnostics(g)
             .map(Some)
             .map_err(|e| del_kernel(op, &e))

@@ -116,12 +116,12 @@ impl KernelBinario {
     pub(super) fn esegui(
         &self,
         op: &str,
-        lati: (&Lato, &Lato),
+        lati: ((&Lato, &BinaryArray), (&Lato, &BinaryArray)),
         tabelle: (&RecordBatch, &RecordBatch),
         righe_massime: u64,
         margine: MargineMemoria,
     ) -> Result<(Vec<ArrayRef>, usize)> {
-        let (lato_sx, lato_dx) = lati;
+        let ((lato_sx, celle_sx), (_, celle_dx)) = lati;
         let (sinistra, destra) = tabelle;
         // Le uscite a una riga per coppia ripetono una riga di left: conta
         // nel margine la riga piu' larga (un maggiorante di ogni riga
@@ -129,7 +129,7 @@ impl KernelBinario {
         let riga_sinistra = byte_riga_massima(sinistra);
         // Prima di decodificare: le geometrie dei due lati devono stare nel
         // margine, a giudicare dalle intestazioni del WKB.
-        let (celle_sx, celle_dx) = (lato_sx.celle(sinistra)?, lato_dx.celle(destra)?);
+        plenora_core::avanzamento::checkpoint(0)?;
         margine
             .verifica(
                 byte_decodificate_previste(celle_sx)
