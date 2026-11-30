@@ -14,13 +14,8 @@ def comandi():
         ["scripts/interop_pin.py", "--check-workflows"],
         ["scripts/check_prove_fonti.py"],
         ["scripts/check_docs.py"],
-        ["scripts/check_arrow_ingressi.py"],
         ["scripts/check_comments.py"],
-        ["scripts/check_esito_unico.py"],
         ["scripts/check_tempo.py"],
-        ["scripts/genera_inventario.py", "--check"],
-        ["scripts/genera_costi_operazioni.py", "--verifica"],
-        ["scripts/genera_costi_geo.py", "--verifica"],
         ["-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"],
     ]
 

@@ -1,5 +1,5 @@
-//! Modello di costo delle operazioni tabellari: GENERATO da
-//! `scripts/genera_costi_operazioni.py`, non si modifica a mano.
+//! Modello di costo delle operazioni tabellari, verificato contro le
+//! misure indipendenti dalla suite degli oracoli di costo.
 //!
 //! Fonte: `data/misure/catalogo-memoria-v4.json` (campagna Windows v4 a
 //! `24698d6`, `PeakWorkingSet64`; SHA-256 in [`SHA256_MISURE`]).

@@ -1,106 +1,81 @@
-# Avvisi di licenza negli artefatti
+# Rilascio dal tag
 
-Il rilascio distribuisce la CLI dentro uno ZIP, la wheel Python e il sorgente
-`tar.gz`. Tutti portano `CRATE.json` e gli avvisi crate per crate:
-`LICENSES/crate-rust/<nome>-<versione>/` nella CLI e nel sorgente,
-`<distribuzione>.dist-info/licenses/crate-rust/` nella wheel.
-La licenza del prodotto resta quella di famiglia, source-available Plenora.
-Le licenze di terzi non si applicano ai crate del prodotto.
+Il titolare prepara versione e voce datata nel CHANGELOG, committa e mette
+il tag `v<versione>` sul commit scelto. Il push del tag avvia `release.yml`.
+Non occorre creare prima una GitHub Release o approvare un registro derivato.
 
-## Raccolta offline e copertura
+## Controlli nel run
 
-`scripts/avvisi_crate.py` usa `cargo metadata --offline --locked` e quattro
-grafi tramite `cargo tree --offline --locked`: CLI (`plenora-cli`) e wheel
-(`plenora-data-py`, feature `pyo3/extension-module`), per
-`x86_64-unknown-linux-gnu` e `x86_64-pc-windows-msvc`. Gli archi sono
-`normal,no-proc-macro`: niente dipendenze di sviluppo, build o macro
-procedurali eseguite sull'host. Cargo tree non ha un'opzione `--release`:
-le feature sono quelle delle build release del workflow; il profilo non
-cambia la risoluzione delle dipendenze. Un confronto aggiuntivo verifica che
-le sonde dei wheel delle prove non cambino il grafo. Sono dipendenze runtime potenzialmente
-linkate, non una misura del codice sopravvissuto all'eliminazione del linker.
+Il job identita confronta tag, commit, versione del workspace e changelog.
+Lo stesso SHA passa a `ci.yml` e a **tutto** `notturno.yml`. I controlli pesanti
+si eseguono nel run del tag: non si accetta un risultato storico su un altro SHA.
 
-Il registro `assurance/registries/avvisi-crate.json` elenca separatamente i
-quattro grafi. Ogni artefatto porta la loro unione, dichiarata nel manifesto:
-120 crate, dei quali 113 di terzi (compresi i tre fork vendor) e sette del
-prodotto. Questo sovrainsieme rende disponibili anche gli avvisi delle
-dipendenze dell'altro sistema e del binding Python.
+La costruzione prepara CLI Linux/Windows, wheel manylinux/Windows, sorgente,
+SBOM CycloneDX e manifesto di adozione. Le wheel con sonde e quelle distribuite
+sono installate e provate; i pacchetti scaricati sono verificati nuovamente.
+La CLI distribuita passa il validatore dei contratti al pin adottato.
 
-I testi sono versionati in `assurance/licenze-crate/`: la raccolta copia
-`LICENSE*`, `LICENCE*`, `COPYING*`, `NOTICE*`, `COPYRIGHT*`, `UNLICENSE*`,
-anche nelle sottocartelle (incluse le licenze native in zstd-sys), e il
-`license-file` del manifesto. Non appiattisce i percorsi. Il registro conserva
-fonte e SHA-256, normalizzato solo nei fine riga; il gate confronta anche i
-testi disponibili nella cache Cargo o nei fork vendor. Percorsi ambigui,
-file vuoti, file mancanti, impronte diverse, testi estranei e grafi obsoleti
-sono errori. Il testo di famiglia, quando disponibile in `LICENSE` alla
-radice, viene copiato per ciascun crate del prodotto senza modificarlo.
+La pubblicazione dipende dal successo di identita, CI, notturno, costruzione,
+prove abi3 e SBOM. Solo allora produce le attestazioni e la GitHub Release
+con i byte del run e le note del CHANGELOG. Un job fallito, annullato o
+saltato non autorizza la pubblicazione.
 
-Non serve cargo-about né una ricerca in rete durante la costruzione.
-L'approccio deriva da plenora-IO-tools al commit
-`9795e7984542c2664c07b9314fd7bceab6e42a83`.
+## Avvisi di licenza negli artefatti
 
-## Assenze: regola e stato
+CLI ZIP e sorgente tar.gz portano `LICENSES/crate-rust/`; il wheel porta
+`<distribuzione>.dist-info/licenses/crate-rust/`. Il manifesto `CRATE.json`
+e gli avvisi si costruiscono dal grafo corrente al lock, senza registri
+versionati delle dipendenze o copie rigenerabili delle licenze della cache.
 
-Un'assenza registrata **non è una deroga**: il gate e il confezionamento dei
-profili interessati falliscono fino al recupero del testo, verificato con la
-sua provenienza (origine https e blob Git ricalcolato dai byte conservati).
-Non si afferma che un testo upstream non esista, solo che non è presente
-nelle fonti locali consultate.
-
-Oggi il registro non ha assenze: 120 crate, tutti con testi verificati. I
-testi non presenti nei pacchetti della cache provengono dall'upstream ai
-commit dichiarati nell'origine — `geo-types`, `geozero`, `i_key_sort`,
-`i_overlay`, `siphasher` (il cui `COPYING` è di soli rinvii), oltre a
-`flatbuffers`, `geo-traits` e `rstar` — con SHA-256 e blob Git nel registro.
-I crate del prodotto portano la `LICENSE` di famiglia alla radice del
-repository, la stessa di plenora-database-tools; il testo coerente con i
-repository pubblici resta una decisione aperta del titolare e il suo
-aggiornamento sostituirà il file, non questo meccanismo.
-
-## Comandi e integrazione
-
-Dopo aver popolato la cache (la CI usa `cargo fetch --locked`), tutti i
-comandi delle licenze sono offline:
+`scripts/avvisi_crate.py` legge quattro grafi con Cargo offline: CLI e wheel,
+Linux e Windows, archi runtime senza dev/build/proc-macro. I testi dei
+pacchetti si raccolgono in `target/avvisi-crate/`. Restano versionati soltanto
+i supplementi indipendenti in `assurance/licenze-supplementari/`, con URL,
+blob Git e SHA-256 della fonte. Un testo mancante o alterato blocca il rilascio.
+La licenza dei crate del prodotto viene dalla `LICENSE` di famiglia alla radice.
 
 ```sh
-python scripts/avvisi_crate.py --aggiorna
+cargo fetch --locked
 python scripts/avvisi_crate.py
-python -m unittest discover -s scripts -p "test_avvisi_crate.py"
-```
-
-`--aggiorna` raccoglie i testi, conserva i recuperi upstream già registrati e
-poi esegue il gate. Non cancella silenziosamente testi obsoleti: il gate li
-segnala e occorre riconciliare il registro e la cartella.
-
-Il workflow `.github/workflows/rilascio.yml` finalizza gli artefatti prima
-delle prove e delle attestazioni:
-
-```sh
-python scripts/licenze_artefatto.py --tipo cli --input dist/plenora-data-linux-x86_64 --output dist/plenora-data-linux-x86_64.zip
 python scripts/licenze_artefatto.py --tipo wheel --input dist/pacchetto.whl --output dist/pacchetto.whl
-python scripts/licenze_artefatto.py --tipo sorgente --input dist/source.tar.gz --output dist/source.tar.gz
-python scripts/check-licenze-artefatto.py --tipo cli --input dist/plenora-data-linux-x86_64.zip
+python scripts/check-licenze-artefatto.py --tipo wheel --input dist/pacchetto.whl
 ```
 
-Gli ultimi due tipi accettano anche la verifica senza `--output`. La wheel
-viene riscritta prima della firma, con `RECORD` aggiornato su tutti i byte
-finali, e poi installata per le prove. Gli ZIP mantengono il bit eseguibile
-della CLI; il sorgente conserva i modi dei file di `git archive`.
-I binari sciolti sono usati per le prove, poi rimossi da `dist`: gli allegati,
-il manifesto di adozione e le attestazioni indicano gli ZIP.
+Gli avvisi si inseriscono prima di installare e attestare il wheel, aggiornando
+RECORD. Gli archivi CLI mantengono il bit eseguibile; il sorgente conserva i
+modi di `git archive`. La verifica dei pacchetti richiede la cache Cargo al lock
+e i supplementi indipendenti, anche nel job finale di pubblicazione.
 
-La verifica legge gli archivi senza estrarli e confronta manifesto e testi
-con il registro del checkout: rimuovere un crate anche da `CRATE.json` non
-rende verde l'artefatto. La copertura del grafo corrente è verificata dal
-gate Cargo in CI e di nuovo prima di confezionare. La verifica degli
-artefatti scaricati si ripete prima della pubblicazione senza richiedere
-Cargo. Anche `sdk-python.yml` finalizza i wheel prima di caricarli come
-artefatti della run. Una build maturin grezza è un intermedio: solo la wheel finalizzata e
-verificata è un artefatto di rilascio.
+## Verifica locale e rinvii
 
-Le dipendenze Python installate separatamente (PyArrow) portano i propri
-avvisi. L'inventario non pretende di coprire runtime del sistema operativo o
-librerie native aggiunte da strumenti esterni; copre i crate e i testi nativi
-presenti nei loro pacchetti. Le dipendenze build/dev non sono distribuite come
-codice compilato da questo rilascio; lo SBOM continua a inventariarle a parte.
+`python scripts/qualifica.py --solo-verifica` esegue i controlli locali e salva
+log, tabella e verbale JSON in `target/qualifica/`. `--rigenera` raccoglie gli
+artefatti locali; non riscrive Rust, oracoli, fixture, pin o policy.
+Un esito `locale_verde_con_rinvii` non e una qualifica del rilascio:
+ogni voce `da CI/VM` conserva comando, ambiente e matrice del workflow.
+
+Linux, manylinux, fuzz nightly, coverage e RustSec richiedono gli ambienti
+del notturno/rilascio. La matrice completa dei metadati e gli oracoli Parquet
+esterni sono nel notturno; i corpus Apache sono fissati per commit e gli
+scrittori per versione e hash. Gli oracoli GEOS/OGC restano indipendenti.
+La suite lunga usa opt-level 1 con debug assertions e overflow checks attivi;
+non riduce i casi e avvia esplicitamente anche la matrice ignorata per default.
+Il benchmark DBSCAN da 100k punti gira su Linux nel notturno. Il test ignorato
+per la divergenza del vendor `concave_hull` resta un rinvio motivato in
+[limiti](limiti.md#concave-hull-regola-di-scavo), senza modificare il test.
+Le campagne esterne dei contratti (incluse le mutazioni dei messaggi) girano
+nel notturno; la qualifica ordinaria usa `--senza-prove-esterne` e verifica
+comunque pin, copie, schemi, adozione e comportamento della CLI.
+Il soak ripete dieci cicli completi SDK in interpreti isolati: non e una
+misura di memoria di un singolo processo lasciato vivo indefinitamente.
+
+## Workflow conservati e ritirati
+
+`ci.yml` ha due job, qualifica Ubuntu e Windows: non serve un terzo job
+nativo, poiche libzstd viene compilata dal normale compilatore C del runner.
+`notturno.yml` gira ogni settimana, a richiesta e dal rilascio.
+`interop.yml` resta come workflow riusabile e manuale per il produttore IO
+risolto alla release stabile e poi fissato a SHA nella ricevuta.
+`fuzz.yml`, `coverage.yml`, `supply-chain.yml`, `sdk-python.yml` e `rilascio.yml`
+sono ritirati; i controlli passano rispettivamente al notturno, al comando
+unico della CI e a `release.yml`.

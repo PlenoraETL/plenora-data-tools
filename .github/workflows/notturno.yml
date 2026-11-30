@@ -1,0 +1,325 @@
+name: Controlli settimanali
+on:
+  schedule:
+    - cron: 17 5 * * 1
+  workflow_dispatch: null
+  workflow_call:
+    inputs:
+      candidate_sha:
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: notturno-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  PYTHONUTF8: '1'
+  CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
+  NIGHTLY: nightly-2026-07-21
+jobs:
+  fuzz:
+    name: fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - piano
+          - esecuzione_tabellare
+          - ordinamento
+          - ordinamento_parallelo
+          - esecuzione_geo
+          - wkb
+          - lettura_ipc
+          - lettura_parquet
+          - argomenti_cli
+          - definizioni_crs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - name: corpus iniziali
+        run: |
+          python -m pip install -r requirements-sdk-tests.txt
+          python scripts/genera_corpus_fuzz.py fuzz/corpus
+      - name: Rust nightly
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: ${{ env.NIGHTLY }}
+      - name: cargo-fuzz 0.13.2
+        run: cargo +"$NIGHTLY" install cargo-fuzz --version 0.13.2 --locked
+      - name: campagna
+        env:
+          TARGET: ${{ matrix.target }}
+          SECONDI: '600'
+        run: |
+          extra=()
+          if [ "$TARGET" = lettura_parquet ]; then
+            # Con -fork libFuzzer conta i timeout e prosegue (ignore_timeouts
+            # vale 1): un blocco deve invece far fallire la campagna.
+            extra=(-fork=1 -ignore_ooms=1 -ignore_timeouts=0 -malloc_limit_mb=1024)
+          fi
+          mkdir -p "fuzz/artifacts/$TARGET"
+          cargo +"$NIGHTLY" fuzz run "$TARGET" --fuzz-dir fuzz "fuzz/corpus/$TARGET" -- \
+            -max_total_time="$SECONDI" -rss_limit_mb=2048 -timeout=30 \
+            -artifact_prefix="fuzz/artifacts/$TARGET/" -print_final_stats=1 "${extra[@]}"
+      - name: reperti
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore
+          retention-days: 30
+  coverage-rust-product:
+    name: prodotto Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - name: Rust 1.98.1 + llvm-tools
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+      - name: cargo-llvm-cov 0.9.1
+        run: cargo install cargo-llvm-cov --version 0.9.1 --locked
+      - name: misura e report
+        env:
+          IGNORA: (^|/)(crates/plenora-data-py/|vendor/)|(_oracolo|test_support)\.rs$|/oracolo(_chiavi)?\.rs$
+        run: |
+          mkdir -p coverage/rust
+          cargo llvm-cov --locked --workspace --exclude plenora-data-py \
+            --json --summary-only \
+            --output-path coverage/rust/summary.json \
+            --ignore-filename-regex "$IGNORA"
+          cargo llvm-cov report \
+            --lcov --output-path coverage/rust/lcov.info \
+            --ignore-filename-regex "$IGNORA"
+          cargo llvm-cov report \
+            --html --output-dir coverage/rust/html \
+            --ignore-filename-regex "$IGNORA"
+      - name: soglie del prodotto Rust
+        run: python3 scripts/check_coverage.py --summary coverage/rust/summary.json --surface rust_product
+      - name: report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: coverage-rust
+          path: coverage/rust
+          if-no-files-found: error
+          retention-days: 14
+  coverage-python:
+    name: SDK Python e binding nativo dal wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - name: dipendenze della suite e della misura
+        run: python3 -m pip install -r requirements-coverage.txt
+      - name: Rust 1.98.1 + llvm-tools
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+      - name: cargo-llvm-cov 0.9.1
+        run: cargo install cargo-llvm-cov --version 0.9.1 --locked
+      - name: wheel instrumentato, suite Python, report
+        shell: bash
+        env:
+          IGNORA: (^|/)vendor/
+          PLENORA_DATA_CONTRATTI: ${{ github.workspace }}/crates/plenora-cli/tests/fixtures/contratti
+        run: |
+          mkdir -p coverage/python-binding/dist coverage/python-sdk
+          # Ambiente prodotto dallo strumento fissato, non un file statico.
+          # shellcheck disable=SC1090
+          source <(cargo llvm-cov show-env --sh)
+          cargo llvm-cov clean --workspace
+          maturin build --locked \
+            --features sonde-di-prova \
+            --out coverage/python-binding/dist \
+            --manifest-path crates/plenora-data-py/Cargo.toml
+          python -m pip install --force-reinstall --no-deps coverage/python-binding/dist/*.whl
+          # La suite gira fuori dal checkout, contro il pacchetto installato.
+          cp -r crates/plenora-data-py/python/tests "$RUNNER_TEMP/prove-sdk"
+          export COVERAGE_FILE="$GITHUB_WORKSPACE/coverage/python-sdk/.coverage"
+          ( cd "$RUNNER_TEMP/prove-sdk" && python -m pytest -q -p no:cacheprovider \
+              --cov=plenora_data --cov-branch --cov-report= . )
+          python -m coverage json --pretty-print -o coverage/python-sdk/summary.json
+          python -m coverage xml -o coverage/python-sdk/coverage.xml
+          python -m coverage html -d coverage/python-sdk/html
+          cargo llvm-cov report -p plenora-data-py \
+            --json --summary-only \
+            --output-path coverage/python-binding/summary.json \
+            --ignore-filename-regex "$IGNORA"
+          cargo llvm-cov report -p plenora-data-py \
+            --lcov --output-path coverage/python-binding/lcov.info \
+            --ignore-filename-regex "$IGNORA"
+          cargo llvm-cov report -p plenora-data-py \
+            --html --output-dir coverage/python-binding/html \
+            --ignore-filename-regex "$IGNORA"
+      - name: soglie dell'SDK Python
+        run: python3 scripts/check_coverage.py --summary coverage/python-sdk/summary.json --surface python_sdk
+      - name: soglie del binding nativo
+        run: python3 scripts/check_coverage.py --summary coverage/python-binding/summary.json --surface python_binding
+      - name: report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: coverage-python
+          path: |
+            coverage/python-sdk
+            coverage/python-binding
+          if-no-files-found: error
+          retention-days: 14
+  deny:
+    name: cargo deny (Docker)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - name: advisories, licenses, bans e sources
+        run: python scripts/check_cargo_deny.py
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+      - name: Audit RustSec al pin dello strumento
+        run: |
+          cargo install cargo-audit --version 0.22.2 --locked
+          cargo audit --file Cargo.lock
+          cargo audit --file fuzz/Cargo.lock
+  suite-lunga:
+    name: suite lunga (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    env:
+      PLENORA_TEST_LUNGHI: '1'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '1'
+      CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: 'true'
+      CARGO_PROFILE_TEST_OVERFLOW_CHECKS: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+      - name: cargo test (suite lunga su richiesta)
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Oracolo massivo dei metadati
+        run: cargo test --locked -p plenora-io --test operazioni_doc catalogo_chiavi_trasporti_completo -- --ignored
+      - name: Benchmark DBSCAN 100k
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p plenora-kernels-geo cluster::tests::dbscan_100k_benchmark -- --ignored --nocapture
+  soak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+      - name: Ripetizione delle superfici SDK
+        run: |
+          python -m pip install -r requirements-sdk-build.txt -r requirements-sdk-tests.txt
+          python scripts/soak_sdk.py --ripetizioni 10
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: soak-ricevute
+          path: target/soak/
+  parquet-oracoli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: apache/parquet-testing
+          ref: 56653c437c8092f704a092d0d1d4e600124cd49f
+          path: target/parquet-testing
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: apache/arrow-testing
+          ref: 9ff285c88565f0f6abc855918c6a342e70e4909c
+          path: target/arrow-testing
+      - name: Matrice indipendente degli scrittori
+        run: |
+          for ambiente in pyarrow25 principale; do
+            python -m venv "$RUNNER_TEMP/$ambiente"
+            "$RUNNER_TEMP/$ambiente/bin/python" -m pip install --require-hashes -r "crates/plenora-io/tests/riferimenti/scrittori/requisiti-$ambiente.txt"
+            "$RUNNER_TEMP/$ambiente/bin/python" crates/plenora-io/tests/riferimenti/scrittori/genera.py target/scrittori "$ambiente"
+          done
+      - name: Tutti gli esiti dei corpus indipendenti
+        env:
+          PLENORA_PARQUET_TESTING: ${{ github.workspace }}/target/parquet-testing
+          PLENORA_ARROW_TESTING: ${{ github.workspace }}/target/arrow-testing
+          PLENORA_SCRITTORI: ${{ github.workspace }}/target/scrittori
+        run: cargo test --release -p plenora-io --test esiti_di_riferimento --locked -- --ignored
+  interop:
+    uses: ./.github/workflows/interop.yml
+    with:
+      candidate_sha: ${{ inputs.candidate_sha || github.sha }}
+  contratti-oracoli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: PlenoraETL/plenora-contracts
+          ref: 38d68b402389855edbcecb7ce57c31e91282cb4e
+          path: target/contratti
+          fetch-depth: 0
+      - name: Prove complete dei contratti al pin
+        run: |
+          python -m pip install -r requirements-verifica-contratti.txt
+          python scripts/verifica_adozione.py --contratti target/contratti

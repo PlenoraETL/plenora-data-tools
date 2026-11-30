@@ -421,7 +421,6 @@ violazione delle capacita' puo' causare letture fuori limite o corruzione.
 Il limite rientra passando direttamente l'originale PyArrow; vedere il
 [registro dei limiti](../../docs/limiti.md#buffer-dei-produttori-arrow-c).
 
-Il [registro delle funzioni](../../scripts/arrow_ingressi.json) censisce
-SDK sync/async, binding e firme Rust Arrow. Gli ingressi operativi Rust
+Gli ingressi operativi Rust
 usano la guardia comune `plenora_core::valida_arrow`; gli helper di accesso
 e stima hanno la [precondizione dichiarata](../../docs/limiti.md#helper-arrow-con-precondizione).

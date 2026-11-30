@@ -577,11 +577,10 @@ GeoArrow-WKB, decodifica con validazione OGC, kernel, codifica) in
 `data/misure/catalogo-memoria-v4.json`, estratte dal catalogo della
 campagna con la sua provenienza (commit misurato, date, macchina, carico,
 SHA-256 del catalogo d'origine; `python scripts/modello_costi.py --estrai
-<catalog-v4.json>`). Li generano `python scripts/genera_costi_operazioni.py`
-in `crates/plenora-pipeline/src/costi_operazioni.rs` e `python
-scripts/genera_costi_geo.py` in `crates/plenora-pipeline/src/costi_geo.rs`,
-con le regole di `scripts/modello_costi.py` (`--verifica` rigenera e
-confronta; un test confronta l'impronta delle misure). Il catalogo tiene
+<catalog-v4.json>`). I modelli sono in `crates/plenora-pipeline/src/costi_operazioni.rs`
+e `crates/plenora-pipeline/src/costi_geo.rs`. L'oracolo Rust confronta la
+conservativita del modello con i campioni empirici indipendenti: non si verifica
+una fotografia rigenerata del sorgente. Il catalogo tiene
 anche i profili delle varianti dei kernel che scrivevano su disco
 (`spilled_*`): restano nelle misure, ma i generatori non li usano. Per ogni
 punto osservato `y = max(stima di budget, byte nuovi dell'output, 0)`:
@@ -738,7 +737,7 @@ esplicito.
   *Regola*: ogni operazione geo ha un modello generato dalle misure v4 al
   livello del runner, con le stesse regole delle tabellari; alcuni profili
   avversari ne sono esclusi per nome (`esclusi` in `costi_geo.rs`, motivi
-  in `scripts/genera_costi_geo.py`): `buffer` su linee a zig-zag,
+  nei limiti descritti qui): `buffer` su linee a zig-zag,
   `count_points_in_polygons`, `sjoin` e `within` con ogni coppia
   candidata, `overlay` e `coverage_validate` su sovrapposizioni, `nearest`
   con pareggi.

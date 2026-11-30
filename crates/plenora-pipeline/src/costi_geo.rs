@@ -1,5 +1,5 @@
-//! Modello di costo delle operazioni geo: GENERATO da
-//! `scripts/genera_costi_geo.py`, non si modifica a mano.
+//! Modello di costo delle operazioni geo, verificato contro le misure
+//! indipendenti dalla suite degli oracoli di costo.
 //!
 //! Fonte: `data/misure/catalogo-memoria-v4.json` (campagna Windows v4 a
 //! `24698d6`, geo al livello del runner: colonne GeoArrow-WKB,
@@ -8,7 +8,7 @@
 //! ([`crate::costi_operazioni`], `scripts/modello_costi.py`); le classi di
 //! larghezza sono profilo per vertici per geometria, e `generate_grid` ha
 //! solo il termine per cella d'uscita. I profili in `esclusi` non entrano
-//! nel modello (motivi in `scripts/genera_costi_geo.py`): limite
+//! nel modello: limite
 //! dichiarato in docs/runner.md, «Modelli di costo geo».
 
 use crate::budget::{Costo, CostoOperazione};

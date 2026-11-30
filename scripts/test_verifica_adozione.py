@@ -221,8 +221,9 @@ class PinManifestiTests(unittest.TestCase):
             for revision in ("famiglia", "altro"):
                 for name, pin in (("adozione.json", "famiglia"), ("manifesto.json", revision)):
                     (root / name).write_text(json.dumps({"contracts_source": {"revision": pin}}), "utf-8")
-                with patch.object(verifica_adozione.subprocess, "run", return_value=
-                                  subprocess.CompletedProcess([], 0, "adozione.json\nmanifesto.json\n")):
+                with patch.object(verifica_adozione.subprocess, "run", side_effect=[
+                                  subprocess.CompletedProcess([], 0, "adozione.json\nmanifesto.json\n"),
+                                  subprocess.CompletedProcess([], 0, "")]):
                     if revision == "famiglia":
                         verifica_adozione.verifica_pin_manifesti(root, "famiglia")
                     else:

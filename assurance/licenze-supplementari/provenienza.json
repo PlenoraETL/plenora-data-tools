@@ -1,0 +1,80 @@
+{
+  "flatbuffers-25.12.19": [
+    {
+      "file": "LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "origine": "https://github.com/google/flatbuffers/blob/7e163021e59cca4f8e1e35a7c828b5c6b7915953/LICENSE",
+      "blob_git": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+      "recupero": "plenora-IO-tools@9795e7984542c2664c07b9314fd7bceab6e42a83:assurance/licenze-crate/flatbuffers-25.12.19/LICENSE",
+      "git_blob": "d645695673349e3947e8e5ae42332d0ac3164cd7"
+    }
+  ],
+  "geo-traits-0.3.0": [
+    {
+      "file": "LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "origine": "https://github.com/georust/geo/blob/4516cec59e0cbd832ac7f0e00204758e6f8bd3e4/LICENSE-APACHE",
+      "blob_git": "16fe87b06e802f094b3fbb0894b137bca2b16ef1",
+      "recupero": "plenora-IO-tools@9795e7984542c2664c07b9314fd7bceab6e42a83:assurance/licenze-crate/geo-traits-0.3.0/LICENSE-APACHE",
+      "git_blob": "16fe87b06e802f094b3fbb0894b137bca2b16ef1"
+    },
+    {
+      "file": "LICENSE-MIT",
+      "sha256": "2f8267b247fd81e9555a2e196e119a5b341bcae21011cd93985c312f1312f727",
+      "origine": "https://github.com/georust/geo/blob/4516cec59e0cbd832ac7f0e00204758e6f8bd3e4/LICENSE-MIT",
+      "blob_git": "c26fb0916ab1404eb31ed9f88293ef730be30b55",
+      "recupero": "plenora-IO-tools@9795e7984542c2664c07b9314fd7bceab6e42a83:assurance/licenze-crate/geo-traits-0.3.0/LICENSE-MIT",
+      "git_blob": "c26fb0916ab1404eb31ed9f88293ef730be30b55"
+    }
+  ],
+  "geozero-0.15.1": [
+    {
+      "file": "LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "origine": "https://github.com/georust/geozero/blob/6889c5dcaa116fb46b2fa95dbcb9fb71512838be/LICENSE-APACHE",
+      "git_blob": "16fe87b06e802f094b3fbb0894b137bca2b16ef1"
+    },
+    {
+      "file": "LICENSE-MIT",
+      "sha256": "fd490a8762ee58fad61d407872f1844b73d7f4cf5b4123b1cfb6b5ff3114c205",
+      "origine": "https://github.com/georust/geozero/blob/6889c5dcaa116fb46b2fa95dbcb9fb71512838be/LICENSE-MIT",
+      "git_blob": "26a37ab5bd1de2d07d202b1510ebd8036fde843e"
+    }
+  ],
+  "i_key_sort-0.11.0": [
+    {
+      "file": "LICENSE",
+      "sha256": "47e00f18b265d350a2860d3899f17dd1c7689b966545e929df8ffa7033f5acdc",
+      "origine": "https://github.com/iShape-Rust/iKeySort/blob/d8c914dc29afd4d4824dacd2c134dbc16168e78c/LICENSE",
+      "git_blob": "5f21cc740b01ba7c80f95e9f71c857379f355ed8"
+    }
+  ],
+  "i_overlay-9.0.0": [
+    {
+      "file": "LICENSE-APACHE",
+      "sha256": "59899c6091b540582ed617e8eeaac4919dc985ccfc35459ee9752b699be5205b",
+      "origine": "https://github.com/iShape-Rust/iOverlay/blob/26782e3b93f9b7d2516e7653f3d56eebc31af798/LICENSE-APACHE",
+      "git_blob": "2bb9ad240fa04c8cf706a4901c4807878e90c2dc"
+    },
+    {
+      "file": "LICENSE-MIT",
+      "sha256": "260cc580f53a756821a0f35475e2cd6da790f8fed0efc058252fe1bed8f2689e",
+      "origine": "https://github.com/iShape-Rust/iOverlay/blob/26782e3b93f9b7d2516e7653f3d56eebc31af798/LICENSE-MIT",
+      "git_blob": "f1bb3ddc723a156fb96bf6e9c5e9e01201e63bae"
+    }
+  ],
+  "siphasher-1.0.3": [
+    {
+      "file": "LICENSE-APACHE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "origine": "https://github.com/jedisct1/rust-siphash/blob/2fcf2a742340824ee23328e6eba4bc7ea0e52613/LICENSE-APACHE",
+      "git_blob": "d645695673349e3947e8e5ae42332d0ac3164cd7"
+    },
+    {
+      "file": "LICENSE-MIT",
+      "sha256": "f9c4c77baa3828004ee54b8a4f2db2e88ed44a6237a493965bf551fac0fcb62d",
+      "origine": "https://github.com/jedisct1/rust-siphash/blob/2fcf2a742340824ee23328e6eba4bc7ea0e52613/LICENSE-MIT",
+      "git_blob": "969d061e8ba2e38d69391910b1ef0d4869ff18d1"
+    }
+  ]
+}

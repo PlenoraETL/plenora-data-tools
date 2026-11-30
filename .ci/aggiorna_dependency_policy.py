@@ -122,12 +122,12 @@ def aggiorna(root=ROOT):
         raise ValueError("policy riconciliata non supera il gate")
     old_hash = hashlib.sha256(manifest.read_bytes()).hexdigest()
     new_hash = hashlib.sha256(data).hexdigest()
-    workflow = root / ".github/workflows/ci.yml"
+    workflow = root / "scripts/verifica_policy.py"
     workflow_data = workflow.read_bytes()
     pins = re.findall(rb"([0-9a-f]{64})  plenora-dependencies.toml", workflow_data)
     # Ammette il solo pin storico noto, oltre al digest corrente verificato.
     if len(pins) != 1 or pins[0].decode() not in (old_hash, OLD_PIN):
-        raise ValueError("pin workflow assente, ambiguo o sconosciuto")
+        raise ValueError("pin del gate assente, ambiguo o sconosciuto")
     writes = {manifest: data, digest: (new_hash + "  plenora-dependencies.toml\n").encode()}
     writes[snapshot] = "".join(hashlib.sha256(writes.get(p, p.read_bytes())).hexdigest()
                                 + "  " + p.name + "\n" for p in entries).encode()

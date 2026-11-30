@@ -130,12 +130,16 @@ def verifica_delta(contratti: Path, sorgente: dict) -> None:
 
 
 def verifica_pin_manifesti(radice: Path, revisione: str) -> None:
-    """Ogni manifesto tracciato adotta lo stesso pin della famiglia."""
+    """Ogni manifesto del checkout adotta lo stesso pin della famiglia."""
     nomi = subprocess.run(
-        ["git", "ls-files", "--", "*.json"], cwd=radice,
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.json"], cwd=radice,
         capture_output=True, check=True, text=True,
     ).stdout.splitlines()
-    for nome in nomi:
+    rimossi = set(subprocess.run(
+        ["git", "ls-files", "--deleted", "--", "*.json"], cwd=radice,
+        capture_output=True, check=True, text=True,
+    ).stdout.splitlines())
+    for nome in sorted(set(nomi) - rimossi):
         testo = (radice / nome).read_text("utf-8")
         if '"contracts_source"' not in testo:
             continue
@@ -145,7 +149,7 @@ def verifica_pin_manifesti(radice: Path, revisione: str) -> None:
                 raise ValueError("pin dei manifesti incoerente")
 
 
-def verifica(contratti: Path) -> None:
+def verifica(contratti: Path, *, prove_esterne: bool = True) -> None:
     sorgente = strict_json.loads((RADICE / "crates/plenora-cli/adozione.json").read_text("utf-8"))
     revisione = sorgente["contracts_source"]["revision"]
     verifica_pin_manifesti(RADICE, revisione)
@@ -204,7 +208,7 @@ def verifica(contratti: Path) -> None:
             if vietate.intersection(operazione["surfaces"]):
                 raise ValueError("DT-ABS-001/DT-ABS-002")
     for relativo in ["scripts/verifica_cli_contratti.py", ".github/workflows/ci.yml",
-                     ".github/workflows/rilascio.yml"]:
+                     ".github/workflows/release.yml"]:
         if revisione not in (RADICE / relativo).read_text("utf-8"):
             raise ValueError("pin del gate incoerente")
     for requisito in sorgente["requirements"]:
@@ -226,20 +230,24 @@ def verifica(contratti: Path) -> None:
         "deviations": deviazioni(sorgente),
     }
     valida(documento, contratti)
-    prove_contratti(contratti)
+    if prove_esterne:
+        prove_contratti(contratti)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--contratti", type=Path, required=True)
+    parser.add_argument("--senza-prove-esterne", action="store_true",
+                        help="verifica adozione; campagne esterne eseguite dal notturno")
     args = parser.parse_args()
     try:
-        verifica(args.contratti)
+        verifica(args.contratti, prove_esterne=not args.senza_prove_esterne)
     except Exception:
         # Non propagare valori letti o diagnostica delle dipendenze nel gate.
         print("adozione: verifica fallita (pin, copie, catalogo, manifesto o prove dei contratti)")
         return 1
-    print("adozione: pin, copie SHA-256, catalogo, requisiti, schema manifesto e prove dei contratti validi")
+    print("adozione: pin, copie SHA-256, catalogo, requisiti e schema manifesto validi")
+    print("prove esterne: da notturno/CI" if args.senza_prove_esterne else "prove esterne: valide")
     return 0
 
 

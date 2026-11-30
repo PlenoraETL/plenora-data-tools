@@ -1,0 +1,379 @@
+name: Rilascio dal tag
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CONTRATTI: 38d68b402389855edbcecb7ce57c31e91282cb4e
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+jobs:
+  identita:
+    runs-on: ubuntu-latest
+    outputs:
+      revisione: ${{ steps.tag.outputs.revisione }}
+      versione: ${{ steps.tag.outputs.versione }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - id: tag
+        name: Tag e versione
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python scripts/verifica_tag.py
+  ci:
+    needs: identita
+    uses: ./.github/workflows/ci.yml
+    with:
+      candidate_sha: ${{ needs.identita.outputs.revisione }}
+  notturno:
+    needs: identita
+    uses: ./.github/workflows/notturno.yml
+    with:
+      candidate_sha: ${{ needs.identita.outputs.revisione }}
+  costruzione:
+    name: costruzione (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            cli: plenora-data-linux-x86_64
+          - os: windows-latest
+            cli: plenora-data-windows-x86_64.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - name: interprete wheel dalla fonte unica
+        shell: bash
+        run: echo "PYTHON_WHEEL=$(cat .python-version)" >> "$GITHUB_ENV"
+      - name: wheel (maturin)
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b
+        with:
+          maturin-version: 1.16.0
+          command: build
+          args: --release --interpreter ${{ runner.os == 'Windows' && 'python' || format('python{0}', env.PYTHON_WHEEL) }} --locked --out dist --manifest-path crates/plenora-data-py/Cargo.toml
+          manylinux: '2_34'
+          container: quay.io/pypa/manylinux_2_34_x86_64@sha256:e4ca528d41ab66b3654110295d7a2c7bfa599ddbb6efb269ec21f7f73b88f1b6
+          rust-toolchain: 1.98.1
+      - name: wheel delle prove (maturin, sonde-di-prova)
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b
+        with:
+          maturin-version: 1.16.0
+          command: build
+          args: --release --interpreter ${{ runner.os == 'Windows' && 'python' || format('python{0}', env.PYTHON_WHEEL) }} --locked --features sonde-di-prova --out prove --manifest-path crates/plenora-data-py/Cargo.toml
+          manylinux: '2_34'
+          container: quay.io/pypa/manylinux_2_34_x86_64@sha256:e4ca528d41ab66b3654110295d7a2c7bfa599ddbb6efb269ec21f7f73b88f1b6
+          rust-toolchain: 1.98.1
+      - name: Rust 1.98.1
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+      - name: cache Cargo dei target distribuiti
+        run: cargo fetch --locked
+      - name: avvisi dei quattro grafi release
+        run: python scripts/avvisi_crate.py
+      - name: CLI
+        shell: bash
+        run: |
+          cargo build --release --locked -p plenora-cli
+          if [ -f target/release/plenora-data.exe ]; then
+            cp target/release/plenora-data.exe "dist/${{ matrix.cli }}"
+          else
+            cp target/release/plenora-data "dist/${{ matrix.cli }}"
+          fi
+      - name: plenora-contracts al commit adottato
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: PlenoraETL/plenora-contracts
+          ref: ${{ env.CONTRATTI }}
+          path: .plenora-contracts
+      - name: sorgente
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          versione="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')"
+          git archive --format=tar.gz \
+            --prefix="plenora-data-tools-${versione}/" \
+            --output="dist/plenora-data-tools-${versione}-source.tar.gz" \
+            HEAD
+          python3 scripts/licenze_artefatto.py --tipo sorgente --input "dist/plenora-data-tools-${versione}-source.tar.gz" --output "dist/plenora-data-tools-${versione}-source.tar.gz"
+      - name: la CLI contro i contratti
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python -m pip install -r requirements-verifica-contratti.txt
+          python scripts/verifica_cli_contratti.py \
+            --binario "dist/${{ matrix.cli }}" \
+            --contratti .plenora-contracts
+      - name: confeziona e verifica le licenze degli artefatti
+        shell: bash
+        run: |
+          python scripts/licenze_artefatto.py --tipo cli --input "dist/${{ matrix.cli }}" --output "dist/${{ matrix.cli }}.zip"
+          python scripts/check-licenze-artefatto.py --tipo cli --input "dist/${{ matrix.cli }}.zip"
+          for wheel in dist/*.whl; do
+            python scripts/licenze_artefatto.py --tipo wheel --input "$wheel" --output "$wheel"
+            python scripts/check-licenze-artefatto.py --tipo wheel --input "$wheel"
+          done
+          # La release distribuisce la CLI solo insieme ai suoi avvisi.
+          rm "dist/${{ matrix.cli }}"
+      - name: wheel installato e suite Python
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          shopt -s nullglob
+          wheel=(dist/*.whl)
+          test "${#wheel[@]}" -eq 1
+          prove=(prove/*.whl)
+          test "${#prove[@]}" -eq 1
+          python -m pip install -r requirements-sdk-tests.txt
+          # La suite intera sul wheel delle prove, poi il wheel allegato:
+          # senza sonde e con la suite senza le prove marcate `sonde`.
+          python -m pip install --no-deps "${prove[0]}"
+          python scripts/verifica_sdk_python.py \
+            --wheel "${prove[0]}" \
+            --cartella "$RUNNER_TEMP/sdk-python-prove"
+          python -m pip install --no-deps --force-reinstall "${wheel[0]}"
+          python scripts/verifica_sdk_python.py \
+            --wheel "${wheel[0]}" \
+            --cartella "$RUNNER_TEMP/sdk-python" \
+            --rilascio
+      - name: parita del catalogo sulle cinque superfici
+        shell: bash
+        run: |
+          cargo run --locked -p plenora-io --example esporta_parita -- target/parita
+          cargo build --locked -p plenora-cli --bin plenora-data --example parita_superfici
+          suffix=""; if [[ "$RUNNER_OS" == "Windows" ]]; then suffix=".exe"; fi
+          target/debug/examples/parita_superfici${suffix} target/parita "$(pwd)/target/debug/plenora-data${suffix}"
+          python scripts/verifica_parita_superfici.py target/parita
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rilascio-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+    needs: identita
+  abi3:
+    name: abi3 (${{ matrix.os }})
+    needs:
+      - costruzione
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: rilascio-${{ matrix.os }}
+          path: dist
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - name: wheel scaricato e suite Python
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          shopt -s nullglob
+          wheel=(dist/*.whl)
+          test "${#wheel[@]}" -eq 1
+          python -m pip install -r requirements-sdk-tests.txt
+          python -m pip install --no-deps "${wheel[0]}"
+          python scripts/verifica_sdk_python.py \
+            --wheel "${wheel[0]}" \
+            --cartella "$RUNNER_TEMP/sdk-python" \
+            --rilascio
+  sbom:
+    name: SBOM
+    needs:
+      - costruzione
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          pattern: rilascio-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - name: scoperta dei componenti degli artefatti
+        uses: anchore/sbom-action@3ad7283483fc7af8ff2b4ea19663c2d5ca935e26
+        with:
+          path: dist
+          format: cyclonedx-json
+          output-file: ${{ runner.temp }}/native.sbom.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: SBOM del rilascio
+        shell: bash
+        run: |
+          versione="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')"
+          sbom="dist/plenora-data-tools-${versione}.sbom.cdx.json"
+          python scripts/genera_sbom_rilascio.py --artifact-sbom "$RUNNER_TEMP/native.sbom.json" --dist dist --output "$sbom"
+          python scripts/genera_sbom_rilascio.py --check "$sbom" --dist dist
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rilascio-sbom
+          path: dist/*.sbom.cdx.json
+          if-no-files-found: error
+  pubblicazione:
+    name: verifica, manifesto, attestazioni e allegati
+    needs:
+      - identita
+      - ci
+      - notturno
+      - costruzione
+      - abi3
+      - sbom
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+      - name: Cache delle licenze al lock
+        run: cargo fetch --locked
+      - name: plenora-contracts al commit adottato
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: PlenoraETL/plenora-contracts
+          ref: ${{ env.CONTRATTI }}
+          path: .plenora-contracts
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          pattern: rilascio-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - name: artefatti raccolti e versione
+        run: |
+          ls -la dist/
+          echo "VERSIONE=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')" >> "$GITHUB_ENV"
+      - name: dipendenze della verifica
+        run: python -m pip install -r requirements-verifica-contratti.txt
+      - name: la sorgente del manifesto fissa lo stesso commit
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          def unique_pairs(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise ValueError("chiave JSON duplicata")
+                  result[key] = value
+              return result
+
+          with open("crates/plenora-cli/adozione.json", encoding="utf-8") as handle:
+              r = json.load(handle, object_pairs_hook=unique_pairs)["contracts_source"]["revision"]
+          sys.exit(0 if r == os.environ["CONTRATTI"] else "adozione.json fissa un altro commit")
+          PY
+      - name: il tag e' la versione del workspace
+        run: test "${GITHUB_REF_NAME}" = "v${VERSIONE}"
+      - name: il CHANGELOG ha la voce della versione
+        run: python3 -c 'import os,re,sys; v=re.escape(os.environ["VERSIONE"]); sys.exit(0 if re.search(r"^## \[" + v + r"\] - ", open("CHANGELOG.md", encoding="utf-8").read(), re.M) else "CHANGELOG.md senza la voce della versione")'
+      - name: la voce del CHANGELOG e' datata
+        run: python3 -c 'import os,re,sys; v=re.escape(os.environ["VERSIONE"]); sys.exit(0 if re.search(r"^## \[" + v + r"\] - \d{4}-\d{2}-\d{2}$", open("CHANGELOG.md", encoding="utf-8").read(), re.M) else "voce del CHANGELOG non datata")'
+      - name: la CLI rilasciata contro i contratti
+        run: |
+          python3 -c 'import zipfile; zipfile.ZipFile("dist/plenora-data-linux-x86_64.zip").extractall("${{ runner.temp }}/cli")'
+          chmod +x "${{ runner.temp }}/cli/plenora-data-linux-x86_64"
+          python3 scripts/verifica_cli_contratti.py \
+            --binario "${{ runner.temp }}/cli/plenora-data-linux-x86_64" \
+            --contratti .plenora-contracts
+      - name: manifesto di adozione
+        shell: bash
+        run: |
+          versione="$VERSIONE"
+          artefatti=()
+          for wheel in dist/*.whl; do
+            artefatti+=(--artefatto "$(basename "$wheel")|python_sdk|$wheel|sync,async")
+          done
+          artefatti+=(--artefatto "plenora-data-linux-x86_64.zip|cli|dist/plenora-data-linux-x86_64.zip")
+          artefatti+=(--artefatto "plenora-data-windows-x86_64.exe.zip|cli|dist/plenora-data-windows-x86_64.exe.zip")
+          sorgente="dist/plenora-data-tools-${versione}-source.tar.gz"
+          artefatti+=(--artefatto "$(basename "$sorgente")|rust|$sorgente")
+          artefatti+=(--artefatto "plenora.data-tools|runtime|$sorgente")
+          python3 scripts/genera_manifesto_adozione.py \
+            --contratti .plenora-contracts \
+            --versione "$versione" \
+            "${artefatti[@]}" \
+            --verifica "release.yml costruzione: scripts/verifica_cli_contratti.py sulla CLI di ogni sistema (Linux, Windows)" \
+            --verifica "release.yml abi3: scripts/verifica_sdk_python.py sul wheel installato (Python 3.14, Linux e Windows)" \
+            --verifica "release.yml ci: fmt, clippy, cargo test --workspace --locked --no-fail-fast, superficie Rust compresa (Linux, Windows)" \
+            --uscita "dist/plenora-data-tools-${versione}.adoption-manifest.json"
+      - name: SBOM verificato prima dell'attestazione
+        run: python3 scripts/genera_sbom_rilascio.py --check "dist/plenora-data-tools-${VERSIONE}.sbom.cdx.json" --dist dist
+      - name: avvisi negli artefatti scaricati
+        shell: bash
+        run: |
+          for cli in dist/*.zip; do
+            python scripts/check-licenze-artefatto.py --tipo cli --input "$cli"
+          done
+          for wheel in dist/*.whl; do
+            python scripts/check-licenze-artefatto.py --tipo wheel --input "$wheel"
+          done
+          python scripts/check-licenze-artefatto.py --tipo sorgente --input "dist/plenora-data-tools-${VERSIONE}-source.tar.gz"
+      - name: attestazione di provenienza
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: |
+            dist/*.whl
+            dist/plenora-data-linux-x86_64.zip
+            dist/plenora-data-windows-x86_64.exe.zip
+            dist/*-source.tar.gz
+      - name: attestazione dello SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: |
+            dist/*.whl
+            dist/plenora-data-linux-x86_64.zip
+            dist/plenora-data-windows-x86_64.exe.zip
+            dist/*-source.tar.gz
+          sbom-path: dist/plenora-data-tools-${{ env.VERSIONE }}.sbom.cdx.json
+      - name: Note dal changelog
+        run: python scripts/verifica_tag.py
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          PLENORA_TAG_SOLO_NOTE: '1'
+      - name: allegati alla release
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64
+        with:
+          files: dist/*
+          body_path: target/release-notes.md
+          fail_on_unmatched_files: true
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rilascio-completo
+          path: dist/*
+          if-no-files-found: error
+on:
+  push:
+    tags:
+      - v*
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false

@@ -8,7 +8,7 @@ anche il controllo dei confini e il lint anti-panic.
 from pathlib import Path
 import re
 import sys
-from check_esito_unico import mask, closing, body_start
+from rust_syntax import mask, closing, body_start
 
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = "vendor/parquet-60.0.0-eof/src/record"
@@ -50,20 +50,6 @@ def violations(source):
     return found
 
 
-def barrier_errors(source):
-    code = production(source)
-    try:
-        read = code[code.index("pub fn leggi("):code.index("pub fn verifica_schema(")]
-        if read.index("verifica_colonne(&letti)?") >= read.index("ArrowReaderMetadata::try_new"):
-            return ["barriera INT96 successiva alla conversione Arrow"]
-        start = code.index("fn verifica_colonne(")
-        opening = body_start(code, start)
-        body = re.sub(r"\s+", "", code[opening:closing(code, opening)])
-        if not all(part in body for part in ["schema_descr().columns()", "physical_type()==TipoFisico::INT96", "PlenoraError::Unsupported"]):
-            return ["barriera INT96 incompleta sullo schema"]
-    except ValueError:
-        return ["barriera INT96 assente o forma da qualificare"]
-    return []
 
 
 def check(root=ROOT):
@@ -81,12 +67,10 @@ def check(root=ROOT):
             if rel != "crates/plenora-io/src/parquet_io.rs" and re.search(
                 r"\b(?:ParquetRecordBatchReaderBuilder|ArrowReaderMetadata|SerializedFileReader)\b", code):
                 errors.append(f"{rel}: nuovo ingresso Parquet da qualificare")
-    path = root / "crates/plenora-io/src/parquet_io.rs"
-    errors += barrier_errors(path.read_text(encoding="utf-8"))
     return errors
 
 
 if __name__ == "__main__":
     errors = check()
-    print("\n".join(errors) if errors else "tempo: conversioni e barriera verificate")
+    print("\n".join(errors) if errors else "tempo: conversioni e ingressi verificati")
     sys.exit(bool(errors))

@@ -1,208 +1,107 @@
-name: ci
-
-# I gate di AGENTS.md, «Prima del commit», eseguiti su Linux e Windows a ogni
-# push su main e a ogni pull request. I target di fuzz qui si compilano
-# soltanto: le campagne sono in fuzz.yml; la catena delle dipendenze sta
-# in supply-chain.yml e la copertura in coverage.yml.
-
+name: CI
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
-
-# Sola lettura: nessun job scrive sul repository, pubblica o commenta.
+    branches:
+      - main
+  pull_request: null
+  workflow_call:
+    inputs:
+      candidate_sha:
+        type: string
+        required: false
 permissions:
   contents: read
-
-# Un push successivo cancella la run in corso sullo stesso riferimento.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
 env:
-  CARGO_TERM_COLOR: always
-
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  PYTHONUTF8: '1'
+  CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
 jobs:
-  # Guardie statiche in Python, senza toolchain Rust: documenti, commenti,
-  # documento generato e le prove delle guardie stesse. PyYAML serve al
-  # piano CI e alle sue controprove. Una guardia offline
-  # nuova entra in questo job.
-  guardie:
-    name: guardie statiche (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    env:
-      # Testo UTF-8 anche sulla console di Windows.
-      PYTHONUTF8: '1'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version-file: '.python-version'
-      - name: parser dei workflow per i self-test
-        run: python -m pip install -r requirements-ci-locale.txt
-      - name: tutte le guardie e i self-test
-        run: python scripts/esegui_guardie.py
-
-  gate:
-    name: gate (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      # Un sistema che fallisce non nasconde l'esito dell'altro.
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # La versione esatta la fissa `rust-toolchain.toml`; qui si installano
-      # solo i componenti.
-      - name: Rust 1.98.1 + rustfmt + clippy
-        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # 1.98.1
-        with:
-          toolchain: '1.98.1'
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version-file: '.python-version'
-      # Senza `--all`: `--all` formatta anche le dipendenze per percorso,
-      # cioe' i crate di `vendor/` (codice upstream, non nostro); senza, il
-      # controllo copre tutti i membri del workspace.
-      - name: cache Cargo per gli avvisi dei target distribuiti
-        run: cargo fetch --locked
-      - name: catalogo degli item pubblici Arrow e Parquet al lock
-        run: python scripts/genera_arrow_items.py --check
-      - name: avvisi dei crate (quattro grafi release, offline)
-        run: python scripts/avvisi_crate.py
-      - name: cargo fmt
-        if: ${{ !cancelled() }}
-        run: cargo fmt --check
-      - name: cargo fmt (target di fuzz)
-        if: ${{ !cancelled() }}
-        run: cargo fmt --manifest-path fuzz/Cargo.toml --check
-      - name: cargo clippy
-        if: ${{ !cancelled() }}
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: prova compilata dei divieti degli esiti
-        env:
-          PLENORA_PROVA_CLIPPY: '1'
-        run: python -m unittest discover -s scripts -p "test_clippy_esito.py"
-      # `fuzz/` ha workspace e lock separati per tenere nightly e libFuzzer
-      # fuori dalla toolchain fissata: senza un comando dedicato potrebbe
-      # smettere di compilare lasciando verde tutto il resto.
-      - name: cargo check (target di fuzz)
-        if: ${{ !cancelled() }}
-        run: cargo check --manifest-path fuzz/Cargo.toml --all-targets --locked
-      - name: cargo clippy anti-panic (librerie)
-        if: ${{ !cancelled() }}
-        run: >-
-          cargo clippy --workspace --lib --locked --
-          -D unsafe-code
-          -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic
-          -D clippy::unreachable -D clippy::todo -D clippy::unimplemented
-      - name: cargo test (suite ordinaria)
-        if: ${{ !cancelled() }}
-        # Matrice massiva di round-trip: eseguita dal job manuale suite-lunga.
-        run: cargo test --workspace --locked --no-fail-fast -- --skip matrice_metadati::catalogo_chiavi_trasporti
-      # Le sonde delle prove (feature `sonde-di-prova`, disattivata per
-      # default e assente dalle build di rilascio) si compilano solo con la
-      # feature: lint, anti-panic e la prova dei loro punti a parte.
-      - name: cargo clippy (sonde-di-prova)
-        if: ${{ !cancelled() }}
-        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - name: cargo clippy anti-panic (sonde-di-prova)
-        if: ${{ !cancelled() }}
-        run: >-
-          cargo clippy --workspace --lib --all-features --locked --
-          -D unsafe-code
-          -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic
-          -D clippy::unreachable -D clippy::todo -D clippy::unimplemented
-      - name: cargo test (punti delle sonde)
-        if: ${{ !cancelled() }}
-        run: cargo test -p plenora-io --features sonde-di-prova --test sonda_dei_controlli --locked
-  contratti:
-    name: CLI contro plenora-contracts
+  qualifica:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Lo stesso commit fissato in scripts/verifica_cli_contratti.py.
-      - name: plenora-contracts al commit fissato
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: PlenoraETL/plenora-contracts
           ref: 38d68b402389855edbcecb7ce57c31e91282cb4e
-          path: .plenora-contracts
-          # Il censimento confronta anche il pin precedente.
+          path: target/contratti
           fetch-depth: 0
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version-file: '.python-version'
-      - name: validatore dei contratti (versioni fissate dai contratti)
-        run: python -m pip install -r .plenora-contracts/requirements-validation.txt
-      - name: adozione, vettori, messaggi e oracolo della cache al pin
-        run: python scripts/verifica_adozione.py --contratti .plenora-contracts
-      - name: Rust 1.98.1
-        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # 1.98.1
-        with:
-          toolchain: '1.98.1'
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-      - name: costruisce la CLI
-        run: cargo build --locked -p plenora-cli
-      - name: vettori Arrow Geometry Semantics al pin (API e CLI)
-        run: cargo test -p plenora-cli --test geometry_semantics --locked
-      - name: verifica con jsonschema e i controlli dei contratti
-        run: >-
-          python scripts/verifica_cli_contratti.py
-          --binario target/debug/plenora-data
-          --contratti .plenora-contracts
-
-  dipendenze:
-    name: politica comune delle dipendenze
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version-file: '.python-version'
-      - name: politica comune delle dipendenze
-        env:
-          PLENORA_REPO: plenora-data-tools2
+      - name: Dipendenze fissate della qualifica
         run: |
-          cd .ci/plenora-dependencies
-          echo 'e131878783aae193ccd10e0be558d86e55478777532bbbc64432757ec9092958  plenora-dependencies.toml' | sha256sum -c -
-          sha256sum -c snapshot.sha256
-          python3 controlla_dipendenze.py \
-            --repo ../.. --nome "$PLENORA_REPO" \
-            --json ../../dipendenze-report.json
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+          python -m pip install -r requirements-ci-locale.txt -r requirements-sdk-build.txt -r requirements-sdk-tests.txt -r requirements-sdk-typing.txt -r requirements-verifica-contratti.txt
+          cargo fetch --locked
+      - name: actionlint 1.7.12
+        run: |
+          mkdir -p "$RUNNER_TEMP/actionlint"
+          curl --fail --location https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint/tool.tar.gz"
+          tar -xzf "$RUNNER_TEMP/actionlint/tool.tar.gz" -C "$RUNNER_TEMP/actionlint" actionlint
+          curl --fail --location https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz -o "$RUNNER_TEMP/actionlint/shellcheck.tar.xz"
+          tar -xJf "$RUNNER_TEMP/actionlint/shellcheck.tar.xz" -C "$RUNNER_TEMP/actionlint" --strip-components=1 shellcheck-v0.11.0/shellcheck
+          echo "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
+      - name: Qualifica
+        run: python scripts/qualifica.py --solo-verifica
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: dipendenze-report
-          path: dipendenze-report.json
+          name: qualifica-qualifica
+          path: target/qualifica/
           if-no-files-found: error
-
-  suite-lunga:
-    name: suite lunga (${{ matrix.os }})
-    if: ${{ github.event_name == 'workflow_dispatch' }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    env:
-      PLENORA_TEST_LUNGHI: '1'
+  windows:
+    runs-on: windows-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          python-version-file: '.python-version'
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # 1.98.1
+          ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
-          toolchain: '1.98.1'
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-      - name: cargo test (suite lunga su richiesta)
-        run: cargo test --workspace --locked --no-fail-fast
+          python-version-file: .python-version
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: PlenoraETL/plenora-contracts
+          ref: 38d68b402389855edbcecb7ce57c31e91282cb4e
+          path: target/contratti
+          fetch-depth: 0
+      - name: Dipendenze fissate della qualifica
+        run: |
+          python -m pip install -r requirements-ci-locale.txt -r requirements-sdk-build.txt -r requirements-sdk-tests.txt -r requirements-sdk-typing.txt -r requirements-verifica-contratti.txt
+          cargo fetch --locked
+      - name: actionlint 1.7.12
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'actionlint'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Invoke-WebRequest https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_windows_amd64.zip -OutFile "$dest/tool.zip"
+          Expand-Archive "$dest/tool.zip" -DestinationPath $dest
+          Invoke-WebRequest https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.zip -OutFile "$dest/shellcheck.zip"
+          Expand-Archive "$dest/shellcheck.zip" -DestinationPath "$dest/shellcheck"
+          "$dest/shellcheck" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $dest | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Qualifica
+        run: python scripts/qualifica.py --solo-verifica
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: qualifica-windows
+          path: target/qualifica/
+          if-no-files-found: error

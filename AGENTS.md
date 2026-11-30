@@ -40,8 +40,7 @@ l'unico posto in cui sono scritte.
 
 | serve | sta in |
 | --- | --- |
-| che cosa il codice dichiara oggi | [`docs/inventario.md`](docs/inventario.md) — generato |
-| le operazioni | [`docs/operazioni.md`](docs/operazioni.md) — generato dalle schede |
+| le operazioni | [`docs/operazioni.md`](docs/operazioni.md) — schede ed esempi eseguiti |
 | dove le garanzie si fermano | [`docs/limiti.md`](docs/limiti.md) e i limiti dichiarati di ogni guida |
 | l'indice delle guide | [`docs/README.md`](docs/README.md) |
 | come si costruisce e che cosa si esegue | [`README.md`](README.md) |
@@ -49,13 +48,15 @@ l'unico posto in cui sono scritte.
 
 ## Prima di dire «fatto»
 
-I comandi stanno nel [`README.md`](README.md#cosa-fa-girare-le-prove) e in
-`.github/workflows/ci.yml`: sono la fonte, e ricopiarli qui li farebbe
-divergere al primo cambiamento. Comprendono le guardie Python di documenti,
-commenti e modelli di costo, che la CI esegue con gli altri gate.
+Il comando dei gate e `python scripts/qualifica.py --solo-verifica`, usato
+anche da `.github/workflows/ci.yml`. Processo, raccolta delle mutazioni e
+regola di famiglia sono in [docs/ENGINEERING.md](docs/ENGINEERING.md).
+Niente registri derivati: si conservano solo fonti indipendenti, pin,
+rinvii motivati, eccezioni dichiarate delle dipendenze, digest delle fixture
+indipendenti, tetti del codice e oracoli indipendenti (inclusi GEOS/OGC).
 
-La suite lunga ([`README.md`, «Suite lunga»](README.md#suite-lunga)) è
-avviata su richiesta del titolare: la suite di default ne gira un sottoinsieme
+La suite lunga ([`README.md`, «Suite lunga»](README.md#suite-lunga)) gira
+nel notturno settimanale e sul tag; la suite di default ne gira un sottoinsieme
 deterministico.
 
 Toolchain fissata in `rust-toolchain.toml` (1.98.1).

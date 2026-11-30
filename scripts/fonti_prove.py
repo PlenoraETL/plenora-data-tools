@@ -1,4 +1,4 @@
-"""Inventari ricavati dai sorgenti: nessuna dipendenza di compilazione."""
+"""Lettura dei target e dei CRS per le campagne, senza registri persistiti."""
 
 from pathlib import Path
 import re
@@ -28,6 +28,8 @@ def target_fuzz(root=ROOT, paths=None):
     if declared != actual:
         raise ValueError("target fuzz: manifest e sorgenti discordanti")
     return names
+
+
 
 
 def sonde_sdk(root=ROOT):

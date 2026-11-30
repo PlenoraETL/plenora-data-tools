@@ -1,11 +1,10 @@
 //! Budget di memoria del runner: il modello di costo delle operazioni e la
 //! previsione del picco di un passo.
 //!
-//! Il modello è generato dalle misure v4 da
-//! `scripts/genera_costi_operazioni.py` in [`crate::costi_operazioni`]
-//! (formula nell'intestazione di quel file) per le operazioni tabellari, e
-//! da `scripts/genera_costi_geo.py` in [`crate::costi_geo`] per le geo, con
-//! le regole di `scripts/modello_costi.py`.
+//! Il modello usa le misure v4: [`crate::costi_operazioni`] per le
+//! operazioni tabellari e [`crate::costi_geo`] per le geo. Le formule
+//! sono nelle rispettive intestazioni; le regole di lettura delle misure
+//! sono in `scripts/modello_costi.py`.
 //! Qui ci sono i tipi e l'aritmetica: intera, controllata, per eccesso.
 //! Un valore non rappresentabile satura a `u64::MAX`, che non sta in nessun
 //! budget e diventa un `ResourceLimit` esplicito, mai un passo ammesso.

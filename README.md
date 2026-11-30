@@ -33,24 +33,11 @@ Engine, CLI, isolamento e protocollo del progetto d'origine non sono stati
 portati: la CLI `plenora-data` è nuova, scritta sui contratti pubblici
 ([«CLI `plenora-data`»](docs/cli.md#cli-plenora-data)).
 
-La CI (`.github/workflows/ci.yml`) esegue i gate di
-[`AGENTS.md`](AGENTS.md) su Linux e Windows a ogni push su `main` e a ogni
-pull request, con la suite ordinaria, e verifica la CLI contro
-`plenora-contracts` al commit fissato; compila i target di fuzz, che
-`.github/workflows/fuzz.yml` fa girare su richiesta;
-`.github/workflows/supply-chain.yml` controlla la catena delle dipendenze e
-`.github/workflows/coverage.yml` misura su richiesta la copertura contro le soglie di
-`scripts/coverage_budget.json` ([«Fuzz»](#fuzz), [«Catena delle dipendenze»](#catena-delle-dipendenze),
-[«Copertura»](#copertura)). Non c'è ancora, e si dichiara assente, il
-mutation testing del codice Rust. Non sono in programma l'identità del piano (`plan_hash`,
-fingerprint del catalogo). Scadenza e annullamento si controllano fra i passi
-e nei checkpoint cooperativi dei kernel; una chiamata atomica a una dipendenza
-termina prima del controllo successivo
-([«Scadenza e annullamento»](docs/runner.md#scadenza-e-annullamento)).
-
-Lo stato generato dai sorgenti (crate, operazioni del catalogo, operazioni
-pubbliche della CLI, numero dei test) è in
-[`docs/inventario.md`](docs/inventario.md).
+La CI esegue `scripts/qualifica.py --solo-verifica` su Ubuntu e Windows
+a ogni push su main e PR. Il notturno settimanale raccoglie le prove pesanti;
+il tag avvia CI e notturno nello stesso run prima di pubblicare gli artefatti.
+Processo e limiti delle verifiche sono in [ENGINEERING](docs/ENGINEERING.md)
+e [RELEASE](docs/RELEASE.md). Il catalogo corrente si legge dal binario.
 
 ## Le operazioni
 
@@ -60,20 +47,12 @@ parametri, schema d'uscita, semantica delle righe, ordine, errori,
 complessità e un esempio. Le regole e i limiti dichiarati stanno nelle guide
 di [`docs/`](docs/README.md); le schede li collegano senza ripeterli.
 
-`docs/operazioni.md` è generato dalle schede `docs/schede/<id>.md` e dal
-catalogo (`plenora_core::catalog`) da `crates/plenora-io/tests/operazioni_doc.rs`,
-che esegue anche l'esempio di ogni scheda e fallisce se il documento non è
-aggiornato. Un'operazione nuova o cambiata aggiorna la sua scheda, poi:
-
-```sh
-PLENORA_RIGENERA_DOC=1 cargo test -p plenora-io --test operazioni_doc
-```
+Le schede sono documenti scritti a mano; i loro esempi vengono eseguiti dai test.
 
 ## Orientarsi nel repository
 
 | serve | sta in |
 | --- | --- |
-| stato generato: crate, operazioni, CLI, test | [`docs/inventario.md`](docs/inventario.md) |
 | le operazioni, una scheda ciascuna | [`docs/operazioni.md`](docs/operazioni.md) |
 | il registro dei limiti dichiarati | [`docs/limiti.md`](docs/limiti.md) |
 | `geo.make_valid`, `geo.polygonize`, `geo.split` senza GEOS | [`docs/topologia.md`](docs/topologia.md) |
@@ -88,9 +67,6 @@ PLENORA_RIGENERA_DOC=1 cargo test -p plenora-io --test operazioni_doc
 | regole non negoziabili del repository | [`AGENTS.md`](AGENTS.md) |
 | perché una decisione è stata presa | `git log` |
 
-I documenti generati (`docs/inventario.md`, `docs/operazioni.md`) non si
-modificano a mano: cambia la sorgente e si rigenera.
-
 ## SDK Python
 
 Python minimo 3.14: `.python-version` e' la fonte unica per SDK, CI e
@@ -103,7 +79,7 @@ operazioni della CLI in forma sincrona e asincrona su tabelle PyArrow o
 file, chiamando le stesse funzioni di `plenora_cli::api`. Uso, errori,
 scadenza e annullamento, contratti adottati e limiti dichiarati sono nel
 [README del crate](crates/plenora-data-py/README.md); la CI è
-`.github/workflows/sdk-python.yml`.
+`.github/workflows/ci.yml`.
 
 ## Costruire e provare
 
@@ -135,123 +111,32 @@ degli stessi casi, scelto perché ogni ramo resti coperto; con
 PLENORA_TEST_LUNGHI=1 cargo test --workspace --locked
 ```
 
-La suite lunga si avvia su decisione del titolare, con `workflow_dispatch`
-in `ci.yml`; le PR e i push eseguono la suite ordinaria, escludendo con
-`--skip matrice_metadati::catalogo_chiavi_trasporti` la matrice massiva di
-round-trip. Questa resta nel job manuale, senza filtri; anche il gate di
-rilascio la esclude. `cargo test` locale resta senza filtri. Un valore diverso da `0` e `1` ferma i test che la leggono.
+La suite lunga gira nel notturno settimanale e sul tag; le PR e i push eseguono la suite ordinaria senza filtri. La matrice completa ignorata per default gira nel notturno. `cargo test` locale resta senza filtri. Un valore diverso da `0` e `1` ferma i test che la leggono.
 
 I gate completi prima di un commit sono in [`AGENTS.md`](AGENTS.md).
 
 ### Cosa fa girare le prove
 
-I comandi dei gate, gli stessi che la CI (`.github/workflows/ci.yml`)
-esegue su Linux e Windows:
-
 ```sh
-cargo fmt --check   # senza `--all`, che formatterebbe anche `vendor/`
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo clippy --workspace --lib --locked -- -D unsafe-code \
-  -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic \
-  -D clippy::unreachable -D clippy::todo -D clippy::unimplemented
-cargo test --workspace --locked
-PLENORA_TEST_LUNGHI=1 cargo test --workspace --locked   # su richiesta del titolare
+python -m pip install -r requirements-ci-locale.txt -r requirements-sdk-build.txt -r requirements-sdk-tests.txt -r requirements-sdk-typing.txt -r requirements-verifica-contratti.txt
+python scripts/qualifica.py --solo-verifica
+python scripts/qualifica.py --rigenera
 ```
 
-Le sonde delle prove dei controlli dell'SDK (feature `sonde-di-prova`,
-disattivata per default, mai nelle build di rilascio) si compilano solo con
-la feature; la CI ripete per loro lint e anti-panic e prova i loro punti:
-
-```sh
-cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-cargo clippy --workspace --lib --all-features --locked -- -D unsafe-code \
-  -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic \
-  -D clippy::unreachable -D clippy::todo -D clippy::unimplemented
-cargo test -p plenora-io --features sonde-di-prova --test sonda_dei_controlli --locked
-```
-
-Gli esiti della lettura Parquet sui file reali (i file di prova di
-`apache/parquet-testing` e `apache/arrow-testing` e la matrice degli
-scrittori, non nel repository) sono versionati con i loro sha256 in
-`crates/plenora-io/tests/riferimenti/parquet_esiti.tsv`; la prova li
-ricalcola dalle cartelle date:
-
-```sh
-PLENORA_PARQUET_TESTING=<parquet-testing> PLENORA_ARROW_TESTING=<arrow-testing> \
-PLENORA_SCRITTORI=<matrice> \
-cargo test --release -p plenora-io --test esiti_di_riferimento --locked -- --ignored
-```
-
-La matrice degli scrittori si rigenera con
-`crates/plenora-io/tests/riferimenti/scrittori/genera.py` nei due ambienti
-dichiarati con gli hash (`requisiti-pyarrow25.txt`,
-`requisiti-principale.txt`). `PLENORA_PARQUET_ESITI_INSIEMI=parquet-testing,arrow-testing`
-limita la prova ai corpus Apache e dichiara la matrice non verificata.
-
-Modelli di costo, documentazione e commenti hanno guardie Python (3.14 o
-successivo, solo libreria standard):
-
-```sh
-python scripts/esegui_guardie.py                      # tutti i gate offline, esito rosso finale
-python scripts/check_prove_fonti.py                   # inventari e collegamenti delle prove
-python scripts/genera_costi_operazioni.py --verifica  # modello di costo tabellare
-python scripts/genera_costi_geo.py --verifica         # modello di costo geo
-python scripts/genera_inventario.py --check           # docs/inventario.md aggiornato
-python scripts/check_docs.py                          # link, ancore, comandi, generati
-python scripts/check_arrow_ingressi.py                    # registro delle firme Arrow
-python scripts/genera_arrow_items.py --check           # catalogo upstream (dopo cargo fetch --locked)
-python scripts/check_comments.py                      # regole oggettive dei commenti
-python scripts/check_tempo.py                         # conversioni temporali e barriera INT96
-python scripts/check_esito_unico.py                    # rifiuti non tipizzati nelle prove
-python -m unittest discover -s scripts -p "test_*.py" # prove delle guardie
-```
-
-Il job `guardie` esegue il runner unico su ogni PR, senza filtri di ramo o
-percorso. Un errore non interrompe le altre guardie. Il censimento
-[`docs/prove-fonti.json`](docs/prove-fonti.json) deriva dai sorgenti Python,
-Rust, dalle fixture e dai workflow tracciati (`git ls-files`), con percorsi
-POSIX e ordinamento testuale indipendente dal sistema. I file nuovi vanno
-aggiunti all'indice Git prima di rigenerare; i file locali non tracciati e
-ignorati non entrano nel censimento. Si rigenera con
-`python scripts/check_prove_fonti.py --scrivi`. Non e' un verbale di
-esecuzione: enumera dichiarazioni e file, senza attestare che siano passati.
-Il controllo verifica anche la matrice fuzz (compresi i semi), i corpus
-CRS, i digest delle copie, le sorgenti delle soglie di copertura e i
-collegamenti dei runner. Soglie, pin storici e oracoli indipendenti non si
-rigenerano dall'output del prodotto.
-
-`interop.yml` esegue su richiesta (`workflow_dispatch`) le sonde CRS e multigeometria contro il
-produttore IO dell'ultima release stabile pubblicata (`releases/latest`).
-La risoluzione avviene una sola volta per corsa: tag e SHA del commit
-(tag annotati dereferenziati) sono salvati in `target/interop-pin.json`
-e nei rapporti; il checkout usa soltanto lo SHA. Non si usa un branch mobile.
-La catena multigeometria genera un ingresso Arrow indipendente e lo fa
-scrivere dalla IO corrente prima di passarlo a data. Le fixture storiche
-restano soltanto vettori del contratto attuale (primaria, metadati per
-colonna e rifiuto di CRS ridotti), non una promessa di retrocompatibilita'.
-Il controllo YAML/contesti e i self-test del risolutore girano nelle PR
-tramite `scripts/esegui_guardie.py`, senza scaricare o compilare IO.
-I rapporti restano artefatti anche in caso di fallimento; ogni catena CRS
-indipendente viene tentata, mentre un passo dipendente senza ingresso e'
-dichiarato bloccato.
-
-Con il checkout di `plenora-contracts` al commit adottato e i pacchetti del
-suo `requirements-validation.txt`, il gate locale usato anche dalla CI esegue
-adozione, validatore, prove dei messaggi, cache con oracolo e mutazioni
-sentinella ([dettagli](docs/cli.md)):
-
-```sh
-python scripts/verifica_adozione.py --contratti <checkout>
-cargo test -p plenora-cli --test geometry_semantics --locked
-python scripts/verifica_cli_contratti.py --binario <plenora-data> --contratti <checkout>
-```
+Servono la toolchain fissata, actionlint 1.7.12 e la cache Cargo al lock.
+I contratti richiedono il checkout `target/contratti` al commit adottato.
+Il runner esegue fmt, Clippy e anti-panic con e senza sonde, suite Rust
+intera, guardie conservate, self-test Python, wheel native isolate, parita
+delle superfici e tipi SDK. Non interrompe la raccolta al primo rosso.
+Log e verbale sono in `target/qualifica/`; i comandi ambientali restano
+espliciti come `da CI/VM`. `--rigenera` produce artefatti locali in target,
+senza modificare prodotto, fixture, oracoli o policy.
 
 ### Fuzz
 
 `fuzz/` è un crate cargo-fuzz con workspace e lock propri, così nightly e
 libFuzzer restano fuori dalla toolchain fissata; le versioni comuni sono
-quelle di `Cargo.lock`. La CI lo compila soltanto (`cargo check`, Linux e
-Windows), con `cargo fmt`. Ogni target ha in testa le invarianti che prova.
+quelle di `Cargo.lock`. La CI lo compila (`cargo check`, Linux e Windows), con `cargo fmt`; le campagne girano ogni settimana e sul tag. Ogni target ha in testa le invarianti che prova.
 Oltre a «mai panico», gli errori si controllano su ogni asse: mai
 `Internal` (salvo quello documentato di una dipendenza che va in panico in
 una barriera durante quell'ingresso), mai un valore di cella nel testo o
@@ -269,8 +154,7 @@ uguali in testo, categoria, fase e diagnostica. Poi ognuno ha un oracolo:
 | `argomenti_cli` | grammatica della CLI | rifiuti `InvalidConfiguration`, lettura deterministica |
 | `definizioni_crs` | PROJJSON, WKT1/WKT2 e risoluzione pubblica | corpus dei 169 integrati, rifiuti senza dati, limiti, determinismo e confronto con il CRS da identificatore |
 
-`.github/workflows/fuzz.yml` fa girare ogni target solo a mano
-per 10 minuti, e per un minuto sulle PR che toccano `fuzz/`, con i corpus
+`.github/workflows/notturno.yml` fa girare ogni target per 10 minuti ogni settimana e sul tag, con i corpus
 iniziali di `scripts/genera_corpus_fuzz.py`; un crash fa fallire il job e i
 reperti restano come artefatto. In locale le
 campagne vogliono Linux (o WSL) con nightly e `cargo-fuzz`:
@@ -313,7 +197,7 @@ python scripts/verifica_parita_superfici.py target/parita
 
 La politica comune approvata e il checker sono in
 `.ci/plenora-dependencies/`; il checker resta quello dello snapshot comune.
-Il job Linux `dipendenze` di `ci.yml` verifica
+Il comando unico di qualifica verifica
 il digest dello snapshot e tutti i lock, inclusi fuzz e Parquet vendorizzato:
 
 ```sh
@@ -331,7 +215,7 @@ La migrazione qualificata a heapless 0.9.4 tramite il fork di famiglia
 `plenora-rstar` si riconcilia con `python .ci/aggiorna_dependency_policy.py`.
 Lo script verifica le identita approvate nei lock, elimina solo eccezioni
 orfane di questo repository e aggiorna manifesto, digest, snapshot e pin
-del workflow. Rifiuta nuove deviazioni; non viene eseguito automaticamente
+del gate. Rifiuta nuove deviazioni; non viene eseguito automaticamente
 in CI. Il fork si ritira quando rstar pubblica una versione con heapless
 corretta.
 
@@ -345,13 +229,13 @@ python scripts/check_cargo_deny.py   # in Docker, cargo-deny 0.20.2 fissato
 cargo deny check && cargo deny --manifest-path fuzz/Cargo.toml check   # se installato
 ```
 
-La CI la esegue a ogni push e PR e ogni lunedì
-(`.github/workflows/supply-chain.yml`): un'advisory nuova può farla
+Il notturno la esegue ogni settimana e sul tag
+(`.github/workflows/notturno.yml`): un'advisory nuova può farla
 diventare rossa senza che il codice cambi.
 
 ### Copertura
 
-`.github/workflows/coverage.yml`, solo con `workflow_dispatch`, misura tre superfici con
+`.github/workflows/notturno.yml`, settimanale e sul tag, misura tre superfici con
 soglie separate in `scripts/coverage_budget.json`: il prodotto Rust
 (`cargo-llvm-cov`, senza l'SDK), l'SDK Python (coverage.py, righe e rami) e il
 suo binding nativo, misurato dal wheel instrumentato mentre gira la suite
@@ -369,8 +253,8 @@ cargo llvm-cov --workspace --exclude plenora-data-py --summary-only
 
 GitHub Releases è l'unica distribuzione. Le modifiche di ogni versione
 stanno in [`CHANGELOG.md`](CHANGELOG.md), e il corpo della release le
-riprende. Pubblicare una release con tag `v<versione del workspace>` avvia
-`.github/workflows/rilascio.yml`, che verifica che il CHANGELOG abbia la
+riprende. Spingere il tag `v<versione del workspace>` avvia
+`.github/workflows/release.yml`, che verifica che il CHANGELOG abbia la
 voce datata della versione, costruisce e prova gli artefatti e li allega
 alla release:
 
@@ -386,8 +270,7 @@ Prima degli allegati: ogni wheel installato con la suite Python completa su
 Python 3.14, Linux e Windows; la CLI Linux contro `plenora-contracts` al
 commit adottato (`scripts/verifica_cli_contratti.py`); il manifesto generato
 dagli artefatti veri e validato da schema e controlli dei contratti; lo SBOM
-verificato contro i lock; poi le attestazioni di provenienza. Lanciato a mano
-(`workflow_dispatch`) il workflow fa gli stessi passi senza toccare release.
+verificato contro i lock; poi le attestazioni di provenienza. La pubblicazione parte solo quando CI, notturno e verifiche degli artefatti sono verdi nel run del tag.
 
 Gli avvisi di ogni crate Rust, i gate e le assenze locali che bloccano il
 rilascio sono descritti in [docs/RELEASE.md](docs/RELEASE.md). CLI, wheel e

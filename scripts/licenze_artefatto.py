@@ -1,7 +1,7 @@
 """Confeziona e verifica gli avvisi negli ZIP CLI, wheel e sorgenti tar.gz.
 
 I file distribuiti portano l'unione dei quattro grafi, identificata da CRATE.json.
-La verifica confronta anche il registro del checkout, non si fida del manifesto
+La verifica ricava gli avvisi dai pacchetti al lock e dai supplementi indipendenti, oltre al manifesto
 nell'archivio. Il wheel viene riscritto con RECORD aggiornato, prima di firmarlo.
 """
 from __future__ import annotations
@@ -155,7 +155,7 @@ def main() -> int:
     try:
         if args.output:
             # Il confezionamento verifica anche il grafo effettivo offline.
-            avvisi.verifica(avvisi.registro())
+            avvisi.contenuti(avvisi.registro())
             confeziona(args.input, args.output, args.tipo)
         else:
             verifica(args.input, args.tipo)

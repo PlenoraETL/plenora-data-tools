@@ -48,7 +48,10 @@ class StrictJsonTests(unittest.TestCase):
             for text in DUPLICATI:
                 path.write_text(text, encoding="utf-8")
                 with self.subTest(text=text):
-                    with patch.object(avvisi_crate, "REGISTRO", path):
+                    (Path(directory) / "provenienza.json").write_text(text, encoding="utf-8")
+                    with patch.object(avvisi_crate, "SUPPLEMENTI", Path(directory)), patch.object(
+                        avvisi_crate, "grafo", return_value=({}, {})
+                    ):
                         with self.assertRaises(json.JSONDecodeError):
                             avvisi_crate.registro()
                     with self.assertRaises(check_coverage.CoverageError):
@@ -70,7 +73,7 @@ class StrictJsonTests(unittest.TestCase):
         self.assertEqual(module.loads('{"a": [{"k": 1}, {"k": 2}]}'), {"a": [{"k": 1}, {"k": 2}]})
 
     def test_hook_inline_rilascio(self):
-        path = Path(__file__).resolve().parents[1] / ".github/workflows/rilascio.yml"
+        path = Path(__file__).resolve().parents[1] / ".github/workflows/release.yml"
         source = path.read_text(encoding="utf-8")
         hook = source.split("          def unique_pairs(pairs):\n", 1)[1].split('          with open(', 1)[0]
         source = "def unique_pairs(pairs):\n" + "\n".join(line[10:] for line in hook.splitlines())

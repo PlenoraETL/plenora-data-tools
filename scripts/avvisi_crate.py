@@ -1,7 +1,7 @@
 """Avvisi crate per crate, offline, per i quattro grafi del rilascio.
 
-Il registro fissa il grafo e i testi: --aggiorna li raccoglie dalla cache Cargo.
-Un testo mancante resta registrato con una ragione e fa fallire il gate.
+Il grafo e i testi si raccolgono dalla cache Cargo in target.
+Solo i supplementi con provenienza indipendente sono versionati.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 try:
     from . import strict_json
@@ -19,8 +20,8 @@ except ImportError:
     import strict_json
 
 ROOT = Path(__file__).resolve().parents[1]
-REGISTRO = ROOT / 'assurance/registries/avvisi-crate.json'
-TESTI = ROOT / 'assurance/licenze-crate'
+SUPPLEMENTI = ROOT / 'assurance/licenze-supplementari'
+TESTI = ROOT / 'target/avvisi-crate/licenze'
 TARGETS = ('x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc')
 PRODOTTI = ('cli', 'wheel')
 NOMI = re.compile(r'^(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT|UNLICENSE)', re.I)
@@ -159,11 +160,46 @@ def percorso(value: str) -> str:
 
 
 def registro() -> dict:
-    return strict_json.loads(REGISTRO.read_text(encoding='utf-8'))
+    """Raccoglie il grafo corrente in target; conserva solo fonti esterne al pin."""
+    global TESTI
+    parent = ROOT / 'target/avvisi-crate'
+    parent.mkdir(parents=True, exist_ok=True)
+    TESTI = Path(tempfile.mkdtemp(prefix='testi-', dir=parent))
+    graphs, packages = grafo()
+    supplements = strict_json.loads((SUPPLEMENTI / 'provenienza.json').read_text('utf-8'))
+    entries = {}
+    for key, package in packages.items():
+        entry = {'nome': package['name'], 'versione': package['version'],
+                 'licenza': package['license'], 'repository': package['repository'],
+                 'autori': package['authors'], 'nostro': package['nostro'], 'avvisi': []}
+        files = file_del_pacchetto(package)
+        for name, data in files.items():
+            destination = TESTI / key / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
+            entry['avvisi'].append({'file': name, 'sha256': impronta(data), 'origine': 'pacchetto'})
+        for item in supplements.get(key, []):
+            name = percorso(item['file'])
+            data = (SUPPLEMENTI / key / name).read_bytes().replace(b'\r\n', b'\n')
+            if impronta(data) != item['sha256']:
+                raise ValueError('supplemento di licenza alterato')
+            errori_provenienza(key, item, data)
+            if name in files:
+                if files[name] != data:
+                    raise ValueError('supplemento in conflitto col pacchetto corrente')
+                continue
+            destination = TESTI / key / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
+            entry['avvisi'].append(item)
+        if not entry['avvisi']:
+            raise ValueError('testi di licenza assenti nel pacchetto e nei supplementi')
+        entries[key] = entry
+    return {'schema_version': 1, 'profilo': 'release', 'grafi': graphs, 'crate': entries}
 
 
 def contenuti(dati: dict, *, incompleti: bool = False) -> dict[str, bytes]:
-    """Valida il registro prima di usarlo: niente eccezioni implicite."""
+    """Valida gli avvisi raccolti prima di usarli: niente eccezioni implicite."""
     if dati['schema_version'] != 1:
         raise ValueError('schema avvisi sconosciuto')
     packages = dati['crate']
@@ -204,72 +240,15 @@ def contenuti(dati: dict, *, incompleti: bool = False) -> dict[str, bytes]:
     return output
 
 
-def verifica(dati: dict) -> None:
-    graphs, packages = grafo()
-    if dati['grafi'] != graphs:
-        raise ValueError('grafo degli avvisi obsoleto: rigenerare il registro')
-    for key, p in packages.items():
-        entry = dati['crate'][key]
-        if entry['licenza'] != p['license']:
-            raise ValueError('licenza del manifesto cambiata: ' + key)
-        files = file_del_pacchetto(p)
-        registered = {
-            v['file']: v['sha256'] for v in entry['avvisi'] if v.get('origine') == 'pacchetto'
-        }
-        if files and {k: impronta(v) for k, v in files.items()} != registered:
-            raise ValueError('testi del pacchetto diversi dal registro: ' + key)
-        if not files and entry['avvisi'] and any(v['origine'] == 'pacchetto' for v in entry['avvisi']):
-            raise ValueError('testi del pacchetto non piu presenti: ' + key)
-    contenuti(dati)
 
-
-def aggiorna() -> None:
-    graphs, packages = grafo()
-    old = registro() if REGISTRO.exists() else {'crate': {}}
-    entries = {}
-    for key, p in packages.items():
-        files = file_del_pacchetto(p)
-        previous = old['crate'].get(key, {})
-        entry = {'nome': p['name'], 'versione': p['version'], 'licenza': p['license'],
-                 'repository': p['repository'], 'autori': p['authors'], 'nostro': p['nostro'], 'avvisi': []}
-        for name, data in files.items():
-            dest = TESTI / key / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(data)
-            entry['avvisi'].append({'file': name, 'sha256': impronta(data), 'origine': 'pacchetto'})
-        # I supplementari convivono coi testi del pacchetto (un COPYING di
-        # soli rinvii non basta) e si tengono solo verificati: impronta dei
-        # byte conservati e provenienza (blob git ricalcolato offline), come
-        # al gate. Un testo che non regge non si trascina nel registro nuovo.
-        for item in previous.get('avvisi', []):
-            if item.get('origine') == 'pacchetto':
-                continue
-            data = (TESTI / key / item['file']).read_bytes().replace(b'\r\n', b'\n')
-            if impronta(data) != item['sha256']:
-                raise ValueError('testo supplementare alterato: ' + key)
-            errori_provenienza(key, item, data)
-            entry['avvisi'].append(item)
-        if not files:
-            if not entry['avvisi']:
-                vcs = Path(p['manifest_path']).parent / '.cargo_vcs_info.json'
-                entry['mancante'] = {
-                    'ragione': ('Licenza di famiglia source-available Plenora (indicazione del titolare): testo non presente nel checkout. Nessuna licenza alternativa assegnata; occorre il testo autorevole in LICENSE.' if p['nostro'] else 'Nessun testo nel pacchetto Cargo in cache; rete non usata. Occorre recuperare e verificare i testi upstream prima del rilascio.'),
-                    'vcs': strict_json.loads(vcs.read_text()) if vcs.exists() else None,
-                }
-        entries[key] = entry
-    REGISTRO.parent.mkdir(parents=True, exist_ok=True)
-    REGISTRO.write_bytes(json_bytes({'schema_version': 1, 'profilo': 'release', 'grafi': graphs, 'crate': entries}))
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--aggiorna', action='store_true')
-    args = parser.parse_args()
+    parser.parse_args()
     try:
-        if args.aggiorna:
-            aggiorna()
         data = registro()
-        verifica(data)
+        contenuti(data)
         print(f"Avvisi verificati: {len(data['crate'])} crate, quattro grafi release")
         return 0
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:

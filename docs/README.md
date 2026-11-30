@@ -8,7 +8,6 @@ cronologia delle modifiche si consulta in Git.
 | --- | --- |
 | [Errori e limiti 4.0](limiti.md) | Migrazione dell ordine degli assi e censimento |
 | [`RELEASE.md`](RELEASE.md) | avvisi di licenza, confezionamento degli artefatti e assenze che bloccano il rilascio |
-| [`inventario.md`](inventario.md) | stato generato: crate, operazioni del catalogo, operazioni pubbliche della CLI, numero dei test |
 | [`operazioni.md`](operazioni.md) | riferimento generato delle operazioni, una scheda ciascuna (sorgenti in [`schede/`](schede/)) |
 | [`limiti.md`](limiti.md) | registro dei limiti dichiarati: precisione geografica di 1 cm, misure geodetiche, validazione OGC, hash e memoria delle chiavi, tipi e formati |
 | [`trim-extend.md`](trim-extend.md) | Taglio ed estensione planare GOP-018: API, precisione, prove e limiti |
@@ -30,10 +29,7 @@ cronologia delle modifiche si consulta in Git.
 | [`misure-forma-conservata.md`](misure-forma-conservata.md) | API Rust di lunghezza e area sul percorso originale, certificati, budget e dominio geografico/Mercator |
 | [`../crates/plenora-data-py/README.md`](../crates/plenora-data-py/README.md) | l'SDK Python `plenora-data`: uso, errori, scadenza e annullamento, deviazioni, limiti, aggiornamento dei contratti |
 
-`scripts/genera_inventario.py` genera `inventario.md`;
-`crates/plenora-io/tests/operazioni_doc.rs` genera `operazioni.md` dalle
-schede. `scripts/check_docs.py` verifica documenti generati, link, ancore e
-comandi. I documenti generati non si modificano a mano.
+`scripts/check_docs.py` verifica link, ancore, esempi e comandi.
 
 Le schede in `schede/` non si leggono da sole: entrano in `operazioni.md`, e
 i loro link sono relativi a questa cartella, non a `schede/`.
@@ -42,3 +38,5 @@ La dichiarazione di [Arrow Geometry Semantics 1.0](geometry-semantics.md)
 censisce le 25 regole, le deviazioni e il runner dei vettori al pin.
 
 [Geometrie multiple: primaria, selettori, GeoParquet e adozione](geometrie-multiple.md).
+
+[Processo di qualifica](ENGINEERING.md) e [rilascio dal tag](RELEASE.md).

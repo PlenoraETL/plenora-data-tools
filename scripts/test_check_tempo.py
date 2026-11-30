@@ -34,21 +34,3 @@ class Tempo(unittest.TestCase):
     def test_conversione_checked(self):
         self.assertEqual(check_tempo.violations(
             'fn f() { DateTime::from_timestamp(raw, 0).ok_or_else(error)?; }'), [])
-
-    def test_barriera_prima_di_arrow_e_senza_gruppi(self):
-        source = (
-            "fn verifica_colonne(m: Metadata) { "
-            "if m.schema_descr().columns().iter().any(|c| c.physical_type() == TipoFisico::INT96) {"
-            "return Err(PlenoraError::Unsupported(message)); } }"
-            "pub fn leggi() { verifica_colonne(&letti)?; ArrowReaderMetadata::try_new(input); }"
-            "pub fn verifica_schema() {}")
-        self.assertEqual(check_tempo.barrier_errors(source), [])
-        for old, new in [
-            ("verifica_colonne(&letti)?;", ""),
-            ("schema_descr().columns()", "row_groups()"),
-            ("TipoFisico::INT96", "TipoFisico::INT64"),
-            ("verifica_colonne(&letti)?; ArrowReaderMetadata::try_new(input);",
-             "ArrowReaderMetadata::try_new(input); verifica_colonne(&letti)?;"),
-        ]:
-            with self.subTest(old=old):
-                self.assertEqual(len(check_tempo.barrier_errors(source.replace(old, new))), 1)

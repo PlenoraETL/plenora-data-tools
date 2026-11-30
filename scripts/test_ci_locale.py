@@ -180,7 +180,7 @@ class CiLocaleTests(unittest.TestCase):
         self.assertEqual({j['source'] for j in plan['jobs']}, expected)
         self.assertEqual({s['source']: s['raw'] for j in plan['jobs'] for s in ci.flatten(j['steps'])}, steps)
         # Controprova: perdere un job o un passo rompe il confronto indipendente.
-        self.assertNotEqual({j['source'] for j in plan['jobs'] if j['key'] != 'contratti'}, expected)
+        self.assertNotEqual({j['source'] for j in plan['jobs'] if j['source'] != plan['jobs'][0]['source']}, expected)
         actual = dict(steps)
         actual.pop(next(iter(actual)))
         self.assertNotEqual(actual, steps)

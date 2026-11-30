@@ -88,55 +88,13 @@ def test_capsula_terza_validazione_rust(case):
     assert (caught.value.category, caught.value.phase) == ("data_mapping", "read")
 
 
-def _registro_python(surface, module, registered=None):
-    import inspect
-    import os
-    import re
-    import sys
-    # Il verificatore wheel copia i test fuori checkout; la provenienza
-    # dei contratti continua a indicare il checkout esaminato.
-    contracts = os.environ.get("PLENORA_DATA_CONTRATTI")
-    root = Path(contracts).resolve().parents[4] if contracts else Path(__file__).resolve().parents[4]
-    sys.path.insert(0, str(root / "scripts"))
-    from check_arrow_ingressi import REGISTRY, check_members, python_inventory, check_python_sources
-    check_python_sources()
-    if registered is None:
-        registered = {key.split("::", 1)[1]: value
-                      for key, value in json.loads(REGISTRY.read_text(encoding="utf-8"))["python"].items()
-                      if key.startswith(surface + "::")}
-    actual = python_inventory(module)
-    check_members(actual, registered)
-    for name, function in actual.items():
-        entry = registered[name]
-        signature_text = str(inspect.signature(function))
-        assert signature_text == entry["signature"]
-        assert entry["reason"]
-        assert entry["classification"] in {"ingresso guardato", "non riceve dati Arrow esterni", "helper con precondizione dichiarata"}
-        if entry["classification"] == "helper con precondizione dichiarata":
-            assert entry["precondition"]
-        if entry["classification"] == "non riceve dati Arrow esterni":
-            import dataclasses
-            if entry["kind"] == "output_container":
-                assert dataclasses.is_dataclass(getattr(module, name.split(".")[0]))
-            elif entry["kind"] == "protocol":
-                assert getattr(module, name.split(".")[0])._is_protocol
-            else:
-                assert entry["kind"] == "control"
-                signature = inspect.signature(function)
-                parameters = list(signature.parameters.values())
-                if "." in name:
-                    parameters = parameters[1:]  # ricevitore del metodo
-                assert all(param.annotation is not inspect.Parameter.empty for param in parameters)
-                annotations = [str(param.annotation).strip("'") for param in signature.parameters.values()]
-                assert not any(re.search(r"\b(?:Source|Table|RecordBatch|Array|ArrayData|ChunkedArray|RecordBatchReader)\b", annotation) for annotation in annotations)
-    return registered
 
 
 @pytest.mark.parametrize("surface", ["sdk", "native"])
 def test_enumerazione_ingressi_pubblici(monkeypatch, surface):
     from plenora_data import _arrow
     module = pd if surface == "sdk" else _native
-    registered = _registro_python(surface, module)
+    names = ("describe", "validate", "run") if surface == "native" else ("describe", "validate", "run", "adescribe", "avalidate", "arun")
     original = _arrow.prepara
     seen = []
     def spy(value):
@@ -144,12 +102,10 @@ def test_enumerazione_ingressi_pubblici(monkeypatch, surface):
         return original(value)
     monkeypatch.setattr(_arrow, "prepara", spy)
     batch = pa.record_batch({"value": [1, None, 3]})
-    for name, entry in registered.items():
-        if entry["classification"] != "ingresso guardato":
-            continue
+    for name in names:
         before = len(seen)
         fn = getattr(module, name)
-        operation = entry["operation"]
+        operation = name.removeprefix("a")
         if surface == "sdk":
             result = fn(batch) if operation == "describe" else fn(piano_identita(), {"t": batch})
             if name.startswith("a"):
@@ -164,34 +120,8 @@ def test_enumerazione_ingressi_pubblici(monkeypatch, surface):
         assert seen[-1] is batch
 
 
-@pytest.mark.parametrize("surface", ["sdk", "native"])
-@pytest.mark.parametrize("asynchronous", [False, True])
-def test_ingest_non_classificato_fallisce(monkeypatch, surface, asynchronous):
-    module = pd if surface == "sdk" else _native
-    def ingest(data):
-        return data.to_batches()
-    if asynchronous:
-        async def ingest(data):
-            return data.to_batches()
-    monkeypatch.setattr(module, "ingest", ingest, raising=False)
-    with pytest.raises(AssertionError, match="non classificati.*ingest"):
-        _registro_python(surface, module)
 
 
-@pytest.mark.parametrize("surface", ["sdk", "native"])
-@pytest.mark.parametrize("asynchronous", [False, True])
-def test_metodo_non_classificato_fallisce(monkeypatch, surface, asynchronous):
-    module = pd if surface == "sdk" else _native
-    class Reader:
-        def ingest(self, data):
-            return data.to_batches()
-    if asynchronous:
-        async def ingest(self, data):
-            return data.to_batches()
-        Reader.ingest = ingest
-    monkeypatch.setattr(module, "Reader", Reader, raising=False)
-    with pytest.raises(AssertionError, match="non classificati.*Reader.ingest"):
-        _registro_python(surface, module)
 
 
 def test_secondo_batch_corrotto_non_consegnato():
@@ -283,12 +213,3 @@ def test_batch_validi_invariati(form, asynchronous):
     if asynchronous:
         result = asyncio.run(result)
     assert result.tables["t"].to_pydict() == batch.to_pydict()
-
-
-@pytest.mark.parametrize("surface,name", [("sdk", "run"), ("native", "describe")])
-def test_riclassificazione_in_controllo_fallisce(surface, name):
-    module = pd if surface == "sdk" else _native
-    registered = _registro_python(surface, module)
-    registered[name] = {**registered[name], "classification": "non riceve dati Arrow esterni", "kind": "control"}
-    with pytest.raises(AssertionError):
-        _registro_python(surface, module, registered)

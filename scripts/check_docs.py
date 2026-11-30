@@ -33,6 +33,7 @@ import check_comments  # noqa: E402  (stessa cartella, dopo il percorso)
 
 SKIP_PARTS = {
     ".git",
+    ".plenora-contracts",
     ".venv",
     "__pycache__",
     "node_modules",
@@ -54,30 +55,10 @@ DOC_REFERENCE = re.compile(
     r"(?P<doc>docs/[A-Za-z0-9_./-]+\.md|README(?:\.md)?)"
     r"(?:,\s*|\s*\(\s*|\s+)(?:voce\s+|sezione\s+)?«(?P<title>[^»]+)»"
 )
-# Le schede non si leggono da sole: entrano in `docs/operazioni.md`, e i loro
+# Le schede sono frammenti della vista assemblata non versionata, e i loro
 # link (anche le ancore senza file, verso le altre schede) si leggono come se
-# fossero in quel documento.
+# fossero nella vista con base relativa docs/.
 ASSEMBLED_INTO = {Path("docs/schede"): Path("docs/operazioni.md")}
-# Documenti generati: la sorgente e il comando che li rigenera.
-GENERATED = {
-    Path("docs/inventario.md"): "python scripts/genera_inventario.py",
-    Path("docs/operazioni.md"): (
-        "PLENORA_RIGENERA_DOC=1 cargo test -p plenora-io --test operazioni_doc"
-    ),
-}
-# Gate che il README deve nominare: sono quelli che la CI esegue.
-CANONICAL_GATES = (
-    "cargo fmt --check",
-    "cargo clippy --workspace --all-targets --locked -- -D warnings",
-    "PLENORA_TEST_LUNGHI=1 cargo test --workspace --locked",
-    "python scripts/genera_costi_operazioni.py --verifica",
-    "python scripts/genera_costi_geo.py --verifica",
-    "python scripts/genera_inventario.py --check",
-    "python scripts/check_docs.py",
-    "python scripts/check_comments.py",
-)
-
-
 @dataclass(frozen=True)
 class Violation:
     path: Path
@@ -193,6 +174,8 @@ def validate_links(root: Path, documents: list[Path]) -> list[Violation]:
                 continue
             if separator and anchor and destination.suffix.lower() == ".md":
                 known = cache.setdefault(destination, anchors(destination))
+                if destination == root / 'docs/operazioni.md':
+                    known = known | {p.stem.replace('.', '') for p in (root / 'docs/schede').glob('*.md')}
                 if unquote(anchor).lower() not in known:
                     violations.append(Violation(path, f"ancora inesistente: {raw}"))
     return violations
@@ -301,58 +284,8 @@ def validate_code_references(root: Path) -> list[Violation]:
     return violations
 
 
-def validate_generated(root: Path) -> list[Violation]:
-    violations: list[Violation] = []
-    for relative, command in GENERATED.items():
-        path = root / relative
-        if not path.is_file():
-            violations.append(Violation(path, "documento generato assente"))
-            continue
-        head = "\n".join(path.read_text(encoding="utf-8").split("\n")[:6])
-        if "Generato da" not in head or command.split()[-1] not in head:
-            violations.append(
-                Violation(path, f"documento generato senza intestazione: {command}")
-            )
-    if root == ROOT:
-        import genera_inventario
-
-        target = genera_inventario.DESTINAZIONE
-        current = target.read_text(encoding="utf-8") if target.is_file() else ""
-        if current != genera_inventario.render():
-            violations.append(Violation(target, "documento generato non aggiornato"))
-    return violations
 
 
-def validate_semantics(root: Path) -> list[Violation]:
-    """Indici e README nominano ciò che il repository contiene."""
-
-    violations: list[Violation] = []
-    readme_path = root / "README.md"
-    readme = readme_path.read_text(encoding="utf-8")
-    for gate in CANONICAL_GATES:
-        if gate not in readme:
-            violations.append(Violation(readme_path, f"gate canonico assente: {gate}"))
-
-    for manifest in sorted((root / "crates").glob("*/Cargo.toml")):
-        name = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["name"]
-        if f"`{name}`" not in readme:
-            violations.append(Violation(readme_path, f"crate senza riga nel README: {name}"))
-        crate_readme = manifest.parent / "README.md"
-        if crate_readme.is_file():
-            link = crate_readme.relative_to(root).as_posix()
-            if f"({link}" not in readme:
-                violations.append(
-                    Violation(readme_path, f"README del crate non collegato: {link}")
-                )
-
-    index_path = root / "docs" / "README.md"
-    index = index_path.read_text(encoding="utf-8") if index_path.is_file() else ""
-    if not index:
-        violations.append(Violation(index_path, "indice delle guide assente"))
-    for guide in sorted((root / "docs").glob("*.md")):
-        if guide.name != "README.md" and f"]({guide.name})" not in index:
-            violations.append(Violation(index_path, f"guida senza riga nell'indice: {guide.name}"))
-    return violations
 
 
 def scan(root: Path = ROOT) -> tuple[int, list[Violation]]:
@@ -371,8 +304,6 @@ def scan(root: Path = ROOT) -> tuple[int, list[Violation]]:
     violations += validate_python_examples(documents)
     violations += validate_encoding(documents)
     violations += validate_code_references(root)
-    violations += validate_generated(root)
-    violations += validate_semantics(root)
     return len(documents), violations
 
 

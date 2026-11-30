@@ -1935,83 +1935,12 @@ sola volta tutti i campi d'ingresso e allineando `FieldOrigin` e metadati.
 
 ## Guardia degli esiti: analisi statica e revisione
 
-**Regola.** Una prova deve fissare il successo atteso oppure la categoria
-del rifiuto e, per gli errori pubblici, la fase. Il messaggio è un controllo
-aggiuntivo. La guardia non certifica da sola la correttezza dell'oracolo.
-
-**Ambito.** Clippy risolve sul codice compilato i metodi `Result::is_err`,
-`is_ok`, `unwrap_err` ed `err`, inclusi alias di tipo e chiamate UFCS.
-Le radici esentano esplicitamente la produzione con un attributo motivato;
-gli ingressi `#[cfg(test)]` e `#[test]` riattivano il lint. La guardia Python
-controlla questa riattivazione. Le crate di integrazione ereditano i divieti
-del workspace. Le eccezioni di prova sono `expect` motivati nei sorgenti.
-`Option::is_none` non distingue un risultato convertito da una proprietà
-opzionale: la conversione che perde l'errore è già vietata tramite `err`.
-L'esenzione di produzione riguarda anche i metodi geozero nella stessa
-configurazione: il divieto dei lettori WKT/CSV resta coperto dal censimento
-dei sorgenti e dalle sonde degli alias in `consumatore_esterno.rs`.
-
-Per `matches!` la guardia usa token Rust, commenti esclusi e letterali
-opachi. Copre le forme dirette elencate nelle prove
-`scripts/test_check_esito_unico.py` e `scripts/test_rust_esito_tokens.py`:
-jolly e alternative di `Err`, import diretti da `std`/`core` (anche
-raggruppati e con `self as`), alias diretti di `matches`, delimitatori
-diversi e moduli di prova esterni, anche inclusi con `#[path]`. Controlla
-anche l'errore immediatamente ignorato con `continue` e il solo messaggio
-nelle forme dirette, come `e.to_string().contains("bad")`: spazi, a capo
-e commenti non cambiano l'esito. Un alias diretto resta sorvegliato
-nell'intero file, anche in un altro scope.
-
-L'AST Python controlla le forme dirette provate di import con alias,
-`pytest.raises`, gestori generici, asserzioni sul testo dell'errore e
-`zip(strict=True)`. Per un gestore generico richiede un rilancio o
-un'asserzione di categoria nel corpo diretto. Non esegue import,
-decoratori, monkey patch o assegnazioni dinamiche di funzioni.
-
-Sono **fuori ambito**, e le prove della guardia ne documentano la mancata
-segnalazione:
-
-- alias concatenati di `Err`: `use std::result::Result::Err as E; use E as F; matches!(r, F(_));`;
-- alias concatenati di `matches`: `use std::matches as E; use E as F; F!(r, Err(_));`;
-- metodi intermedi fra `to_string()` e `contains`, per esempio
-  `assert!(e.to_string().as_str().contains("bad"))` o
-  `assert!(e.to_string().trim().contains("bad"))`;
-- macro che costruiscono forme vietate, per esempio
-  `macro_rules! esito { ($p:pat) => { matches!(r, $p) }; } esito!(Err(_));`:
-  la guardia a token non espande le macro;
-- trait propri che reimplementano `is_err`, per esempio
-  `trait Esito { fn is_err(&self) -> bool; }` con una implementazione
-  `matches!(self, Self::Fallito)` su un enum proprio: Clippy vieta i metodi
-  di `Result`, non quelli di questo trait;
-- casi semantici: per esempio `controlla(&altro); usa(errore);`, dove
-  l'helper controlla un errore diverso, oppure
-  `if condizione { assert_eq!(e.category(), Categoria::Schema); }`, dove
-  l'asserzione potrebbe non essere eseguita. Restano fuori anche re-export
-  fra moduli, `cfg` composte (la CI non compila tutte le configurazioni),
-  codice generato e assegnazioni dinamiche Python come `z = zip; z(a, b)`.
-
-**Hazard (deviazione).** Queste forme possono nascondere un rifiuto non
-tipizzato o un'alternativa fra successo ed errore. Un helper può asserire
-la categoria di un altro errore; un booleano di categoria può essere
-calcolato e scartato; due errori possono avere categorie uguali senza che
-la fixture ne fissi una. La guardia non dimostra flusso dei valori,
-dominanza delle asserzioni o semantica dei chiamati. Un confronto
-differenziale può inoltre condividere un difetto con il riferimento.
-Il passaggio di Clippy e della guardia non rende validi questi oracoli.
-
-**Difesa e rientro.** Usare gli aiuti comuni `assert_rifiuto!` e
-`assert_successo!`, con attesi indipendenti, e rivedere scenario, categoria,
-fase e valori. Le eccezioni dei classificatori di fixture, dei panici
-intenzionali e dei confronti differenziali devono spiegare quale controllo
-completo le affianca. L'aiuto Python che confronta le rappresentazioni
-dello stesso messaggio ha un'eccezione puntuale: i chiamanti fissano la
-classe in `pytest.raises`. Alias concatenati e catene intermedie restano
-limiti dichiarati: non si estende l'inseguimento euristico dei token.
-Il rientro richiede, per esempio, una guardia su un parser Rust completo
-con risoluzione dei nomi ed espansione delle macro; per i casi semantici
-serve anche l'analisi del flusso e dei chiamati, oppure API di prova
-tipizzate che impediscano di scambiare l'errore osservato o omettere
-l'atteso. Fino ad allora la revisione resta obbligatoria per questi casi.
+Le prove fissano successo oppure categoria e fase del rifiuto. Il messaggio
+e un controllo aggiuntivo. Clippy risolve sul codice compilato i divieti
+dei metodi di Result dichiarati in `clippy.toml`; la sonda compilata del
+gate ne verifica l'applicazione. Le euristiche Python sui corpi dei test
+non fanno parte della qualifica. Nessun lint certifica la correttezza di
+un oracolo: le prove funzionali e differenziali rimangono necessarie.
 
 ## Concave hull: regola di scavo
 
@@ -2068,13 +1997,7 @@ oppure un protocollo futuro espone capacita' e durata verificabili.
 
 **Regola.** Gli ingressi operativi pubblici Rust validano completamente i
 dati prima di normalizzazione, conteggio, kernel e scrittura, tramite
-`plenora_core::valida_arrow`. Il registro dichiarativo unico
-[`scripts/arrow_ingressi.json`](../scripts/arrow_ingressi.json) classifica
-le firme Rust Arrow e le routine pubbliche Python/native: ingresso guardato,
-helper con precondizione dichiarata, oppure non riceve dati esterni con
-motivazione. Gli schemi senza buffer e i risultati sono censiti anch'essi.
-Le prove confrontano il codice col registro e verificano le guardie prima
-dell'uso; una nuova funzione pubblica non classificata fa fallire il gate.
+`plenora_core::valida_arrow`. Le prove funzionali verificano gli ingressi; non si conserva un registro delle firme.
 
 **Ambito.** Helper di accesso per cella, costruzione e stima, inclusi quelli
 non fallibili come `ipc::transitorio_scrittura`,
@@ -2096,58 +2019,10 @@ la validazione, con revisione delle compatibilita'.
 
 ## Enumerazione statica degli ingressi Arrow
 
-**Regola.** `scripts/check_arrow_ingressi.py` enumera tutte le firme pubbliche
-dirette nei sorgenti dei crate, anche senza tipi Arrow espliciti: funzioni
-e metodi `pub`, metodi dei trait pubblici (con o senza corpo) e metodi
-delle impl di trait, inclusi conservativamente quelli di trait privati.
-I nomi Arrow/Parquet vengono dal catalogo generato
-`scripts/arrow_items.json`: dichiarazioni pubbliche nei sorgenti di tutte
-le crate `arrow*` e Parquet presenti nel lock, compreso il fork vendorizzato.
-`python scripts/genera_arrow_items.py` lo rigenera dalla cache Cargo offline;
-`--check` lo confronta in CI con i sorgenti dopo `cargo fetch --locked`.
-La guardia verifica anche l'allineamento delle versioni al lock senza cache.
-Il catalogo e' un sovrainsieme nominale, indipendente dalle feature: gli
-omonimi locali richiedono eccezioni puntuali motivate, non esclusioni globali.
-Nei file Rust dei membri del workspace rifiuta alias `use ... as` e `type`
-Arrow/Parquet e vincoli generici Arrow, inclusi quelli degli `impl` e
-`impl Trait`, in ogni posizione dei bound e nelle clausole `where`.
-Sono compresi gli alias di tipi associati nelle impl e nei trait.
-Il divieto e' conservativo anche sugli helper privati.
-Le sole eccezioni sono dichiarazioni esatte, legate al file e motivate in
-`rust_variants` nel registro; una modifica richiede una nuova classificazione.
-Test, moduli inline `cfg(test)` e `vendor/` sono esclusi dal divieto.
-La prova Python affianca `inspect` sul pacchetto installato all'estrazione
-statica di tutte le definizioni pubbliche di funzioni, metodi e coroutine
-(anche nei moduli interni e negli stub), e delle `pyfunction`/`pymethods`
-del binding. Non seleziona gli ingressi per nome di parametro o firma:
-ogni nuova definizione richiede una classificazione esplicita e motivata.
-
-**Ambito.** Enumerazione testuale delle forme dirette Rust e inventari
-Python runtime e statici; non e' risoluzione semantica del compilatore.
-Gli esempi eseguibili sono soggetti al divieto delle varianti, mentre il
-registro delle firme pubbliche Rust riguarda i sorgenti `src/` dei crate.
-
-**Hazard.** Macro Rust che generano item pubblici e re-export (`pub use`,
-anche glob) non generano nuove voci nell'enumerazione delle firme: possono
-esporre ingressi non visibili al controllo testuale. Gli alias nei re-export
-Arrow sono comunque vietati salvo eccezione puntuale. Un re-export senza
-alias non e' una prova di validazione dell'API che espone. Il codice generato
-durante la build, gli `include!` e le espansioni di macro non vengono
-enumerati; lo stesso limite vale per i nomi upstream generati o riesportati.
-Il catalogo copre le dichiarazioni testuali pubbliche dei sorgenti `src/`,
-non l'API espansa dal compilatore. Anche l'espansione
-di macro PyO3 resta fuori dall'estrazione statica; il controllo runtime
-copre la superficie effettivamente installata nella configurazione provata.
-I re-export esistenti `plenora_core::arrow::{array, ipc, schema, select}`
-sono eccezioni nominali nel registro: espongono i moduli upstream e
-richiedono buffer e strutture validi secondo i loro contratti; non sono
-ingressi operativi Plenora che validano dati esterni.
-
-**Rientro.** Esporre ingressi tramite funzioni dirette censite e guardate;
-prima di introdurre macro o re-export che espongano nuovi ingressi,
-aggiungere una classificazione manuale motivata e una prova sulla superficie
-espansa/esportata. La rimozione generale del limite richiede un inventario
-ottenuto dal compilatore per tutte le configurazioni supportate.
+Non viene usato un inventario testuale come prova di validazione degli ingressi.
+I re-export Arrow espongono API upstream: richiedono buffer validi secondo il
+contratto upstream. Le prove della superficie installata verificano il binding;
+macro, alias e re-export richiedono prove funzionali sul confine esposto.
 
 ## Dominio e precisione temporale
 

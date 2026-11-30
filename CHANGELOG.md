@@ -7,12 +7,18 @@ nella successiva è un cambiamento incompatibile e fa salire la major.
 
 Il corpo di ogni release GitHub riprende la voce della sua versione. Una
 voce è «non rilasciata» finché il tag non esiste; prima di pubblicare la
-release si sostituisce con la data, e `rilascio.yml` rifiuta una release
+release si sostituisce con la data, e `release.yml` rifiuta una release
 la cui versione non ha qui una voce datata.
 
 ## [7.0.0] - non rilasciata
 
 ### Manutenzione
+
+- Processo di famiglia: comando unico di qualifica locale/CI con verbali,
+  rimozione dei registri derivati e relativi confronti, mantenimento degli
+  oracoli indipendenti e prove della riga che fa rosso. CI Ubuntu/Windows,
+  notturno settimanale e rilascio dal tag con pubblicazione subordinata a
+  CI, notturno e artefatti verificati nello stesso run.
 
 - Unica proiezione JSON dei passi per memoria, artefatti ed effetti runtime.
   Campi, omissione delle perdite assenti e separazione degli effetti nel

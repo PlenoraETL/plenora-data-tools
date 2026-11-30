@@ -85,7 +85,8 @@ def check(root=ROOT, runtime=False):
         errors.append('ABI PyO3 divergente')
     history = json.loads((root / 'scripts/python_historical_evidence.json').read_text('utf-8'))
     names = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard'], cwd=root).decode().splitlines()
-    for name in sorted(set(names)):
+    deleted = set(subprocess.check_output(['git', 'ls-files', '--deleted'], cwd=root).decode().splitlines())
+    for name in sorted(set(names) - deleted):
         if name.startswith(('vendor/', 'assurance/licenze-crate/', '.ci/plenora-dependencies/', '.plenora-contracts/')):
             continue
         path = root / name

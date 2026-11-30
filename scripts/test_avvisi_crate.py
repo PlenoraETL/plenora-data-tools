@@ -209,10 +209,6 @@ class Avvisi(unittest.TestCase):
         with self.assertRaises(ValueError):
             l.verifica(dest, 'cli')
 
-    def test_grafo_obsoleto(self):
-        with patch.object(a, 'grafo', return_value=({'wheel/new': []}, {})):
-            with self.assertRaisesRegex(ValueError, 'obsoleto'):
-                a.verifica(self.data)
 
     def test_testi_prodotti_non_relicenziati(self):
         with patch.object(a, 'ROOT', self.root):

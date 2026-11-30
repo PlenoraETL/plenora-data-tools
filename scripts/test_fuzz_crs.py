@@ -33,7 +33,7 @@ class FuzzCrs(unittest.TestCase):
 
     def test_elenchi_target_allineati(self):
         manifesto = tomllib.loads((RADICE / "fuzz/Cargo.toml").read_text(encoding="utf-8"))
-        workflow = (RADICE / ".github/workflows/fuzz.yml").read_text(encoding="utf-8")
+        workflow = (RADICE / ".github/workflows/notturno.yml").read_text(encoding="utf-8")
         readme = (RADICE / "README.md").read_text(encoding="utf-8")
         for voce in manifesto["bin"]:
             self.assertIn("          - " + voce["name"] + "\n", workflow)
@@ -114,9 +114,9 @@ class InteropRelease(unittest.TestCase):
 
     def test_contesti_tutti_workflow_e_mutazioni(self):
         import yaml
-        self.assertEqual(interop_pin.verifica_workflow(), 7)
+        self.assertEqual(interop_pin.verifica_workflow(), len(list((Path(__file__).resolve().parents[1] / '.github/workflows').glob('*.yml'))))
         workflow = yaml.load((RADICE / ".github/workflows/interop.yml").read_text("utf-8"), Loader=yaml.BaseLoader)
-        self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
+        self.assertEqual(set(workflow["on"]), {"workflow_dispatch", "workflow_call"})
         for key, value in (("env", {"RUSTUP_HOME": "${{ runner.temp }}/rustup"}),
                            ("if", "matrix.os == 'ubuntu-latest'"),
                            ("runs-on", "${{ hashFiles('x') }}")):

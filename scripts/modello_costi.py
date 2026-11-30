@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Misure della memoria e adattamento del modello di costo del runner.
 
-Modulo condiviso da `genera_costi_operazioni.py` (tabellari) e
-`genera_costi_geo.py` (geo): stesse misure, stessa forma, stesse regole,
+Analisi delle misure empiriche dei kernel tabellari e geografici:
+stesse misure, stessa forma, stesse regole,
 aritmetica esatta (`Fraction`), solo libreria standard. Stesso ingresso,
 stesso output, byte per byte.
 

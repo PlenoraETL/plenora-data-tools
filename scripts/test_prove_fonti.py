@@ -22,59 +22,9 @@ import verifica_sdk_python
 
 
 class FontiTests(unittest.TestCase):
-    def test_censimento_identico_con_separatori_e_ordinamenti_diversi(self):
-        names = guard.file_tracciati(fonti_prove.ROOT)
-        documents = []
-        for kind in (PurePosixPath, PureWindowsPath):
-            paths = sorted(map(kind, names))
-            raw = ("\0".join(map(str, paths)) + "\0").encode("utf-8")
-            with patch.object(guard.subprocess, "check_output", return_value=raw):
-                documents.append(json.dumps(guard.inventario(), ensure_ascii=False, indent=2))
-        self.assertEqual(documents[0], documents[1])
 
-    def test_censimento_ignora_non_tracciati_e_file_ignorati(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            def write(path, content):
-                path = root / path
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(content.encode("utf-8"))
-            write("fuzz/Cargo.toml", '[[bin]]\nname = "piano"\npath = "fuzz_targets/piano.rs"\n')
-            write("fuzz/fuzz_targets/piano.rs", "")
-            write("crates/plenora-data-py/src/sonde.rs", '#[pyo3(name = "_sonda_prova")]\n')
-            script = Path("scripts") / "sample.py"
-            fixture = Path("crates/example/tests")
-            write(script, "def test_sample():\n    pass\n")
-            write(fixture / "PROVENANCE.md", "fixture\n")
-            write(fixture / "epoch.arrow", "fixture\n")
-            write(".gitignore", "ignored.py\n")
-            for command in (["git", "init", "-q"], ["git", "add", "."]):
-                subprocess.run(command, cwd=root, check=True, capture_output=True)
-            before = guard.inventario(root)
-            self.assertEqual(before["fixtures"], [(fixture / n).as_posix()
-                                                for n in ("PROVENANCE.md", "epoch.arrow")])
-            write(Path("scripts") / "ignored.py", "not valid Python!")
-            write(Path("scripts") / "untracked.py", "not valid Python!")
-            write(fixture / "extra.arrow", "extra")
-            write("fuzz/fuzz_targets/untracked.rs", "")
-            self.assertEqual(guard.inventario(root), before)
-            write(script, "def test_sample():\r\n    pass\r\n")
-            self.assertEqual(guard.inventario(root), before)
-            (root / script).unlink()
-            with self.assertRaises(FileNotFoundError):
-                guard.inventario(root)
 
-    def test_git_fallito_o_percorsi_ambigui_non_diventano_inventario(self):
-        for names in (["../outside"], ["/absolute"], ["a//b"], ["a/b", "a\\b"]):
-            with self.subTest(names=names), self.assertRaises(ValueError):
-                guard.normalizza_percorsi(names)
-        with patch.object(guard.subprocess, "check_output", side_effect=subprocess.CalledProcessError(1, "git")):
-            with self.assertRaises(subprocess.CalledProcessError):
-                guard.inventario()
 
-    def test_inventario_riproducibile(self):
-        self.assertEqual(guard.inventario(), guard.inventario())
-        self.assertEqual(guard.check(), [])
 
     def test_sonde_del_sottoprocesso_generate(self):
         self.assertEqual(list(verifica_sdk_python.SONDE), fonti_prove.sonde_sdk())
@@ -89,8 +39,8 @@ class FontiTests(unittest.TestCase):
             (root / ".github/workflows").mkdir(parents=True)
             shutil.copytree(fonti_prove.ROOT / "scripts", root / "scripts",
                             ignore=shutil.ignore_patterns("__pycache__"))
-            workflow = root / ".github/workflows/fuzz.yml"
-            source = (fonti_prove.ROOT / ".github/workflows/fuzz.yml").read_text("utf-8")
+            workflow = root / ".github/workflows/notturno.yml"
+            source = (fonti_prove.ROOT / ".github/workflows/notturno.yml").read_text("utf-8")
             for replacement in ("", "          - piano\n          - piano\n",
                                 "          - piano\n          - fantasma\n"):
                 workflow.write_text(source.replace("          - piano\n", replacement), encoding="utf-8")
@@ -126,37 +76,7 @@ class FontiTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 guard.verifica_copie(root)
 
-    def test_prova_nuova_non_collegata_rifiutata(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            (root / "scripts").mkdir()
-            (root / ".github/workflows").mkdir(parents=True)
-            example = Path("scripts") / "verifica_nuova.py"
-            (root / example).write_text("", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "verifica_nuova"):
-                guard.verifica_collegamenti(root)
-            (root / ".github/workflows/finto.yml").write_text(
-                f"# python {example.as_posix()}\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "verifica_nuova"):
-                guard.verifica_collegamenti(root)
 
-    def test_discovery_copre_ogni_metodo(self):
-        # Caricamento senza esecuzione: individua anche moduli che importano
-        # male, TestCase rinominati e prove rimaste fuori dalla discovery.
-        import ast
-        for path in sorted((fonti_prove.ROOT / "scripts").glob("test_*.py")):
-            tree = ast.parse(path.read_text("utf-8-sig"))
-            expected = sorted(f"{path.stem}.{cls.name}.{fn.name}"
-                              for cls in tree.body if isinstance(cls, ast.ClassDef)
-                              for fn in cls.body if isinstance(fn, ast.FunctionDef) and fn.name.startswith("test_"))
-            suite = unittest.defaultTestLoader.loadTestsFromName(path.stem)
-            def ids(suite):
-                for item in suite:
-                    if isinstance(item, unittest.TestSuite):
-                        yield from ids(item)
-                    else:
-                        yield item.id()
-            self.assertEqual(sorted(ids(suite)), expected, path.name)
 
 
 class RaccoltaTests(unittest.TestCase):

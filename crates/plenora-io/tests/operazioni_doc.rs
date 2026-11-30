@@ -1,11 +1,11 @@
-//! Il riferimento delle operazioni: `docs/operazioni.md`, generato dalle
-//! schede `docs/schede/<id>.md` e dal catalogo.
+//! Prove degli esempi e dei collegamenti delle schede
+//! `docs/schede/<id>.md`, con anteprima locale non versionata.
 //!
 //! Vive in `plenora-io` perché è il crate in cima al grafo: vede il runner, i
 //! kernel tabellari e (fra le dev-dependency) quelli geografici, e un esempio
 //! si esegue come lo eseguirebbe un piano vero.
 //!
-//! Tre prove:
+//! Le prove delle schede:
 //!
 //! - **complete**: una scheda per ogni operazione del catalogo e nessuna in
 //!   più; le sezioni sono tutte, nell'ordine fissato; i collegamenti alle
@@ -19,12 +19,6 @@
 //!   tipi d'uscita quelli scritti, valori non eseguiti, e il documento lo
 //!   dichiarerebbe. Oggi il runner le esegue tutte e la prova confronta i
 //!   valori;
-//! - **aggiornato**: `docs/operazioni.md` è byte per byte quello che le
-//!   schede e il catalogo generano. Si rigenera con
-//!
-//!   ```sh
-//!   PLENORA_RIGENERA_DOC=1 cargo test -p plenora-io --test operazioni_doc
-//!   ```
 //!
 //! La sezione «Memoria» di ogni operazione è un segnaposto fisso
 //! (`Memoria: da misura v4.`), generato qui e non scritto nelle schede: lo
@@ -83,8 +77,6 @@ use serde_json::Value;
 const USCITA: &str = "risultato";
 /// Segnaposto della memoria misurata, finché non c'è il catalogo v4.
 const SEGNAPOSTO_MEMORIA: &str = "Memoria: da misura v4.";
-/// Variabile d'ambiente che rigenera il documento invece di confrontarlo.
-const RIGENERA: &str = "PLENORA_RIGENERA_DOC";
 /// Variabile d'ambiente con il file dell'anteprima delle schede presenti.
 const ANTEPRIMA: &str = "PLENORA_ANTEPRIMA_DOC";
 /// Variabile della chiave di `table.hmac_sha256` negli esempi: il runner ne
@@ -111,10 +103,6 @@ fn radice() -> PathBuf {
 
 fn cartella_schede() -> PathBuf {
     radice().join("docs").join("schede")
-}
-
-fn percorso_documento() -> PathBuf {
-    radice().join("docs").join("operazioni.md")
 }
 
 /// Il testo con i fine riga normalizzati: il documento si confronta per
@@ -1613,14 +1601,13 @@ const INTESTAZIONE: &str = "\
 # Operazioni
 
 <!-- Generato da crates/plenora-io/tests/operazioni_doc.rs dalle schede in
-docs/schede/ e dal catalogo: non si modifica a mano. Rigenerare con
-PLENORA_RIGENERA_DOC=1 cargo test -p plenora-io --test operazioni_doc -->
+docs/schede/ e dal catalogo: anteprima locale non versionata.
+PLENORA_ANTEPRIMA_DOC=<file> cargo test -p plenora-io --test operazioni_doc gli_esempi_delle_schede_girano -->
 
 Una scheda per operazione del catalogo. La tabella «dal catalogo» di ogni
 scheda è letta da `plenora_core::catalog` (`CATALOG`), il resto
-dalla scheda in `docs/schede/<id>.md`; un test confronta questo documento con
-quello che schede e catalogo generano, e un esempio che non gira o la cui
-uscita non è quella scritta fa fallire lo stesso test.
+dalla scheda in `docs/schede/<id>.md`. Un esempio che non gira o la cui
+uscita non è quella scritta fa fallire il test degli esempi.
 
 Regole comuni, che le schede non ripetono:
 
@@ -1930,7 +1917,7 @@ fn attesa_tabella_vuota(scheda: &Scheda, ingressi: &[RecordBatch]) -> RecordBatc
 }
 
 #[test]
-fn il_documento_e_aggiornato() {
+fn gli_esempi_e_i_collegamenti_sono_validi() {
     let (schede, errori) = leggi_schede();
     assert!(errori.is_empty(), "schede:\n{}", errori.join("\n"));
     let (verifiche, errori) = verifiche(&schede);
@@ -1938,21 +1925,6 @@ fn il_documento_e_aggiornato() {
     let generato = documento(&schede, &verifiche);
     let rotti = collegamenti_rotti(&generato);
     assert!(rotti.is_empty(), "collegamenti rotti: {rotti:?}");
-    let percorso = percorso_documento();
-    if std::env::var(RIGENERA).as_deref() == Ok("1") {
-        std::fs::write(&percorso, &generato).expect("scrittura del documento");
-        return;
-    }
-    let attuale = if percorso.exists() {
-        leggi(&percorso)
-    } else {
-        String::new()
-    };
-    assert!(
-        attuale == generato,
-        "docs/operazioni.md non è aggiornato: rigenerarlo con \
-         {RIGENERA}=1 cargo test -p plenora-io --test operazioni_doc"
-    );
 }
 
 /// Il confronto degli esempi separa nullità e valore: il nullo, la stringa
