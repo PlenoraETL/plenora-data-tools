@@ -12,7 +12,8 @@
 //! matrice degli scrittori si rigenera con
 //! `tests/riferimenti/scrittori/genera.py`, nei due ambienti dichiarati con
 //! le versioni e gli hash esatti (`requisiti-*.txt`): 366 dei 367 file
-//! tornano byte per byte, e [`NON_RIPRODUCIBILI`] ha l'esito confrontato
+//! tornano byte per byte sulla stessa piattaforma (due hanno le varianti
+//! Windows/Unix esatte in [`GZIP_UNIX`]), e [`NON_RIPRODUCIBILI`] ha l'esito confrontato
 //! senza sha256 e con il digest delle colonne diverse da `u`.
 //! La prova viene ignorata per default e si esegue con
 //! le cartelle:
@@ -91,6 +92,39 @@ const INSIEMI: &[(&str, &str, &[&str], usize)] = &[
 /// `DuckDB`): si omette lo sha256 del file; il digest esclude solo `u`.
 const NON_RIPRODUCIBILI: &[(&str, &str)] =
     &[("scrittori", "scritti-flba/duckdb/duckdb-uuid-dec.parquet")];
+
+/// `PyArrow` 25 scrive nell'header gzip OS=10 su Windows e OS=3 su Unix.
+/// Questi digest indipendenti differiscono SOLO per quel byte in ogni membro
+/// gzip (sei nella v1, tre nella v2). Non si omette il controllo dei byte:
+/// si ammettono le due impronte esatte, conservando il confronto degli esiti.
+const GZIP_UNIX: &[(&str, &str, &str)] = &[
+    (
+        "scritti-nulli/pyarrow25-nulli-v1.0-gzip.parquet",
+        "521f88c372ee7c204d323acfc3a3345c9472ff2795d38ff4731e753608ed8bb8",
+        "d46e1ff8846c1aacd1d89e39c0a7a1ee2d6bfa2eba74e10b81c2c157597bef0d",
+    ),
+    (
+        "scritti-nulli/pyarrow25-nulli-v2.0-gzip.parquet",
+        "90e516962be9a206a329ef6ed7e41b93003094f98619764787dc3dec7caaf9f3",
+        "78755722bd716679f89148539e393901959b697b5ed1b0eb2cbaa10fe1ec3469",
+    ),
+];
+
+fn stessa_variante_gzip(chiave: &(String, String), atteso: &str, trovato: &str) -> bool {
+    let Some((hash_atteso, esito_atteso)) = atteso.split_once('\t') else {
+        return false;
+    };
+    let Some((hash_trovato, esito_trovato)) = trovato.split_once('\t') else {
+        return false;
+    };
+    chiave.0 == "scrittori"
+        && esito_atteso == esito_trovato
+        && GZIP_UNIX.iter().any(|(nome, windows, unix)| {
+            chiave.1 == *nome
+                && ((hash_atteso == *windows && hash_trovato == *unix)
+                    || (hash_atteso == *unix && hash_trovato == *windows))
+        })
+}
 
 fn riferimento() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/riferimenti/parquet_esiti.tsv")
@@ -291,9 +325,15 @@ fn gli_esiti_sui_file_reali_sono_quelli_di_riferimento() {
                     "{chiave:?} (non riproducibile)\n    atteso  {atteso}\n    trovato {trovato}"
                 ));
             }
-            Some(trovato) if !non_riproducibile && trovato != atteso => differenze.push(format!(
-                "{chiave:?}\n    atteso  {atteso}\n    trovato {trovato}"
-            )),
+            Some(trovato)
+                if !non_riproducibile
+                    && trovato != atteso
+                    && !stessa_variante_gzip(chiave, atteso, trovato) =>
+            {
+                differenze.push(format!(
+                    "{chiave:?}\n    atteso  {atteso}\n    trovato {trovato}"
+                ));
+            }
             Some(_) => {}
         }
     }
@@ -355,4 +395,30 @@ fn il_riferimento_e_ben_formato() {
         .map(|(nome, _, _, quanti)| ((*nome).to_owned(), *quanti))
         .collect();
     assert_eq!(per_insieme, attesi);
+}
+
+#[test]
+fn la_variante_gzip_non_ammette_altri_byte_o_esiti() {
+    for (nome, windows, unix) in GZIP_UNIX {
+        let chiave = ("scrittori".to_owned(), (*nome).to_owned());
+        let atteso = format!("{windows}\twriter\terr flate2\terr Unsupported");
+        let trovato = format!("{unix}\twriter\terr flate2\terr Unsupported");
+        assert!(stessa_variante_gzip(&chiave, &atteso, &trovato));
+        assert!(stessa_variante_gzip(&chiave, &trovato, &atteso));
+        assert!(!stessa_variante_gzip(
+            &chiave,
+            &atteso,
+            &trovato.replace("Unsupported", "DataMapping")
+        ));
+        assert!(!stessa_variante_gzip(
+            &chiave,
+            &atteso,
+            &trovato.replace(unix, &"0".repeat(64))
+        ));
+        assert!(!stessa_variante_gzip(
+            &("altro".to_owned(), (*nome).to_owned()),
+            &atteso,
+            &trovato
+        ));
+    }
 }

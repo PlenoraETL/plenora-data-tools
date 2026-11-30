@@ -14,6 +14,10 @@ la cui versione non ha qui una voce datata.
 
 ### Manutenzione
 
+- Oracoli Parquet: ammesse le due impronte esatte Windows/Unix dei file
+  gzip nulli PyArrow 25 (solo byte OS degli header gzip). Il testo degli
+  esiti e la categoria `Unsupported` restano invariati.
+
 - P10: lettori IPC da byte e reader e lettore Parquet generico condividono
   limiti e decodifica con le facciate da file. Preflight della pubblicazione
   e precedenza dei controlli runtime conservati.

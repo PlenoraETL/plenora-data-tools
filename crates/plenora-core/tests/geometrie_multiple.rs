@@ -466,3 +466,77 @@ fn emissione_rifiuta_primaria_senza_estensione_o_non_binaria() {
         ));
     }
 }
+
+#[test]
+fn guardia_monogeometria_conta_le_geometrie_ma_prima_valida_la_primaria() {
+    use plenora_core::contract::arrow_schema::require_single_geometry_schema;
+    for fields in [vec![], vec![geometry("a", Some(1))]] {
+        require_single_geometry_schema(&schema(fields, None)).expect("al massimo una geometria");
+    }
+    let fields = vec![geometry("a", Some(1)), geometry("b", Some(2))];
+    assert_rifiuto!(
+        require_single_geometry_schema(&schema(fields.clone(), Some("1"))),
+        plenora_core::ErrorCategory::Unsupported,
+        plenora_core::ErrorPhase::Validate
+    );
+    assert_rifiuto!(
+        require_single_geometry_schema(&schema(fields, Some("999"))),
+        plenora_core::ErrorCategory::Schema,
+        plenora_core::ErrorPhase::Validate
+    );
+}
+
+#[test]
+fn il_contratto_geometrico_rifiuta_metadati_e_tipo_fisico_incoerenti() {
+    let base = read(schema(vec![geometry("a", Some(1))], Some("1")));
+    for (chiave, valore) in [
+        ("ARROW:extension:name", "estensione.estranea"),
+        ("plenora.geometry.dimensions", "dimensioni_sconosciute"),
+        ("plenora.geometry.encoding", "codifica_sconosciuta"),
+        ("plenora.geometry.crs_resolution", "risoluzione_sconosciuta"),
+    ] {
+        let mut contratto = base.clone();
+        let mut metadati = contratto.schema.field(0).metadata().clone();
+        metadati.insert(chiave, valore);
+        contratto.schema = Arc::new(Schema::new(vec![
+            geometry("a", Some(1)).with_metadata(metadati)
+        ]));
+        assert_rifiuto!(
+            contratto.validate(),
+            plenora_core::ErrorCategory::Schema,
+            plenora_core::ErrorPhase::Validate
+        );
+    }
+    let mut contratto = base.clone();
+    contratto.schema = Arc::new(Schema::new(vec![Field::new("a", DataType::Utf8, true)]));
+    assert_rifiuto!(
+        contratto.validate(),
+        plenora_core::ErrorCategory::Schema,
+        plenora_core::ErrorPhase::Validate
+    );
+    let mut contratto = base;
+    contratto.geometries[0].field_id = FieldId(999);
+    assert_rifiuto!(
+        contratto.validate(),
+        plenora_core::ErrorCategory::Schema,
+        plenora_core::ErrorPhase::Validate
+    );
+}
+
+#[test]
+fn supporto_monogeometria_rifiuta_solo_la_pluralita() {
+    for fields in [vec![], vec![geometry("a", Some(1))]] {
+        read(schema(fields, None))
+            .require_single_geometry_support()
+            .unwrap();
+    }
+    let contract = read(schema(
+        vec![geometry("a", Some(1)), geometry("b", Some(2))],
+        Some("1"),
+    ));
+    assert_rifiuto!(
+        contract.require_single_geometry_support(),
+        plenora_core::ErrorCategory::Unsupported,
+        plenora_core::ErrorPhase::Validate
+    );
+}
