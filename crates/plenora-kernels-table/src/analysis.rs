@@ -143,6 +143,7 @@ fn lookup_incoerente() -> PlenoraError {
 /// chunk; l'uscita non dipende dal valore.
 const RIGHE_PER_CHUNK_LOOKUP: usize = if cfg!(test) { 16 } else { 65_536 };
 
+crate::kernel_verificato! {
 /// Colonna di lookup: ogni valore di `column` e' tradotto via `mapping`
 /// (o sostituito da `default`, se non null; altrimenti resta invariato).
 ///
@@ -160,8 +161,7 @@ const RIGHE_PER_CHUNK_LOOKUP: usize = if cfg!(test) { 16 } else { 65_536 };
 /// - `Schema`: colonna `column` assente dallo schema; cella non
 ///   convertibile in testo (gli errori di `scalar_as_string`); gli errori
 ///   di `replace_or_append`.
-pub fn lookup(batch: &RecordBatch, config: &Lookup) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn lookup, lookup_verificato(batch: &RecordBatch, config: &Lookup) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     let index = crate::text_column_index(batch, &config.column)?;
     let source = batch.column(index);
@@ -237,6 +237,8 @@ pub fn lookup(batch: &RecordBatch, config: &Lookup) -> Result<RecordBatch> {
         builder.finish()
     };
     replace_or_append(batch, output, DataType::Utf8, true, Arc::new(values))
+
+}
 }
 
 /// Classi di `table.bin`: un numero di classi o i bordi espliciti (JSON:
@@ -383,6 +385,7 @@ pub fn bin(batch: &RecordBatch, config: &Bin) -> Result<RecordBatch> {
     bin_con_limiti(batch, config, &Limits::default())
 }
 
+crate::kernel_verificato! {
 /// [`bin`] con i limiti del chiamante (il runner passa i suoi).
 ///
 /// Le etichette automatiche (`(bordo, bordo]`) scrivono due `f64` interi, fino
@@ -393,8 +396,7 @@ pub fn bin(batch: &RecordBatch, config: &Bin) -> Result<RecordBatch> {
 ///
 /// Come [`bin`], piu' `ResourceLimit` per un'etichetta oltre
 /// `limits.max_string_bytes`.
-pub fn bin_con_limiti(batch: &RecordBatch, config: &Bin, limits: &Limits) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn bin_con_limiti, bin_con_limiti_verificato(batch: &RecordBatch, config: &Bin, limits: &Limits) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     let index = column_index(batch, &config.column)?;
     let source = batch.column(index);
@@ -498,6 +500,8 @@ pub fn bin_con_limiti(batch: &RecordBatch, config: &Bin, limits: &Limits) -> Res
         true,
         Arc::new(values.finish()),
     )
+
+}
 }
 
 /// `scalar_as_numero` su ogni riga di `source`.
@@ -1438,6 +1442,7 @@ impl RifiutiJson {
     }
 }
 
+crate::kernel_verificato! {
 /// Appiattisce i documenti JSON di `column` in colonne `prefix + path`
 /// (profondita' massima `max_level`).
 ///
@@ -1462,12 +1467,11 @@ impl RifiutiJson {
 // La raccolta completa dei rifiuti per riga rende la funzione una sequenza
 // lineare sopra il limite di linee: nessuna complessita' logica aggiunta.
 #[allow(clippy::too_many_lines)]
-pub fn flatten_json(
+pub fn flatten_json, flatten_json_verificato(
     batch: &RecordBatch,
     config: &FlattenJson,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     if config.max_level > 5 {
         return Err(PlenoraError::InvalidPlan("max_level oltre 5".into()));
@@ -1586,6 +1590,8 @@ pub fn flatten_json(
         )?;
     }
     Ok(result)
+
+}
 }
 
 /// Statistica di `table.statistics`, calcolata sui valori non nulli del
@@ -1847,6 +1853,7 @@ fn group_statistics(
         .collect())
 }
 
+crate::kernel_verificato! {
 /// Aggiunge le colonne di statistiche `prefix + nome` (count, min, max,
 /// ...) sui valori di `column`, opzionalmente per gruppi di `group_by`.
 ///
@@ -1871,8 +1878,7 @@ fn group_statistics(
 // Letture, statistiche per gruppo e colonne d'uscita per tipo: una passata
 // lineare, lunga per costruzione.
 #[allow(clippy::too_many_lines)]
-pub fn statistics(batch: &RecordBatch, config: &Statistics) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn statistics, statistics_verificato(batch: &RecordBatch, config: &Statistics) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
     let nomi = config.nomi_uscita()?;
@@ -2034,6 +2040,8 @@ pub fn statistics(batch: &RecordBatch, config: &Statistics) -> Result<RecordBatc
         result = replace_or_append(&result, name, tipo, true, values)?;
     }
     Ok(result)
+
+}
 }
 
 /// Config di `table.sample`: campione pseudocasuale deterministico.
@@ -2121,6 +2129,7 @@ fn stratified_count(requested: usize, group: usize, total: usize) -> Result<usiz
         .map_err(|_| PlenoraError::ResourceLimit("campione non rappresentabile".into()))
 }
 
+crate::kernel_verificato! {
 /// Campione casuale deterministico delle righe (dimensione `n` o
 /// `fraction`, mai entrambi; opzionalmente stratificato su
 /// `stratify_column`).
@@ -2140,8 +2149,7 @@ fn stratified_count(requested: usize, group: usize, total: usize) -> Result<usiz
 /// - `Schema`: colonna `stratify_column` assente dallo schema; gli errori
 ///   di `scalar_as_string`;
 /// - `DataMapping` (`arrow error: …`): errore Arrow della `take` in `select_rows`.
-pub fn sample(batch: &RecordBatch, config: &Sample) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn sample, sample_verificato(batch: &RecordBatch, config: &Sample) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
     if config.fraction.is_some() && (batch.num_rows() as u128) > (1_u128 << 53) {
@@ -2206,6 +2214,8 @@ pub fn sample(batch: &RecordBatch, config: &Sample) -> Result<RecordBatch> {
         selected.truncate(count);
     }
     select_rows(batch, &selected)
+
+}
 }
 
 #[deny(clippy::disallowed_methods)]

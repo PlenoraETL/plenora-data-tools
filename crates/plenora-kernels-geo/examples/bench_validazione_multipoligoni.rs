@@ -118,10 +118,65 @@ fn misura(forma: &str, taglia: usize, mut corsa: impl FnMut() -> bool) {
     );
 }
 
+/// La stessa fixture attraverso il percorso Arrow con chiave e aggregato.
+fn tabella_dissolve(
+    taglia: usize,
+) -> (
+    plenora_core::arrow::array::RecordBatch,
+    plenora_kernels_geo::analyze::config::DissolveConfig,
+) {
+    use plenora_core::arrow::array::{BinaryArray, Int64Array, RecordBatch, UInt64Array};
+    use plenora_core::arrow::{DataType, Field, Schema};
+    use std::sync::Arc;
+    let celle: Vec<_> = reticolo(taglia)
+        .into_iter()
+        .map(|p| {
+            plenora_kernels_geo::arrow_adapter::encode_geometry(&Geometry::Polygon(p))
+                .expect("fixture WKB")
+        })
+        .collect();
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("geometry", DataType::Binary, false),
+        Field::new("g", DataType::UInt64, false),
+        Field::new("v", DataType::Int64, false),
+    ]));
+    let batch = RecordBatch::try_new(
+        schema,
+        vec![
+            Arc::new(BinaryArray::from_iter_values(
+                celle.iter().map(Vec::as_slice),
+            )),
+            Arc::new(UInt64Array::from(vec![0_u64; taglia])),
+            Arc::new(Int64Array::from(vec![1_i64; taglia])),
+        ],
+    )
+    .expect("fixture Arrow");
+    let config = serde_json::from_value(serde_json::json!({
+        "group_by": ["g"],
+        "aggregations": [{"column":"v", "function":"count", "alias":"n"}],
+    }))
+    .expect("config fixture");
+    (batch, config)
+}
+
 fn main() {
     let solo: Option<String> = std::env::args().nth(1);
     let vuole = |forma: &str| solo.as_deref().is_none_or(|filtro| forma.contains(filtro));
     for taglia in TAGLIE {
+        if vuole("dissolve_tabella") {
+            let (batch, config) = tabella_dissolve(taglia);
+            let limits = plenora_kernels_table::Limits::default();
+            misura("dissolve_tabella", taglia, || {
+                plenora_kernels_geo::dissolve::dissolve_by_fields(
+                    &batch,
+                    0,
+                    &config,
+                    precisione(),
+                    &limits,
+                )
+                .is_ok()
+            });
+        }
         if vuole("multi_reticolo") {
             let geometria = Geometry::MultiPolygon(MultiPolygon(reticolo(taglia)));
             misura("multi_reticolo", taglia, || {

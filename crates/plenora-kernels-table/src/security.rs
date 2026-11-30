@@ -127,6 +127,7 @@ fn reject_null_hash_rows(batch: &RecordBatch, columns: &[String], indices: &[usi
     )
 }
 
+crate::kernel_verificato! {
 /// Colonna con l'hash MD5 (esadecimale) delle colonne di `config.columns`.
 ///
 /// I nomi sono ordinati e deduplicati; i valori sono concatenati con
@@ -143,8 +144,7 @@ fn reject_null_hash_rows(batch: &RecordBatch, columns: &[String], indices: &[usi
 /// - `Schema`: colonna assente dal batch, valore non rappresentabile come
 ///   testo o tipo non coperto dal profilo scalare (gli errori di
 ///   `scalar_as_string`).
-pub fn md5_hash(batch: &RecordBatch, config: &Md5Hash) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn md5_hash, md5_hash_verificato(batch: &RecordBatch, config: &Md5Hash) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
     verifica_null_literal(&config.null_policy, config.null_literal.as_ref())?;
@@ -212,6 +212,8 @@ pub fn md5_hash(batch: &RecordBatch, config: &Md5Hash) -> Result<RecordBatch> {
         false,
         Arc::new(values),
     )
+
+}
 }
 
 /// Config di `table.sha256_hash`: SHA-256 esadecimale di un messaggio
@@ -243,6 +245,7 @@ fn default_sha256_name() -> String {
     "sha256_hash".into()
 }
 
+crate::kernel_verificato! {
 /// Colonna con l'hash SHA-256 (esadecimale) delle colonne configurate.
 ///
 /// Dopo il separatore di dominio `plenora-sha256-v1\0`, per ogni colonna
@@ -262,8 +265,7 @@ fn default_sha256_name() -> String {
 /// - `Schema`: colonna assente dal batch, valore non rappresentabile come
 ///   testo o tipo non coperto dal profilo scalare (gli errori di
 ///   `scalar_as_string`).
-pub fn sha256_hash(batch: &RecordBatch, config: &Sha256Hash) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn sha256_hash, sha256_hash_verificato(batch: &RecordBatch, config: &Sha256Hash) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
     verifica_null_literal(&config.null_policy, config.null_literal.as_ref())?;
@@ -353,6 +355,8 @@ pub fn sha256_hash(batch: &RecordBatch, config: &Sha256Hash) -> Result<RecordBat
         false,
         Arc::new(values),
     )
+
+}
 }
 
 /// Funzione di hash di `stable_fingerprint`.
@@ -682,6 +686,7 @@ fn fingerprint_rows<D: Digest + Clone + Sync>(
     })
 }
 
+crate::kernel_verificato! {
 /// Colonna con il fingerprint stabile per riga (sha256 o md5).
 ///
 /// L'encoding canonico per riga e' documentato in `fingerprint_rows`;
@@ -697,8 +702,7 @@ fn fingerprint_rows<D: Digest + Clone + Sync>(
 /// - `Schema`: colonna assente dal batch, valore non rappresentabile come
 ///   testo o tipo non coperto dal profilo scalare (gli errori di
 ///   `scalar_as_string`).
-pub fn stable_fingerprint(batch: &RecordBatch, config: &StableFingerprint) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn stable_fingerprint, stable_fingerprint_verificato(batch: &RecordBatch, config: &StableFingerprint) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
     let names: Vec<String> = if config.columns.is_empty() {
@@ -740,6 +744,8 @@ pub fn stable_fingerprint(batch: &RecordBatch, config: &StableFingerprint) -> Re
         false,
         Arc::new(values),
     )
+
+}
 }
 
 // ---------------------------------------------------------------------------
@@ -862,6 +868,7 @@ fn load_hmac_key(key_env: &str) -> Result<Vec<u8>> {
     carica_chiave_hmac(key_env)
 }
 
+crate::kernel_verificato! {
 /// HMAC-SHA256 per riga della concatenazione canonica dei valori.
 ///
 /// Stesso framing di `stable_fingerprint` (separatore di dominio,
@@ -885,8 +892,7 @@ fn load_hmac_key(key_env: &str) -> Result<Vec<u8>> {
 ///   testo o tipo non coperto dal profilo scalare (gli errori di
 ///   `scalar_as_string`, per le colonne lette: con `null` quelle dopo la
 ///   prima nulla di una riga non si leggono).
-pub fn hmac_sha256(batch: &RecordBatch, config: &HmacSha256) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn hmac_sha256, hmac_sha256_verificato(batch: &RecordBatch, config: &HmacSha256) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
     if config.key_env.trim().is_empty() {
@@ -974,6 +980,8 @@ pub fn hmac_sha256(batch: &RecordBatch, config: &HmacSha256) -> Result<RecordBat
         matches!(config.null_policy, HmacNullPolicy::Null),
         Arc::new(values),
     )
+
+}
 }
 
 /// Forma della maschera di `table.mask_data`; i caratteri si contano come
@@ -1199,6 +1207,7 @@ pub fn mask_data(batch: &RecordBatch, config: &MaskData) -> Result<RecordBatch> 
     mask_data_con_limiti(batch, config, &crate::Limits::default())
 }
 
+crate::kernel_verificato! {
 /// [`mask_data`] con i limiti del chiamante (il runner passa i suoi).
 ///
 /// Ogni valore mascherato non supera `limits.max_string_bytes`: una
@@ -1215,12 +1224,11 @@ pub fn mask_data(batch: &RecordBatch, config: &MaskData) -> Result<RecordBatch> 
 /// - `Schema`: colonna assente dal batch; valore non rappresentabile come
 ///   testo o tipo non coperto dal profilo scalare (gli errori di
 ///   `scalar_as_string`).
-pub fn mask_data_con_limiti(
+pub fn mask_data_con_limiti, mask_data_con_limiti_verificato(
     batch: &RecordBatch,
     config: &MaskData,
     limits: &crate::Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     let mascherato = |value: &str, masking: &Masking| -> Result<String> {
         let testo = mask(value, masking)?;
@@ -1285,6 +1293,8 @@ pub fn mask_data_con_limiti(
         result = replace_or_append(&result, &output, DataType::Utf8, true, values)?;
     }
     Ok(result)
+
+}
 }
 
 #[deny(clippy::disallowed_methods)]

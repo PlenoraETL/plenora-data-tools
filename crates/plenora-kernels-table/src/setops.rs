@@ -429,6 +429,7 @@ fn unique_rows(batch: &RecordBatch, predicate: impl Fn(&[u8]) -> bool) -> Result
     Ok(rows)
 }
 
+crate::kernel_verificato! {
 /// UNION DISTINCT dei due batch: righe di `left` seguite dalle righe di
 /// `right` non gia' presenti, senza duplicati; di ogni riga distinta resta
 /// la prima comparsa.
@@ -443,14 +444,12 @@ fn unique_rows(batch: &RecordBatch, predicate: impl Fn(&[u8]) -> bool) -> Result
 ///   `select_rows` e' `ResourceLimit`;
 /// - `ResourceLimit`: overflow nel conteggio delle righe o righe dei due
 ///   input insieme oltre `limits.max_rows`, prima della deduplicazione.
-pub fn union_distinct(
+pub fn union_distinct, union_distinct_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     _config: &SetOperation,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     // Equivale a concat + dedup senza copiare gli input: le chiavi si
@@ -500,6 +499,8 @@ pub fn union_distinct(
     let selected_left = select_rows(left, &left_rows)?;
     let selected_right = select_rows(right, &right_rows)?;
     concat_compatible(&selected_left, &selected_right, limits)
+
+}
 }
 
 fn right_keys(right: &RecordBatch) -> Result<KeyInterner> {
@@ -514,6 +515,7 @@ fn right_keys(right: &RecordBatch) -> Result<KeyInterner> {
     Ok(keys)
 }
 
+crate::kernel_verificato! {
 /// INTERSECT DISTINCT dei due batch: righe di `left` la cui chiave compare
 /// in `right`, senza duplicati, nell'ordine di `left`.
 ///
@@ -523,13 +525,11 @@ fn right_keys(right: &RecordBatch) -> Result<KeyInterner> {
 ///   supportato dall'encoder di chiavi (come `CompactRowEncoder::try_new`);
 /// - `ResourceLimit`, `DataMapping` (`arrow error: …`): gli errori della selezione finale
 ///   (`select_rows`: indice oltre `u32::MAX`, errore Arrow della `take`).
-pub fn intersect(
+pub fn intersect, intersect_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     _config: &SetOperation,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     validate_schema(left, right)?;
@@ -555,8 +555,11 @@ pub fn intersect(
         }
     }
     select_rows(left, &rows)
+
+}
 }
 
+crate::kernel_verificato! {
 /// EXCEPT DISTINCT dei due batch: righe di `left` la cui chiave non compare
 /// in `right`, senza duplicati, nell'ordine di `left`.
 ///
@@ -566,19 +569,19 @@ pub fn intersect(
 ///   supportato dall'encoder di chiavi (come `CompactRowEncoder::try_new`);
 /// - `ResourceLimit`, `DataMapping` (`arrow error: …`): gli errori della selezione finale
 ///   (`select_rows`: indice oltre `u32::MAX`, errore Arrow della `take`).
-pub fn except(
+pub fn except, except_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     _config: &SetOperation,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     validate_schema(left, right)?;
     let right = right_keys(right)?;
     let rows = unique_rows(left, |key| right.cerca(key).is_none())?;
     select_rows(left, &rows)
+
+}
 }
 
 #[deny(clippy::disallowed_methods)]

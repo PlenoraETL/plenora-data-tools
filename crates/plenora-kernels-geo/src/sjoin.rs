@@ -8,6 +8,13 @@ use plenora_core::{PlenoraError, Result};
 
 mod distanza;
 
+/// Configurazione e indici destri conservati dall'analisi del contratto.
+#[derive(Debug)]
+pub struct PreparedSJoin {
+    pub config: SJoinConfig,
+    pub right_indices: Vec<usize>,
+}
+
 /// Coppia pubblicata: la destra manca solo nelle righe senza match del left join.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpatialMatch {

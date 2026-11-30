@@ -14,6 +14,39 @@ la cui versione non ha qui una voce datata.
 
 ### Manutenzione
 
+- P10: lettori IPC da byte e reader e lettore Parquet generico condividono
+  limiti e decodifica con le facciate da file. Preflight della pubblicazione
+  e precedenza dei controlli runtime conservati.
+
+- P9: lexer condiviso dalle guardie Rust e dei commenti, con i rispettivi
+  dialetti conservati; riuso del codice analizzato e delle letture nel
+  controllo dei documenti, con cache limitata alla singola scansione.
+
+
+- P8: dissolve consuma le geometrie della partizione senza cloni profondi
+  e riusa i riferimenti dei campi nel batch ausiliario. Benchmark esteso
+  al percorso Arrow con chiave e aggregato.
+
+
+- P7: sjoin riusa configurazione tipizzata e indici destri dell'analisi.
+  Make_valid conserva la precedenza globale delle riparazioni sui filtri.
+
+
+- P6: raccolta e consumo controllato condividono lo stesso iteratore;
+  checkpoint, preallocazione e messaggi degli errori restano invariati.
+
+
+- P5: helper Arrow condivisi per accesso tipizzato e sostituzione di colonne,
+  con schema preparato, metadati e controlli di montaggio conservati.
+
+
+- P4: facciate tabellari autonome e corpi interni che riusano la verifica
+  Arrow del dispatch; ordinamento senza seconda scansione delle colonne.
+
+
+- P3, percorso geo: selezione degli operandi e configurazione senza selettori
+  conservate dall'analisi e riusate per preparazione ed effetti del runner.
+
 - P3, preparazione tabellare: configurazione tipizzata condivisa fra runner
   e analisi del contratto, senza seconda deserializzazione o clone del JSON.
   La facciata pubblica conserva l'ordine delle verifiche sugli ingressi.

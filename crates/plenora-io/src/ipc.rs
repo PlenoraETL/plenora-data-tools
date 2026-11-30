@@ -80,6 +80,33 @@ const IPC: &str = "file Arrow IPC";
 pub fn leggi(percorso: &Path, residuo: u64, limiti: &LimitiLettura) -> Result<RecordBatch> {
     let mut file = File::open(percorso)?;
     let lunghezza = file.metadata()?.len();
+    leggi_reader(&mut file, lunghezza, residuo, limiti)
+}
+
+/// Legge gli stessi formati e applica gli stessi limiti di [`leggi`] da byte.
+///
+/// # Errors
+/// Come [`leggi`], senza apertura del file.
+pub fn leggi_bytes(byte: &[u8], residuo: u64, limiti: &LimitiLettura) -> Result<RecordBatch> {
+    leggi_reader(
+        &mut std::io::Cursor::new(byte),
+        byte.len() as u64,
+        residuo,
+        limiti,
+    )
+}
+
+/// Legge esattamente `lunghezza` byte dal reader corrente, nel buffer allineato
+/// condiviso da verifica e decodifica. I byte successivi restano nel reader.
+///
+/// # Errors
+/// Come [`leggi`]; `Io` anche se il reader termina prima della lunghezza dichiarata.
+pub fn leggi_reader(
+    reader: &mut impl Read,
+    lunghezza: u64,
+    residuo: u64,
+    limiti: &LimitiLettura,
+) -> Result<RecordBatch> {
     if lunghezza > residuo {
         return Err(oltre_il_budget(lunghezza, residuo));
     }
@@ -87,7 +114,7 @@ pub fn leggi(percorso: &Path, residuo: u64, limiti: &LimitiLettura) -> Result<Re
         .map_err(|_| oltre_il_limite("byte del file", lunghezza, usize::MAX as u64))?;
     // Il file intero, in un buffer allineato: le colonne ne saranno viste.
     let mut letto = MutableBuffer::from_len_zeroed(n);
-    file.read_exact(letto.as_slice_mut())?;
+    reader.read_exact(letto.as_slice_mut())?;
     let byte: Buffer = letto.into();
     if byte.starts_with(MAGIA_FEATHER_V1) {
         return Err(PlenoraError::Unsupported(

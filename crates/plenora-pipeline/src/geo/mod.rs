@@ -317,21 +317,19 @@ impl PassoGeo {
     ///
     /// - `Unsupported`: operazione geo senza dispatch nel runner;
     /// - gli errori di lettura della config e della precisione del CRS.
-    pub fn prepara(
+    pub(crate) fn prepara_risolto(
         descrittore: &'static OperationDescriptor,
-        valore: &Value,
+        preparazione: &mut plenora_kernels_geo::analyze::PreparedGeoContract,
         ingressi: &[DataContract],
-        uscita: &DataContract,
         limiti: &Limits,
         uscita_del_piano: bool,
     ) -> Result<Self> {
         let op = descrittore.id;
-        let (operands, kernel_config) =
-            plenora_kernels_geo::analyze::resolve_operands(descrittore, ingressi, valore)?;
-        let valore = &kernel_config;
+        let valore = &preparazione.config;
+        let uscita = &preparazione.contract;
         let lati = plenora_core::avanzamento::con_iter(ingressi.iter(), |visite_controllate| {
             visite_controllate
-                .zip(operands)
+                .zip(preparazione.operands.iter().map(Option::as_ref))
                 .map(|(contratto, geometry)| {
                     geometry
                         .map(|geometry| Lato::di(op, contratto, geometry))
@@ -348,7 +346,9 @@ impl PassoGeo {
             KernelCollettivo::prepara(op, valore, &lati, ingressi, limiti)?
         {
             Kernel::Collettivo(Box::new(collettivo), righe)
-        } else if let Some(binario) = KernelBinario::prepara(op, valore, &lati, limiti)? {
+        } else if let Some(binario) =
+            KernelBinario::prepara(op, valore, &lati, limiti, preparazione.sjoin.take())?
+        {
             Kernel::Binario(Box::new(binario), righe)
         } else {
             return Err(PlenoraError::Unsupported(format!(

@@ -610,6 +610,7 @@ fn fast_rows(
     Some(Ok(rows))
 }
 
+crate::kernel_verificato! {
 /// Batch con le sole righe che soddisfano la condizione, nell'ordine
 /// d'ingresso (`table.filter`).
 ///
@@ -626,8 +627,7 @@ fn fast_rows(
 ///   ([`select_rows`]);
 /// - `DataMapping`: errore Arrow nella selezione delle righe;
 /// - `Internal`: invariante interna violata.
-pub fn filter(batch: &RecordBatch, config: &Filter) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn filter, filter_verificato(batch: &RecordBatch, config: &Filter) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     verifica_valore(&config.operator, config.value.as_ref())?;
     let index = column_index(batch, &config.column)?;
@@ -661,6 +661,8 @@ pub fn filter(batch: &RecordBatch, config: &Filter) -> Result<RecordBatch> {
         })??
     };
     select_rows(batch, &rows)
+
+}
 }
 
 /// Il tipo d'uscita di `table.conditional` e, se numerico, il valore di ogni
@@ -745,6 +747,7 @@ fn intero_scritto(testo: &str) -> Option<String> {
     })
 }
 
+crate::kernel_verificato! {
 /// Colonna calcolata dalla prima condizione vera di ogni riga, o da
 /// `default_value` (`table.conditional`).
 ///
@@ -767,8 +770,7 @@ fn intero_scritto(testo: &str) -> Option<String> {
 /// - `DataMapping`: errore Arrow nella sostituzione (guardia interna, non
 ///   attesa);
 /// - `Internal`: invariante interna violata.
-pub fn conditional(batch: &RecordBatch, config: &Conditional) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn conditional, conditional_verificato(batch: &RecordBatch, config: &Conditional) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     for condition in &config.conditions {
         plenora_core::avanzamento::checkpoint(1)?;
@@ -865,6 +867,8 @@ pub fn conditional(batch: &RecordBatch, config: &Conditional) -> Result<RecordBa
             Arc::new(StringArray::from(testi)),
         )
     }
+
+}
 }
 
 #[deny(clippy::disallowed_methods)]

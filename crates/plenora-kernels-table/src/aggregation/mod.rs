@@ -12,6 +12,14 @@
 //! - `aggregate`: `table.aggregate` (config e riduzioni numeriche);
 //! - `window`: `table.rolling_window` e `table.window_function`.
 
+pub(crate) use aggregate::aggregate_con_limiti_verificato;
+pub(crate) use sort::dedup_advanced_verificato;
+pub(crate) use sort::distinct_verificato;
+pub(crate) use sort::sort_verificato;
+pub(crate) use sort::top_n_verificato;
+pub(crate) use window::rolling_window_verificato;
+pub(crate) use window::window_function_verificato;
+
 mod aggregate;
 mod compare;
 mod grouping;

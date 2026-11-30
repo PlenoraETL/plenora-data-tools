@@ -354,6 +354,7 @@ pub struct Join {
     pub how: JoinHow,
 }
 
+crate::kernel_verificato! {
 /// Join relazionale tra due batch sulle chiavi configurate (`how`: inner,
 /// left, right, outer).
 ///
@@ -376,18 +377,18 @@ pub struct Join {
 ///   conflitto, cella chiave senza testo (date32/timestamp fuori
 ///   intervallo, dizionario malformato) o, per `right`/`outer`, tipo chiave
 ///   non supportato dal coalesce.
-pub fn join(
+pub fn join, join_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     config: &Join,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     crate::require_join_geometry_support(&left.schema(), &right.schema())?;
     join_impl(left, right, config, limits, true)
+
+}
 }
 
 fn join_impl(
@@ -1151,6 +1152,7 @@ impl Concat {
     }
 }
 
+crate::kernel_verificato! {
 /// Concatenazione verticale di due batch con schema identico: le righe di
 /// `left`, poi quelle di `right`.
 ///
@@ -1166,14 +1168,12 @@ impl Concat {
 /// - `ResourceLimit`: overflow nel conteggio delle righe, righe totali oltre
 ///   `max_rows` o uscita stimata oltre `max_governed_memory_bytes`;
 /// - `DataMapping` (`arrow error: …`): errori Arrow di concatenazione.
-pub fn concat(
+pub fn concat, concat_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     config: &Concat,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     config.verifica_parametri()?;
@@ -1246,6 +1246,8 @@ pub fn concat(
     // `rows` e' la somma gia' calcolata sopra: e' la cardinalita' corretta
     // anche quando non c'e' alcuna colonna da cui dedurla.
     crate::batch_with_rows(Arc::new(schema), columns, rows)
+
+}
 }
 
 // ---------------------------------------------------------------------------
@@ -1508,6 +1510,7 @@ pub fn concat_by_name(
 #[serde(deny_unknown_fields)]
 pub struct CrossJoin {}
 
+crate::kernel_verificato! {
 /// Prodotto cartesiano tra due batch (ogni riga sinistra x ogni destra),
 /// nell'ordine della sinistra e, per riga, della destra.
 ///
@@ -1522,14 +1525,12 @@ pub struct CrossJoin {}
 /// - `InvalidPlan`: nome d'uscita vuoto o oltre 1024 byte;
 /// - `Schema`: collisione di nomi nelle colonne di output, metadati di
 ///   schema in conflitto.
-pub fn cross_join(
+pub fn cross_join, cross_join_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     _config: &CrossJoin,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     crate::require_join_geometry_support(&left.schema(), &right.schema())?;
@@ -1583,6 +1584,8 @@ pub fn cross_join(
         HorizontalNames::PandasCross,
         limits,
     )
+
+}
 }
 
 /// Config di `table.semi_join` e `table.anti_join`; campi sconosciuti
@@ -1762,6 +1765,7 @@ fn membership_range(
     })?)
 }
 
+crate::kernel_verificato! {
 /// Righe di `left` la cui chiave ha almeno un match in `right` (ordine
 /// sinistro conservato, ogni riga al piu' una volta). Una chiave con una
 /// colonna nulla non ha match.
@@ -1774,18 +1778,19 @@ fn membership_range(
 ///   dizionario malformato);
 /// - `ResourceLimit`, `DataMapping` (`arrow error: …`): gli errori di `select_rows`
 ///   sull'output (indice oltre `u32::MAX`, errore Arrow della `take`).
-pub fn semi_join(
+pub fn semi_join, semi_join_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     config: &MembershipJoin,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     membership_join(left, right, config, true)
+
+}
 }
 
+crate::kernel_verificato! {
 /// Righe di `left` la cui chiave NON ha match in `right` (ordine sinistro
 /// conservato). Una riga con una colonna chiave nulla non ha match, quindi
 /// resta.
@@ -1793,16 +1798,16 @@ pub fn semi_join(
 /// # Errors
 ///
 /// Come `semi_join`.
-pub fn anti_join(
+pub fn anti_join, anti_join_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     config: &MembershipJoin,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     membership_join(left, right, config, false)
+
+}
 }
 
 /// Direzione della ricerca di `table.asof_join` (`direction`, default
@@ -2155,6 +2160,7 @@ fn choose_asof(
     }
 }
 
+crate::kernel_verificato! {
 /// Join asof: ogni riga sinistra e' associata alla riga destra piu' vicina
 /// sulla chiave ordinata, per gruppo `by`.
 ///
@@ -2176,14 +2182,12 @@ fn choose_asof(
 ///   metadati di schema in conflitto, valore `on` Int64 senza un `f64`
 ///   esatto, cella `by` senza testo;
 /// - `ResourceLimit`: colonne d'uscita oltre `max_columns`.
-pub fn asof_join(
+pub fn asof_join, asof_join_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     config: &AsOfJoin,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     crate::require_join_geometry_support(&left.schema(), &right.schema())?;
@@ -2278,6 +2282,8 @@ pub fn asof_join(
         HorizontalNames::AsOf,
         limits,
     )
+
+}
 }
 
 // ---------------------------------------------------------------------------

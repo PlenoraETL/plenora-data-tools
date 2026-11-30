@@ -30,7 +30,10 @@ def production(source):
 
 
 def violations(source):
-    code = production(source)
+    return _violations(production(source))
+
+
+def _violations(code):
     rules = {
         "conversione_clock_infallibile": r"\b(?:SystemTime|DateTime)(?:\s*::\s*<[^;]+?>)?\s*::\s*from\s*\(",
         "conversione_clock_trait": r"(?:Into|From)\s*::?\s*<[^;]*(?:SystemTime|DateTime)[^;]*>\s*::\s*(?:into|from)\s*\(",
@@ -59,8 +62,8 @@ def check(root=ROOT):
     for path in paths:
         source = path.read_text(encoding="utf-8")
         rel = path.relative_to(root).as_posix()
-        errors += [f"{rel}:{line}: {name}" for name, line in violations(source)]
         code = production(source)
+        errors += [f"{rel}:{line}: {name}" for name, line in _violations(code)]
         if rel.startswith("crates/"):
             for match in re.finditer(r"\bparquet\s*::\s*record\b|\.\s*to_(?:nanos|micros|millis|seconds)\s*\(", code):
                 errors.append(f"{rel}: API temporale vendor senza barriera")

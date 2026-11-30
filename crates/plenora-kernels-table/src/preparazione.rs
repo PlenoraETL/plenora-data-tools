@@ -161,10 +161,12 @@ impl PassoPreparato {
     ) -> Result<(RecordBatch, EffettiKernel)> {
         plenora_core::valida_arrow::batch(batch)?;
         match self {
-            Self::Formula(config) => formula::formula_con_effetti(batch, config, limits),
-            Self::Expression(config) => expressions::expression_con_effetti(batch, config, limits),
+            Self::Formula(config) => formula::formula_con_effetti_verificato(batch, config, limits),
+            Self::Expression(config) => {
+                expressions::expression_con_effetti_verificato(batch, config, limits)
+            }
             _ => self
-                .esegui_unario(batch, limits)
+                .esegui_unario_verificato(batch, limits)
                 .map(|uscita| (uscita, EffettiKernel::default())),
         }
     }
@@ -178,68 +180,96 @@ impl PassoPreparato {
     #[allow(clippy::too_many_lines)] // Un braccio per operazione, in un solo match verificabile.
     pub fn esegui_unario(&self, batch: &RecordBatch, limits: &Limits) -> Result<RecordBatch> {
         plenora_core::valida_arrow::batch(batch)?;
+        self.esegui_unario_verificato(batch, limits)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn esegui_unario_verificato(
+        &self,
+        batch: &RecordBatch,
+        limits: &Limits,
+    ) -> Result<RecordBatch> {
+        if batch.num_columns() > 0 {
+            plenora_core::avanzamento::checkpoint(0)?;
+        }
         match self {
-            Self::DropColumns(config) => columns::drop_columns(batch, config),
-            Self::Rename(config) => columns::rename(batch, config),
-            Self::ReorderColumns(config) => columns::reorder_columns(batch, config),
-            Self::SelectColumns(config) => columns::select_columns(batch, config),
-            Self::AlignSchema(config) => columns::align_schema(batch, config),
-            Self::ConcatColumns(config) => columns::concat_columns(batch, config, limits),
-            Self::SplitColumn(config) => columns::split_column(batch, config, limits),
-            Self::StringPad(config) => strings::string_pad(batch, config, limits),
-            Self::StringLength(config) => strings::string_length(batch, config),
-            Self::TextNormalize(config) => strings::text_normalize(batch, config, limits),
-            Self::FillNa(config) => cleansing::fill_na(batch, config),
-            Self::Replace(config) => cleansing::replace_con_limiti(batch, config, limits),
-            Self::TypeCast(config) => cleansing::type_cast(batch, config),
-            Self::Filter(config) => filtering::filter(batch, config),
-            Self::Conditional(config) => filtering::conditional(batch, config),
-            Self::StringExtract(config) => strings::string_extract(batch, config, limits),
-            Self::DateExtract(config) => utility::date_extract(batch, config),
-            Self::UuidGenerator(config) => utility::uuid_generator(batch, config),
-            Self::Limit(config) => utility::limit(batch, config),
-            Self::Lookup(config) => analysis::lookup(batch, config),
-            Self::FlattenJson(config) => analysis::flatten_json(batch, config, limits),
-            Self::MaskData(config) => security::mask_data_con_limiti(batch, config, limits),
-            Self::Md5Hash(config) => security::md5_hash(batch, config),
-            Self::AddRowNumber(config) => utility::add_row_number(batch, config),
-            Self::Bin(config) => analysis::bin_con_limiti(batch, config, limits),
-            Self::Sample(config) => analysis::sample(batch, config),
-            Self::Statistics(config) => analysis::statistics(batch, config),
-            Self::Sort(config) => aggregation::sort(batch, config),
-            Self::TopN(config) => aggregation::top_n(batch, config),
-            Self::Distinct(config) => aggregation::distinct(batch, config),
-            Self::DedupAdvanced(config) => aggregation::dedup_advanced(batch, config),
-            Self::Aggregate(config) => aggregation::aggregate_con_limiti(batch, config, limits),
-            Self::WindowFunction(config) => aggregation::window_function(batch, config),
-            Self::RollingWindow(config) => aggregation::rolling_window(batch, config),
-            Self::Melt(config) => reshape::melt(batch, config, limits),
-            Self::Pivot(config) => reshape::pivot(batch, config, limits),
-            Self::Transpose(config) => reshape::transpose(batch, config, limits),
-            Self::Formula(config) => {
-                formula::formula_con_effetti(batch, config, limits).map(|(uscita, _)| uscita)
+            Self::DropColumns(config) => columns::drop_columns_verificato(batch, config),
+            Self::Rename(config) => columns::rename_verificato(batch, config),
+            Self::ReorderColumns(config) => columns::reorder_columns_verificato(batch, config),
+            Self::SelectColumns(config) => columns::select_columns_verificato(batch, config),
+            Self::AlignSchema(config) => columns::align_schema_verificato(batch, config),
+            Self::ConcatColumns(config) => {
+                columns::concat_columns_verificato(batch, config, limits)
             }
+            Self::SplitColumn(config) => columns::split_column_verificato(batch, config, limits),
+            Self::StringPad(config) => strings::string_pad_verificato(batch, config, limits),
+            Self::StringLength(config) => strings::string_length_verificato(batch, config),
+            Self::TextNormalize(config) => {
+                strings::text_normalize_verificato(batch, config, limits)
+            }
+            Self::FillNa(config) => cleansing::fill_na_verificato(batch, config),
+            Self::Replace(config) => {
+                cleansing::replace_con_limiti_verificato(batch, config, limits)
+            }
+            Self::TypeCast(config) => cleansing::type_cast_verificato(batch, config),
+            Self::Filter(config) => filtering::filter_verificato(batch, config),
+            Self::Conditional(config) => filtering::conditional_verificato(batch, config),
+            Self::StringExtract(config) => {
+                strings::string_extract_verificato(batch, config, limits)
+            }
+            Self::DateExtract(config) => utility::date_extract_verificato(batch, config),
+            Self::UuidGenerator(config) => utility::uuid_generator_verificato(batch, config),
+            Self::Limit(config) => utility::limit_verificato(batch, config),
+            Self::Lookup(config) => analysis::lookup_verificato(batch, config),
+            Self::FlattenJson(config) => analysis::flatten_json_verificato(batch, config, limits),
+            Self::MaskData(config) => {
+                security::mask_data_con_limiti_verificato(batch, config, limits)
+            }
+            Self::Md5Hash(config) => security::md5_hash_verificato(batch, config),
+            Self::AddRowNumber(config) => utility::add_row_number_verificato(batch, config),
+            Self::Bin(config) => analysis::bin_con_limiti_verificato(batch, config, limits),
+            Self::Sample(config) => analysis::sample_verificato(batch, config),
+            Self::Statistics(config) => analysis::statistics_verificato(batch, config),
+            Self::Sort(config) => aggregation::sort_verificato(batch, config),
+            Self::TopN(config) => aggregation::top_n_verificato(batch, config),
+            Self::Distinct(config) => aggregation::distinct_verificato(batch, config),
+            Self::DedupAdvanced(config) => aggregation::dedup_advanced_verificato(batch, config),
+            Self::Aggregate(config) => {
+                aggregation::aggregate_con_limiti_verificato(batch, config, limits)
+            }
+            Self::WindowFunction(config) => aggregation::window_function_verificato(batch, config),
+            Self::RollingWindow(config) => aggregation::rolling_window_verificato(batch, config),
+            Self::Melt(config) => reshape::melt_verificato(batch, config, limits),
+            Self::Pivot(config) => reshape::pivot_verificato(batch, config, limits),
+            Self::Transpose(config) => reshape::transpose_verificato(batch, config, limits),
+            Self::Formula(config) => formula::formula_con_effetti_verificato(batch, config, limits)
+                .map(|(uscita, _)| uscita),
             Self::Expression(config) => {
-                expressions::expression_con_effetti(batch, config, limits).map(|(uscita, _)| uscita)
+                expressions::expression_con_effetti_verificato(batch, config, limits)
+                    .map(|(uscita, _)| uscita)
             }
-            Self::AssertCardinality(config) => governance::assert_cardinality(batch, config),
-            Self::AssertMetadata(config) => governance::assert_metadata(batch, config),
-            Self::AssertSchema(config) => quality::assert_schema(batch, config),
-            Self::AssertNotNull(config) => quality::assert_not_null(batch, config),
-            Self::AssertUnique(config) => quality::assert_unique(batch, config),
-            Self::AssertRange(config) => quality::assert_range(batch, config),
-            Self::AssertRegex(config) => quality::assert_regex(batch, config),
-            Self::Coalesce(config) => quality::coalesce(batch, config),
-            Self::DateFormat(config) => dates::date_format(batch, config),
-            Self::DateAdd(config) => dates::date_add(batch, config),
-            Self::DateDiff(config) => dates::date_diff(batch, config),
-            Self::TimezoneConvert(config) => dates::timezone_convert(batch, config),
-            Self::Sha256Hash(config) => security::sha256_hash(batch, config),
-            Self::StableFingerprint(config) => security::stable_fingerprint(batch, config),
-            Self::HmacSha256(config) => security::hmac_sha256(batch, config),
-            Self::ValidateRules(config) => governance::validate_rules(batch, config),
-            Self::Explode(config) => reshape::explode(batch, config, limits),
-            Self::Unnest(config) => reshape::unnest(batch, config, limits),
+            Self::AssertCardinality(config) => {
+                governance::assert_cardinality_verificato(batch, config)
+            }
+            Self::AssertMetadata(config) => governance::assert_metadata_verificato(batch, config),
+            Self::AssertSchema(config) => quality::assert_schema_verificato(batch, config),
+            Self::AssertNotNull(config) => quality::assert_not_null_verificato(batch, config),
+            Self::AssertUnique(config) => quality::assert_unique_verificato(batch, config),
+            Self::AssertRange(config) => quality::assert_range_verificato(batch, config),
+            Self::AssertRegex(config) => quality::assert_regex_verificato(batch, config),
+            Self::Coalesce(config) => quality::coalesce_verificato(batch, config),
+            Self::DateFormat(config) => dates::date_format_verificato(batch, config),
+            Self::DateAdd(config) => dates::date_add_verificato(batch, config),
+            Self::DateDiff(config) => dates::date_diff_verificato(batch, config),
+            Self::TimezoneConvert(config) => dates::timezone_convert_verificato(batch, config),
+            Self::Sha256Hash(config) => security::sha256_hash_verificato(batch, config),
+            Self::StableFingerprint(config) => {
+                security::stable_fingerprint_verificato(batch, config)
+            }
+            Self::HmacSha256(config) => security::hmac_sha256_verificato(batch, config),
+            Self::ValidateRules(config) => governance::validate_rules_verificato(batch, config),
+            Self::Explode(config) => reshape::explode_verificato(batch, config, limits),
+            Self::Unnest(config) => reshape::unnest_verificato(batch, config, limits),
             Self::Join(_)
             | Self::Concat(_)
             | Self::ConcatByName(_)
@@ -274,22 +304,26 @@ impl PassoPreparato {
         plenora_core::valida_arrow::batch(left)?;
         plenora_core::valida_arrow::batch(right)?;
         match self {
-            Self::Join(config) => joins::join(left, right, config, limits),
-            Self::Concat(config) => joins::concat(left, right, config, limits),
+            Self::Join(config) => joins::join_verificato(left, right, config, limits),
+            Self::Concat(config) => joins::concat_verificato(left, right, config, limits),
             Self::ConcatByName(config) => joins::concat_by_name(&[left, right], config, limits),
-            Self::CrossJoin(config) => joins::cross_join(left, right, config, limits),
-            Self::TableDiff(config) => reshape::table_diff(left, right, config, limits),
-            Self::SemiJoin(config) => joins::semi_join(left, right, config),
-            Self::AntiJoin(config) => joins::anti_join(left, right, config),
-            Self::AsOfJoin(config) => joins::asof_join(left, right, config, limits),
-            Self::FuzzyJoin(config) => fuzzy::fuzzy_join(left, right, config, limits),
-            Self::UnionDistinct(config) => setops::union_distinct(left, right, config, limits),
-            Self::Intersect(config) => setops::intersect(left, right, config),
-            Self::Except(config) => setops::except(left, right, config),
-            Self::AssertForeignKey(config) => {
-                governance::assert_foreign_key(left, right, config, limits)
+            Self::CrossJoin(config) => joins::cross_join_verificato(left, right, config, limits),
+            Self::TableDiff(config) => reshape::table_diff_verificato(left, right, config, limits),
+            Self::SemiJoin(config) => joins::semi_join_verificato(left, right, config),
+            Self::AntiJoin(config) => joins::anti_join_verificato(left, right, config),
+            Self::AsOfJoin(config) => joins::asof_join_verificato(left, right, config, limits),
+            Self::FuzzyJoin(config) => fuzzy::fuzzy_join_verificato(left, right, config, limits),
+            Self::UnionDistinct(config) => {
+                setops::union_distinct_verificato(left, right, config, limits)
             }
-            Self::Reconcile(config) => governance::reconcile(left, right, config, limits),
+            Self::Intersect(config) => setops::intersect_verificato(left, right, config),
+            Self::Except(config) => setops::except_verificato(left, right, config),
+            Self::AssertForeignKey(config) => {
+                governance::assert_foreign_key_verificato(left, right, config, limits)
+            }
+            Self::Reconcile(config) => {
+                governance::reconcile_verificato(left, right, config, limits)
+            }
             _ => Err(PlenoraError::Internal(
                 "passo unario sul percorso binario".to_owned(),
             )),

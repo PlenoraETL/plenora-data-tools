@@ -517,6 +517,7 @@ fn fill_array(array: &dyn Array, method: &FillMethod, value: &Value) -> Result<A
     )))
 }
 
+crate::kernel_verificato! {
 /// Sostituisce i null (valore fisso, ffill o bfill) nella colonna indicata
 /// o in tutte, se `column` e' assente (`table.fill_na`).
 ///
@@ -534,8 +535,7 @@ fn fill_array(array: &dyn Array, method: &FillMethod, value: &Value) -> Result<A
 ///   colonna; `value` con `ffill`/`bfill`;
 /// - `DataMapping`: errore Arrow nella sostituzione (guardia interna, non
 ///   attesa).
-pub fn fill_na(batch: &RecordBatch, config: &FillNa) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn fill_na, fill_na_verificato(batch: &RecordBatch, config: &FillNa) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
     let targets: Vec<usize> = if let Some(name) = &config.column {
@@ -553,6 +553,8 @@ pub fn fill_na(batch: &RecordBatch, config: &FillNa) -> Result<RecordBatch> {
         out = replace_keeping_field_metadata(&out, &name, array.data_type().clone(), true, array)?;
     }
     Ok(out)
+
+}
 }
 
 // ---------------------------------------------------------------------------
@@ -664,6 +666,7 @@ pub fn replace(batch: &RecordBatch, config: &Replace) -> Result<RecordBatch> {
     replace_con_limiti(batch, config, &crate::Limits::default())
 }
 
+crate::kernel_verificato! {
 /// [`replace`] con i limiti del chiamante (il runner passa i suoi).
 ///
 /// Con `regex` il pattern non supera `limits.max_regex_bytes`, e ogni cella
@@ -679,12 +682,11 @@ pub fn replace(batch: &RecordBatch, config: &Replace) -> Result<RecordBatch> {
 /// - `ResourceLimit`: una cella sostituita oltre `max_string_bytes`;
 /// - `DataMapping`: errore Arrow nella sostituzione (guardia interna, non
 ///   attesa).
-pub fn replace_con_limiti(
+pub fn replace_con_limiti, replace_con_limiti_verificato(
     batch: &RecordBatch,
     config: &Replace,
     limits: &crate::Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     if config.regex && config.old_value.len() > limits.max_regex_bytes {
         return Err(PlenoraError::InvalidPlan(
@@ -692,10 +694,7 @@ pub fn replace_con_limiti(
         ));
     }
     let index = column_index(batch, &config.column)?;
-    let values = batch
-        .column(index)
-        .as_any()
-        .downcast_ref::<StringArray>()
+    let values = plenora_core::colonna_tipizzata::<StringArray>(batch, index)
         .ok_or_else(|| PlenoraError::Schema("replace safe profile richiede Utf8".into()))?;
     let regex = config
         .regex
@@ -733,6 +732,8 @@ pub fn replace_con_limiti(
                 .collect::<Result<StringArray>>()
         })??;
     replace_keeping_field_metadata(batch, &config.column, DataType::Utf8, true, Arc::new(out))
+
+}
 }
 
 fn cast_failure<T>(errors: CastErrors, message: &str) -> Result<Option<T>> {
@@ -1438,6 +1439,7 @@ fn type_cast_fast(source: &ArrayRef, config: &TypeCast) -> Result<Option<ArrayRe
     Ok(Some(array))
 }
 
+crate::kernel_verificato! {
 /// Converte la colonna nel tipo `target_type`, nella stessa posizione
 /// (`table.type_cast`).
 ///
@@ -1457,10 +1459,11 @@ fn type_cast_fast(source: &ArrayRef, config: &TypeCast) -> Result<Option<ArrayRe
 /// - `InvalidPlan`: con `errors = ignore`, una cella non convertibile
 ///   (nessun tipo Arrow omogeneo garantibile); `decimal128` senza
 ///   `precision`/`scale`; `date_format` con un elemento non riconosciuto.
-pub fn type_cast(batch: &RecordBatch, config: &TypeCast) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn type_cast, type_cast_verificato(batch: &RecordBatch, config: &TypeCast) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     type_cast_with_source_offset(batch, config, 0)
+
+}
 }
 
 /// Come [`type_cast`], con gli indici di riga della diagnostica spostati di

@@ -107,6 +107,29 @@ impl Default for Limits {
     }
 }
 
+// Le API pubbliche verificano Arrow; il dispatch riusa la propria verifica.
+// I corpi interni conservano un confine di interruzione prima di leggere i dati.
+macro_rules! kernel_verificato {
+    ($(#[$meta:meta])* pub fn $nome:ident, $interno:ident(
+        $($arg:ident: $tipo:ty),* $(,)?
+    ) -> $risultato:ty; [$($batch:ident),+] $corpo:block) => {
+        $(#[$meta])*
+        pub fn $nome($($arg: $tipo),*) -> $risultato {
+            $(plenora_core::valida_arrow::batch($batch)?;)+
+            $interno($($arg),*)
+        }
+        $(#[$meta])*
+        #[allow(clippy::redundant_pub_crate, reason = "La macro serve moduli pubblici e privati; i corpi restano interni al crate")]
+        pub(crate) fn $interno($($arg: $tipo),*) -> $risultato {
+            if $($batch.num_columns() > 0)||+ {
+                plenora_core::avanzamento::checkpoint(0)?;
+            }
+            $corpo
+        }
+    };
+}
+pub(crate) use kernel_verificato;
+
 pub mod aggregation;
 pub mod analysis;
 pub mod analyze;
@@ -410,10 +433,7 @@ pub fn utf8_column<'a>(
     name: &str,
 ) -> Result<&'a plenora_core::arrow::array::StringArray> {
     let index = column_index(batch, name)?;
-    batch
-        .column(index)
-        .as_any()
-        .downcast_ref::<plenora_core::arrow::array::StringArray>()
+    plenora_core::colonna_tipizzata::<plenora_core::arrow::array::StringArray>(batch, index)
         .ok_or_else(|| PlenoraError::Schema(format!("la colonna {name} deve essere Utf8")))
 }
 

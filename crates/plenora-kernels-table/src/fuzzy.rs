@@ -829,6 +829,7 @@ fn probe_chunk(
     Ok(uscita)
 }
 
+crate::kernel_verificato! {
 /// Join per similarita' testuale; semantica nella documentazione di modulo.
 ///
 /// Uscita: le colonne sinistre (la chiave con il suo nome, le altre `_L`),
@@ -845,18 +846,18 @@ fn probe_chunk(
 ///   nomi nello schema di output (colonna score compresa); metadati di
 ///   schema in conflitto.
 /// - `DataMapping` (`arrow error: …`): errore Arrow nella costruzione del batch.
-pub fn fuzzy_join(
+pub fn fuzzy_join, fuzzy_join_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     config: &FuzzyJoin,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     crate::require_join_geometry_support(&left.schema(), &right.schema())?;
     fuzzy_join_con_chunk(left, right, config, limits, CHUNK_PROBE_FUZZY)
+
+}
 }
 
 /// `fuzzy_join` con la dimensione dei chunk del probe esplicita: i test la

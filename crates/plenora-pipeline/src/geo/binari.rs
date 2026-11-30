@@ -34,7 +34,7 @@ use plenora_core::arrow::select::take::take;
 use plenora_core::arrow::DataType;
 use plenora_core::limits::Limits;
 use plenora_core::{PlenoraError, Result};
-use plenora_kernels_geo::analyze::config::{NearestConfig, OverlayConfig, SJoinConfig};
+use plenora_kernels_geo::analyze::config::{NearestConfig, OverlayConfig};
 use plenora_kernels_geo::arrow_adapter::encode_geometry;
 use plenora_kernels_geo::decoded_size::decoded_size_xy;
 use plenora_kernels_geo::margine::{byte_heap_geometria, MargineMemoria};
@@ -50,7 +50,7 @@ use super::{binaria, config, sostituisci, Lato};
 /// Il kernel di un'operazione binaria, con la config letta.
 #[derive(Debug)]
 pub(super) enum KernelBinario {
-    Unione(SJoinConfig),
+    Unione(plenora_kernels_geo::sjoin::PreparedSJoin),
     PiuVicino {
         distanza: Option<f64>,
         confronti: u64,
@@ -69,6 +69,7 @@ impl KernelBinario {
         valore: &Value,
         lati: &[Option<Lato>],
         limiti: &Limits,
+        sjoin: Option<plenora_kernels_geo::sjoin::PreparedSJoin>,
     ) -> Result<Option<Self>> {
         let [Some(sinistra), Some(_)] = lati else {
             return Ok(None);
@@ -77,8 +78,9 @@ impl KernelBinario {
             |operazione| -> Result<Self> { Ok(Self::Booleana(operazione, sinistra.precisione()?)) };
         Ok(Some(match op {
             "geo.sjoin" => {
-                let letta: SJoinConfig = config(op, valore)?;
-                Self::Unione(letta)
+                Self::Unione(sjoin.ok_or_else(|| {
+                    PlenoraError::Internal("geo.sjoin: preparazione assente".into())
+                })?)
             }
             "geo.nearest" => {
                 let letta: NearestConfig = config(op, valore)?;
@@ -162,12 +164,8 @@ impl KernelBinario {
         let margine = margine.con_byte(margine.byte_disponibili() - decodificate);
         let righe_sx = sinistra.num_rows();
         match self {
-            Self::Unione(config) => {
-                let selected = plenora_kernels_geo::sjoin::right_fields(
-                    &sinistra.schema(),
-                    &destra.schema(),
-                    config,
-                )?;
+            Self::Unione(preparato) => {
+                let config = &preparato.config;
                 let row_bytes = riga_sinistra
                     .saturating_add(if config.include_right {
                         byte_riga_massima(destra)
@@ -189,7 +187,7 @@ impl KernelBinario {
                 )?);
                 let mut colonne = righe_di(sinistra, &indici)?;
                 colonne.push(Arc::new(right_indices.clone()));
-                for (index, _) in selected {
+                for &index in &preparato.right_indices {
                     plenora_core::avanzamento::checkpoint(1)?;
                     colonne.push(take(destra.column(index).as_ref(), &right_indices, None)?);
                 }

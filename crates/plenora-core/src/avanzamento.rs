@@ -245,9 +245,15 @@ pub fn raccogli<I: IntoIterator>(iter: I) -> Result<Vec<I::Item>> {
     checkpoint(0)?;
     let iter = iter.into_iter();
     let mut output = Vec::with_capacity(iter.size_hint().0);
-    for value in iter {
-        checkpoint(1)?;
+    let mut error = None;
+    for value in (IterControllato {
+        inner: iter,
+        error: &mut error,
+    }) {
         output.push(value);
+    }
+    if let Some(error) = error {
+        return Err(error);
     }
     Ok(output)
 }
@@ -353,17 +359,21 @@ impl From<Interruzione> for PlenoraError {
     }
 }
 
+const fn interruzione(error: &PlenoraError) -> Interruzione {
+    match error {
+        PlenoraError::Timeout(_) => Interruzione::Scaduta,
+        PlenoraError::Cancelled(_) => Interruzione::Annullata,
+        PlenoraError::ResourceLimit(_) => Interruzione::Conteggio,
+        _ => Interruzione::Interna,
+    }
+}
+
 /// Adatta il checkpoint comune agli enum dei kernel senza perdere la categoria.
 ///
 /// # Errors
 /// Scadenza, annullamento, overflow del conteggio o errore interno.
 pub fn checkpoint_tipizzato(visite: usize) -> std::result::Result<(), Interruzione> {
-    checkpoint(visite).map_err(|error| match error {
-        PlenoraError::Timeout(_) => Interruzione::Scaduta,
-        PlenoraError::Cancelled(_) => Interruzione::Annullata,
-        PlenoraError::ResourceLimit(_) => Interruzione::Conteggio,
-        _ => Interruzione::Interna,
-    })
+    checkpoint(visite).map_err(|error| interruzione(&error))
 }
 
 /// Controlla il consumo di un iteratore anche quando il consumatore ha
@@ -388,7 +398,7 @@ pub fn con_iter<I: IntoIterator, T>(
         error: &mut error,
     });
     if let Some(error) = error {
-        return Err(error);
+        return Err(interruzione(&error));
     }
     checkpoint_tipizzato(0)?;
     Ok(result)
@@ -398,7 +408,7 @@ pub fn con_iter<I: IntoIterator, T>(
 /// Il consumatore non puo' separarlo dal controllo finale dell'errore.
 pub struct IterControllato<'a, I> {
     inner: I,
-    error: &'a mut Option<Interruzione>,
+    error: &'a mut Option<PlenoraError>,
 }
 
 impl<I: Iterator> Iterator for IterControllato<'_, I> {
@@ -408,7 +418,7 @@ impl<I: Iterator> Iterator for IterControllato<'_, I> {
             return None;
         }
         let value = self.inner.next()?;
-        match checkpoint_tipizzato(1) {
+        match checkpoint(1) {
             Ok(()) => Some(value),
             Err(error) => {
                 *self.error = Some(error);
@@ -621,10 +631,5 @@ pub fn ordina<T>(
     values: &mut [T],
     mut compare: impl FnMut(&T, &T) -> std::cmp::Ordering,
 ) -> std::result::Result<(), Interruzione> {
-    ordina_stabile(values, |a, b| Ok(compare(a, b))).map_err(|e| match e {
-        PlenoraError::Timeout(_) => Interruzione::Scaduta,
-        PlenoraError::Cancelled(_) => Interruzione::Annullata,
-        PlenoraError::ResourceLimit(_) => Interruzione::Conteggio,
-        _ => Interruzione::Interna,
-    })
+    ordina_stabile(values, |a, b| Ok(compare(a, b))).map_err(|error| interruzione(&error))
 }

@@ -690,6 +690,7 @@ pub fn aggregate(batch: &RecordBatch, config: &Aggregate) -> Result<RecordBatch>
     aggregate_con_limiti(batch, config, &crate::Limits::default())
 }
 
+crate::kernel_verificato! {
 /// [`aggregate`] con i limiti del chiamante.
 ///
 /// Il runner passa i suoi: il testo di `concat`,
@@ -701,12 +702,11 @@ pub fn aggregate(batch: &RecordBatch, config: &Aggregate) -> Result<RecordBatch>
 /// Come [`aggregate`], piu' `ResourceLimit` per un `concat` oltre
 /// `limits.max_string_bytes`.
 #[allow(clippy::too_many_lines)] // Le varianti condividono una passata di raggruppamento e i suoi invarianti.
-pub fn aggregate_con_limiti(
+pub fn aggregate_con_limiti, aggregate_con_limiti_verificato(
     batch: &RecordBatch,
     config: &Aggregate,
     limits: &crate::Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     let group_indices =
         plenora_core::avanzamento::con_iter(config.group_by.iter(), |visite_controllate| {
@@ -1075,6 +1075,8 @@ pub fn aggregate_con_limiti(
         }
     }
     Ok(result)
+
+}
 }
 
 #[cfg(test)]

@@ -628,13 +628,18 @@ fn verifica_footer(file: &mut File, tetto: u64) -> Result<()> {
     use std::io::{Read, Seek, SeekFrom};
     let mut coda = [0_u8; 8];
     if file.seek(SeekFrom::End(-8)).is_ok() && file.read_exact(&mut coda).is_ok() {
-        let [a, b, c, d, ..] = coda;
-        let dichiarati = u64::from(u32::from_le_bytes([a, b, c, d]));
-        if dichiarati > tetto {
-            return Err(oltre_il_limite("footer Parquet (byte)", dichiarati, tetto));
-        }
+        verifica_coda(coda, tetto)?;
     }
     // Un file più corto di 8 byte lo rifiuta `parquet`.
+    Ok(())
+}
+
+fn verifica_coda(coda: [u8; 8], tetto: u64) -> Result<()> {
+    let [a, b, c, d, ..] = coda;
+    let dichiarati = u64::from(u32::from_le_bytes([a, b, c, d]));
+    if dichiarati > tetto {
+        return Err(oltre_il_limite("footer Parquet (byte)", dichiarati, tetto));
+    }
     Ok(())
 }
 
@@ -673,6 +678,37 @@ fn verifica_righe(metadati: &ParquetMetaData) -> Result<usize> {
 pub fn leggi(percorso: &Path, residuo: u64, limiti: &LimitiLettura) -> Result<RecordBatch> {
     let mut file = File::open(percorso)?;
     verifica_footer(&mut file, limiti.metadati_entro(residuo))?;
+    leggi_verificato(file, residuo, limiti)
+}
+
+/// Legge Parquet da un `ChunkReader`, inclusi File e Bytes, condividendo
+/// contratto, budget e conversione con [`leggi`].
+///
+/// # Errors
+/// Gli stessi rifiuti di [`leggi`], senza apertura del file.
+pub fn leggi_reader<R: parquet::file::reader::ChunkReader + 'static>(
+    file: R,
+    residuo: u64,
+    limiti: &LimitiLettura,
+) -> Result<RecordBatch> {
+    use std::io::Read;
+    let mut coda = [0_u8; 8];
+    let letta = file
+        .len()
+        .checked_sub(8)
+        .and_then(|start| file.get_read(start).ok())
+        .is_some_and(|mut tail| tail.read_exact(&mut coda).is_ok());
+    if letta {
+        verifica_coda(coda, limiti.metadati_entro(residuo))?;
+    }
+    leggi_verificato(file, residuo, limiti)
+}
+
+fn leggi_verificato<R: parquet::file::reader::ChunkReader + 'static>(
+    file: R,
+    residuo: u64,
+    limiti: &LimitiLettura,
+) -> Result<RecordBatch> {
     let budget_footer = budget_del_footer(residuo, limiti);
     // Il footer prima, per rifiutare un tipo logico non qualificato prima
     // che la conversione dello schema lo trasformi in un altro tipo.

@@ -77,6 +77,7 @@ impl AssertCardinality {
     }
 }
 
+crate::kernel_verificato! {
 /// Batch invariato se il numero di righe rispetta il contratto dichiarato.
 ///
 /// Nessuna diagnostica per riga: il difetto e' della tabella, non di una
@@ -87,8 +88,7 @@ impl AssertCardinality {
 /// - `InvalidPlan`: le regole di [`AssertCardinality::verifica_parametri`];
 ///   righe diverse da `exact_rows`, oppure fuori dall'intervallo
 ///   `min_rows`/`max_rows`.
-pub fn assert_cardinality(batch: &RecordBatch, config: &AssertCardinality) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn assert_cardinality, assert_cardinality_verificato(batch: &RecordBatch, config: &AssertCardinality) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
     let valid = config.exact_rows.map_or_else(
@@ -106,6 +106,8 @@ pub fn assert_cardinality(batch: &RecordBatch, config: &AssertCardinality) -> Re
             batch.num_rows()
         )))
     }
+
+}
 }
 
 /// Config di `table.assert_metadata`.
@@ -127,6 +129,7 @@ const fn default_true() -> bool {
     true
 }
 
+crate::kernel_verificato! {
 /// Batch invariato se i metadati dello schema contengono tutte le coppie
 /// `expected` (con gli stessi valori).
 ///
@@ -137,8 +140,7 @@ const fn default_true() -> bool {
 ///
 /// - `Schema`: chiave attesa assente o con valore diverso; con
 ///   `allow_extra = false`, anche numero di metadati diverso da `expected`.
-pub fn assert_metadata(batch: &RecordBatch, config: &AssertMetadata) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn assert_metadata, assert_metadata_verificato(batch: &RecordBatch, config: &AssertMetadata) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     let schema = batch.schema();
     let metadata = schema.metadata();
@@ -153,6 +155,8 @@ pub fn assert_metadata(batch: &RecordBatch, config: &AssertMetadata) -> Result<R
         ));
     }
     Ok(batch.clone())
+
+}
 }
 
 /// Config di `table.assert_foreign_key`.
@@ -632,6 +636,7 @@ fn senza_int64() -> PlenoraError {
     PlenoraError::Internal("indice di chiavi Int64 su un lato senza colonna Int64".into())
 }
 
+crate::kernel_verificato! {
 /// Batch sinistro invariato se ogni chiave sinistra e' referenziata nella
 /// tabella destra.
 ///
@@ -653,14 +658,12 @@ fn senza_int64() -> PlenoraError {
 ///   `limits.max_governed_memory_bytes`, o traboccamento del suo contatore;
 /// - `Internal`: invarianti interne violate (indice nativo Int64 senza la
 ///   colonna, contatori delle diagnostiche).
-pub fn assert_foreign_key(
+pub fn assert_foreign_key, assert_foreign_key_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     config: &ForeignKey,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     let left_indices = key_indices(left, &config.left_keys)?;
@@ -714,6 +717,8 @@ pub fn assert_foreign_key(
         "righe non conformi; consultare row_diagnostics",
     )?;
     Ok(left.clone())
+
+}
 }
 
 /// Config di `table.reconcile`.
@@ -797,6 +802,7 @@ fn as_u64(value: usize) -> Result<u64> {
     u64::try_from(value).map_err(|_| PlenoraError::ResourceLimit("conteggio oltre u64".into()))
 }
 
+crate::kernel_verificato! {
 /// Resoconto di riconciliazione fra due tabelle, in cinque metriche.
 ///
 /// Un batch di cinque righe `metric` (`Utf8`) / `value` (`UInt64`), in
@@ -822,14 +828,12 @@ fn as_u64(value: usize) -> Result<u64> {
 /// - `Internal`: invarianti interne violate;
 /// - `DataMapping` (`arrow error`): errore Arrow nella costruzione del batch
 ///   di output.
-pub fn reconcile(
+pub fn reconcile, reconcile_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     config: &Reconcile,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     let left_indices = key_indices(left, &config.left_keys)?;
@@ -906,6 +910,8 @@ pub fn reconcile(
             Arc::new(UInt64Array::from(values)),
         ],
     )?)
+
+}
 }
 
 // ---------------------------------------------------------------------------
@@ -1527,6 +1533,7 @@ fn aggiungi_nome(elenco: &mut String, vuoto: &mut bool, nome: &str) {
     *vuoto = false;
 }
 
+crate::kernel_verificato! {
 /// Valida le righe contro un set di regole dichiarative.
 ///
 /// NON fallisce mai sui dati: `annotate` aggiunge `_valid` (Boolean, false
@@ -1550,8 +1557,7 @@ fn aggiungi_nome(elenco: &mut String, vuoto: &mut bool, nome: &str) {
 /// - `DataMapping` (`arrow error`): errore Arrow nella costruzione
 ///   dell'output.
 #[allow(clippy::too_many_lines)] // Guardie cooperative nei rami del dispatch.
-pub fn validate_rules(batch: &RecordBatch, config: &ValidateRules) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn validate_rules, validate_rules_verificato(batch: &RecordBatch, config: &ValidateRules) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     let rules = compile_rules(batch, config)?;
     let colonne = plenora_core::avanzamento::con_iter(rules.iter(), |visite_controllate| {
@@ -1652,6 +1658,8 @@ pub fn validate_rules(batch: &RecordBatch, config: &ValidateRules) -> Result<Rec
             )?)
         }
     }
+
+}
 }
 
 #[deny(clippy::disallowed_methods)]

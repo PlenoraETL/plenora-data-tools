@@ -95,6 +95,37 @@ pub fn batch_with_rows(
     )?)
 }
 
+/// Accesso tipizzato a una colonna gia' indicizzata dal chiamante.
+/// Un tipo diverso restituisce `None`; l'errore di dominio resta al chiamante.
+///
+/// # Panics
+/// Come `RecordBatch::column`, se l'indice non appartiene al batch.
+#[must_use]
+pub fn colonna_tipizzata<T: arrow::array::Array + 'static>(
+    batch: &arrow::array::RecordBatch,
+    index: usize,
+) -> Option<&T> {
+    batch.column(index).as_any().downcast_ref::<T>()
+}
+
+/// Sostituisce una colonna conservando le altre e lo schema gia' preparato.
+///
+/// # Errors
+/// Gli stessi rifiuti di [`batch_with_rows`].
+///
+/// # Panics
+/// Se l'indice non appartiene al batch, come l'accesso alla colonna originale.
+pub fn batch_con_colonna(
+    batch: &arrow::array::RecordBatch,
+    schema: std::sync::Arc<arrow::schema::Schema>,
+    index: usize,
+    column: arrow::array::ArrayRef,
+) -> Result<arrow::array::RecordBatch> {
+    let mut columns = batch.columns().to_vec();
+    columns[index] = column;
+    batch_with_rows(schema, columns, batch.num_rows())
+}
+
 /// Errore comune dei costruttori senza panico: il tipo non ammette array.
 fn tipo_senza_array() -> PlenoraError {
     PlenoraError::Schema("schema Arrow non valido: un tipo non ammette nessun array".to_owned())

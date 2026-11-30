@@ -353,6 +353,31 @@ pub fn analyze_geo_contract(
     plan_crs: Option<&ResolvedCrs>,
     fields: &mut FieldAllocator,
 ) -> Result<DataContract> {
+    prepare_geo_contract(op, inputs, config, plan_crs, fields).map(|prepared| prepared.contract)
+}
+
+/// Risultato della preparazione geo: contratto, selezione e config senza selettori.
+/// Gli operandi conservano le identita verificate prima dell'analisi.
+#[derive(Debug)]
+pub struct PreparedGeoContract {
+    pub contract: DataContract,
+    pub operands: Vec<Option<plenora_core::contract::GeometryColumnContract>>,
+    pub config: Value,
+    pub sjoin: Option<crate::sjoin::PreparedSJoin>,
+}
+
+/// Prepara il contratto e conserva la selezione per l'esecuzione e gli effetti.
+///
+/// # Errors
+/// Gli stessi errori, nello stesso ordine, di [`analyze_geo_contract`].
+#[allow(clippy::too_many_lines)] // Ordine unico delle verifiche e del dispatch geo.
+pub fn prepare_geo_contract(
+    op: &str,
+    inputs: &[DataContract],
+    config: &Value,
+    plan_crs: Option<&ResolvedCrs>,
+    fields: &mut FieldAllocator,
+) -> Result<PreparedGeoContract> {
     let descriptor = find_operation(op).ok_or_else(|| {
         PlenoraError::Unsupported(format!("operazione `{op}` assente dal catalogo"))
     })?;
@@ -390,11 +415,11 @@ pub fn analyze_geo_contract(
             input.field_ids.insert(field.name().clone(), id);
         }
     }
-    let selected_ids: Vec<_> = resolve_operands(descriptor, &owned_inputs, config)?
-        .0
+    let (selected, kernel_config) = resolve_operands(descriptor, &owned_inputs, config)?;
+    let selected: Vec<_> = selected.into_iter().map(Option::<&_>::cloned).collect();
+    let selected_ids = selected
         .iter()
-        .map(|geometry| geometry.map(|g| g.field_id))
-        .collect();
+        .map(|geometry| geometry.as_ref().map(|g| g.field_id));
     for (input, selected) in owned_inputs.iter_mut().zip(selected_ids) {
         // Solo l'operando puo' essere riscritto; le secondarie passano invariate.
         if selected.is_some_and(|id| {
@@ -409,7 +434,7 @@ pub fn analyze_geo_contract(
         }
     }
     let inputs = owned_inputs.as_slice();
-    let (operands, kernel_config) = resolve_operands(descriptor, inputs, config)?;
+    let operands: Vec<_> = selected.iter().map(Option::as_ref).collect();
     let config = &kernel_config;
     for (input, geometry) in inputs.iter().zip(&operands) {
         if let Some(geometry) = geometry {
@@ -419,6 +444,7 @@ pub fn analyze_geo_contract(
     // I produttori sono unari: l'arieta' e' gia' verificata sopra. Il
     // rifiuto dell'N-aria resta prima del controllo sul numero di input,
     // quindi qui l'arieta' e' solo 1 o 2.
+    let mut sjoin = None;
     let output = match (descriptor.id, expected_arity) {
         ("geo.from_coords", _) => {
             // Il messaggio nomina l'operazione richiesta.
@@ -446,7 +472,7 @@ pub fn analyze_geo_contract(
             let op = descriptor.id;
             producers::analyze_reproject(op, &inputs[0], operand(&operands, 0)?, config, fields)
         }
-        (_, 2) => analyze_binary(descriptor, inputs, &operands, config, fields),
+        (_, 2) => analyze_binary(descriptor, inputs, &operands, config, fields, &mut sjoin),
         _ => analyze_unary(
             descriptor,
             &inputs[0],
@@ -458,7 +484,13 @@ pub fn analyze_geo_contract(
     // Il contratto e' l'unica fonte delle identita' sopravvissute.
     fields.bind_contract(&output);
     output.validate()?;
-    senza_precisione_ereditata(output, descriptor, &operands)
+    let contract = senza_precisione_ereditata(output, descriptor, &operands)?;
+    Ok(PreparedGeoContract {
+        contract,
+        operands: selected,
+        config: kernel_config,
+        sjoin,
+    })
 }
 
 /// Applica la politica alle colonne secondo il ruolo risolto nell'analisi.

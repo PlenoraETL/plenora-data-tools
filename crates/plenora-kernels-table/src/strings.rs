@@ -87,6 +87,7 @@ impl StringPad {
     }
 }
 
+crate::kernel_verificato! {
 /// Allunga i valori a `width` code point con `fill_char` (`table.string_pad`).
 ///
 /// I valori gia' lunghi almeno `width` restano invariati (nessun
@@ -102,8 +103,7 @@ impl StringPad {
 /// - `Schema`: colonna assente o non `Utf8`;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn string_pad(batch: &RecordBatch, config: &StringPad, limits: &Limits) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn string_pad, string_pad_verificato(batch: &RecordBatch, config: &StringPad, limits: &Limits) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     let output_name = config.output_column.as_deref().unwrap_or(&config.column);
     validate_output_name(output_name)?;
@@ -153,6 +153,8 @@ pub fn string_pad(batch: &RecordBatch, config: &StringPad, limits: &Limits) -> R
         true,
         Arc::new(StringArray::from(output)),
     )
+
+}
 }
 
 /// Config di `table.string_length`.
@@ -166,6 +168,7 @@ pub struct StringLength {
     pub output_column: Option<String>,
 }
 
+crate::kernel_verificato! {
 /// Colonna `Int64` con la lunghezza dei valori in code point
 /// (`table.string_length`); null -> null.
 ///
@@ -176,8 +179,7 @@ pub struct StringLength {
 /// - `Schema`: colonna assente o non `Utf8`;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn string_length(batch: &RecordBatch, config: &StringLength) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn string_length, string_length_verificato(batch: &RecordBatch, config: &StringLength) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     let output_name = config
         .output_column
@@ -207,6 +209,8 @@ pub fn string_length(batch: &RecordBatch, config: &StringLength) -> Result<Recor
         true,
         Arc::new(Int64Array::from(values?)),
     )
+
+}
 }
 
 /// Config di `table.string_extract`.
@@ -273,6 +277,7 @@ pub fn verifica_gruppi_con_nome(config: &StringExtract, regex: &Regex) -> Result
     Ok(())
 }
 
+crate::kernel_verificato! {
 /// Estrazione regex dalla colonna (`table.string_extract`).
 ///
 /// Gruppi con nome -> una colonna per gruppo, dal primo match; altrimenti
@@ -295,12 +300,11 @@ pub fn verifica_gruppi_con_nome(config: &StringExtract, regex: &Regex) -> Result
 // Tre forme di output (gruppi nominati, gruppo singolo, extract_all) su una
 // sola passata di righe: sequenza lineare di casi, lunga per costruzione.
 #[allow(clippy::too_many_lines)]
-pub fn string_extract(
+pub fn string_extract, string_extract_verificato(
     batch: &RecordBatch,
     config: &StringExtract,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     if config.pattern.len() > limits.max_regex_bytes {
         return Err(PlenoraError::InvalidPlan(
@@ -420,6 +424,8 @@ pub fn string_extract(
         true,
         Arc::new(builder.finish()),
     )
+
+}
 }
 
 /// Regola di `table.text_normalize` (una sola per passo).
@@ -545,6 +551,7 @@ fn normalize_into(value: &str, operation: &NormalizeOperation, out: &mut String)
     }
 }
 
+crate::kernel_verificato! {
 /// Normalizza le colonne di testo secondo `config.operations`
 /// (`table.text_normalize`).
 ///
@@ -559,12 +566,11 @@ fn normalize_into(value: &str, operation: &NormalizeOperation, out: &mut String)
 /// - `Schema`: colonna assente o non `Utf8`;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn text_normalize(
+pub fn text_normalize, text_normalize_verificato(
     batch: &RecordBatch,
     config: &TextNormalize,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     if config.columns.is_empty() {
         return Err(PlenoraError::InvalidPlan(
@@ -609,6 +615,8 @@ pub fn text_normalize(
         )?;
     }
     Ok(result)
+
+}
 }
 
 #[deny(clippy::disallowed_methods)]

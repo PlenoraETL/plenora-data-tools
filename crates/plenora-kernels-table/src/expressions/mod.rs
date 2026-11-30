@@ -15,6 +15,8 @@
 //! - [`static_type`]: tipo statico dell'AST ricavato dal solo SCHEMA,
 //!   sorgente unica per il kernel e per l'analizzatore del contratto.
 
+pub(crate) use interpreter::expression_con_effetti_verificato;
+
 mod fast;
 mod interpreter;
 mod scalar;

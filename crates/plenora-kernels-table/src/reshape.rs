@@ -217,6 +217,7 @@ impl Melt {
     }
 }
 
+crate::kernel_verificato! {
 /// `table.melt`: porta le `value_columns` da larghe a lunghe.
 ///
 /// L'uscita ha le colonne id, `var_name` (nome della colonna valore) e
@@ -244,8 +245,7 @@ impl Melt {
 // Pipeline lineare wide->long: lunga per costruzione, spezzarla peggiora la
 // leggibilita'.
 #[allow(clippy::too_many_lines)]
-pub fn melt(batch: &RecordBatch, config: &Melt, limits: &Limits) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn melt, melt_verificato(batch: &RecordBatch, config: &Melt, limits: &Limits) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     let id_indices =
         plenora_core::avanzamento::con_iter(config.id_columns.iter(), |visite_controllate| {
@@ -500,6 +500,8 @@ pub fn melt(batch: &RecordBatch, config: &Melt, limits: &Limits) -> Result<Recor
         Arc::new(crate::geometry_provenance::unary(&batch.schema(), fields)?),
         columns,
     )?)
+
+}
 }
 
 /// Aggregazione di una cella di `table.pivot` (in JSON in minuscolo). Le
@@ -945,6 +947,7 @@ fn colonna_pivot(
     })
 }
 
+crate::kernel_verificato! {
 /// `table.pivot`: una riga per chiave di `index_col`, una colonna per valore
 /// distinto di `pivot_col` (nel suo testo), celle aggregate con `aggr_func`.
 ///
@@ -981,8 +984,7 @@ fn colonna_pivot(
 // Pipeline lineare: lunga per costruzione, spezzarla peggiora la
 // leggibilita'.
 #[allow(clippy::too_many_lines)]
-pub fn pivot(batch: &RecordBatch, config: &Pivot, limits: &Limits) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn pivot, pivot_verificato(batch: &RecordBatch, config: &Pivot, limits: &Limits) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     let index_names = config.nomi_indice();
     let index_indices =
@@ -1241,6 +1243,8 @@ pub fn pivot(batch: &RecordBatch, config: &Pivot, limits: &Limits) -> Result<Rec
         columns,
         ordine.len(),
     )
+
+}
 }
 
 /// Config di `table.transpose`. Campi sconosciuti rifiutati.
@@ -1281,6 +1285,7 @@ impl Transpose {
     }
 }
 
+crate::kernel_verificato! {
 /// `table.transpose`: le colonne dati diventano righe, le righe colonne.
 ///
 /// La prima colonna elenca i nomi delle colonne dati; con `id_column` i nomi
@@ -1304,8 +1309,7 @@ impl Transpose {
 // Pipeline lineare: lunga per costruzione, spezzarla peggiora la
 // leggibilita'.
 #[allow(clippy::too_many_lines)]
-pub fn transpose(batch: &RecordBatch, config: &Transpose, limits: &Limits) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn transpose, transpose_verificato(batch: &RecordBatch, config: &Transpose, limits: &Limits) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_nomi()?;
     let id_index = config
@@ -1453,6 +1457,8 @@ pub fn transpose(batch: &RecordBatch, config: &Transpose, limits: &Limits) -> Re
         columns,
         data_indices.len(),
     )
+
+}
 }
 
 /// Che cosa fa `table.explode` con una lista vuota o nulla (in JSON
@@ -1544,6 +1550,7 @@ fn select_rows_except(
     batch_with_rows(schema, columns, rows.len())
 }
 
+crate::kernel_verificato! {
 /// `table.explode`: una riga per elemento di una colonna `List` (come
 /// `explode` di pandas), le altre colonne ripetute; righe in ordine
 /// d'ingresso, elementi in ordine di lista.
@@ -1561,8 +1568,7 @@ fn select_rows_except(
 /// - `ResourceLimit`: righe di output oltre `max_rows`, indice elemento o
 ///   riga oltre `u32`;
 /// - `InvalidPlan`: nome di output non valido, `empty_policy=drop`.
-pub fn explode(batch: &RecordBatch, config: &Explode, limits: &Limits) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn explode, explode_verificato(batch: &RecordBatch, config: &Explode, limits: &Limits) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     if matches!(config.empty_policy, EmptyListPolicy::Drop) {
         return Err(PlenoraError::InvalidPlan(
@@ -1571,10 +1577,7 @@ pub fn explode(batch: &RecordBatch, config: &Explode, limits: &Limits) -> Result
     }
     let index = column_index(batch, &config.column)?;
     crate::require_non_geometry(batch.schema().field(index))?;
-    let list = batch
-        .column(index)
-        .as_any()
-        .downcast_ref::<ListArray>()
+    let list = plenora_core::colonna_tipizzata::<ListArray>(batch, index)
         .ok_or_else(|| PlenoraError::Schema("explode richiede una colonna List".into()))?;
     let output_name = config.output_column.as_deref().unwrap_or(&config.column);
     validate_output_name(output_name)?;
@@ -1622,6 +1625,8 @@ pub fn explode(batch: &RecordBatch, config: &Explode, limits: &Limits) -> Result
         None,
     )?;
     replace_or_append(&repeated, output_name, list.value_type(), true, output)
+
+}
 }
 
 /// Config di `table.unnest`. Campi sconosciuti rifiutati.
@@ -1642,6 +1647,7 @@ const fn default_true() -> bool {
     true
 }
 
+crate::kernel_verificato! {
 /// `table.unnest`: una colonna per campo di una colonna `Struct`, in coda,
 /// con nome `prefix` + nome del campo.
 ///
@@ -1656,15 +1662,11 @@ const fn default_true() -> bool {
 /// - `ResourceLimit`: colonne di output oltre `max_columns`, righe oltre
 ///   `u32::MAX`;
 /// - `InvalidPlan`: nome di colonna figlia non valido.
-pub fn unnest(batch: &RecordBatch, config: &Unnest, limits: &Limits) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn unnest, unnest_verificato(batch: &RecordBatch, config: &Unnest, limits: &Limits) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     let index = column_index(batch, &config.column)?;
     crate::require_non_geometry(batch.schema().field(index))?;
-    let structure = batch
-        .column(index)
-        .as_any()
-        .downcast_ref::<StructArray>()
+    let structure = plenora_core::colonna_tipizzata::<StructArray>(batch, index)
         .ok_or_else(|| PlenoraError::Schema("unnest richiede una colonna Struct".into()))?;
     let projected_columns = batch
         .num_columns()
@@ -1729,6 +1731,8 @@ pub fn unnest(batch: &RecordBatch, config: &Unnest, limits: &Limits) -> Result<R
         columns,
         batch.num_rows(),
     )
+
+}
 }
 
 /// Config di `table.table_diff`. Campi sconosciuti rifiutati.
@@ -2078,6 +2082,7 @@ fn diff_values(left: &ArrayRef, right: &ArrayRef, rows: &[DiffRow]) -> Result<Ar
     )?)
 }
 
+crate::kernel_verificato! {
 /// `table.table_diff`: confronto tra una versione vecchia (`left`) e una
 /// nuova (`right`) allineate sulle chiavi: stati
 /// ADDED/DELETED/MODIFIED/UNCHANGED.
@@ -2099,14 +2104,12 @@ fn diff_values(left: &ArrayRef, right: &ArrayRef, rows: &[DiffRow]) -> Result<Ar
 ///   identici tra i due lati su una stessa colonna, una cella che non si
 ///   converte in testo, metadati di schema in conflitto fra i due lati.
 #[allow(clippy::too_many_lines)] // Le fasi del diff restano vicine per essere verificabili.
-pub fn table_diff(
+pub fn table_diff, table_diff_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     config: &TableDiff,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
+) -> Result<RecordBatch>; [left, right] {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     if config.left_keys.is_empty() || config.left_keys.len() != config.right_keys.len() {
@@ -2392,6 +2395,8 @@ pub fn table_diff(
         metadata,
     )?;
     Ok(RecordBatch::try_new(Arc::new(schema), columns)?)
+
+}
 }
 
 #[deny(clippy::disallowed_methods)]

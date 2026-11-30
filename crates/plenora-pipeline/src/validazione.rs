@@ -32,7 +32,7 @@ use plenora_core::contract::{DataContract, FieldAllocator};
 use plenora_core::crs::{resolve_crs, ResolvedCrs};
 use plenora_core::limits::{Limits, PlanLimits};
 use plenora_core::{PlenoraError, Result};
-use plenora_kernels_geo::analyze::analyze_geo_contract;
+use plenora_kernels_geo::analyze::prepare_geo_contract;
 use plenora_kernels_table::analyze::analyze_prepared_contract;
 
 use crate::budget::{costo_di, CostoOperazione};
@@ -676,6 +676,7 @@ impl Pipeline {
                 }
                 _ => None,
             };
+            let mut operandi_geo = Vec::new();
             let (uscita, kernel, righe_previste) = if let Some(preparato) = preparato {
                 let uscita =
                     analyze_prepared_contract(&ingressi, &preparato, &mut campi, &limiti_kernel)
@@ -683,7 +684,7 @@ impl Pipeline {
                 verifica_ambiente(&preparato).map_err(|errore| nel_passo(&passo.out, errore))?;
                 (uscita, KernelPasso::Tabellare(preparato), 0)
             } else {
-                let uscita = analyze_geo_contract(
+                let mut preparazione = prepare_geo_contract(
                     descrittore.id,
                     &ingressi,
                     &passo.config,
@@ -691,15 +692,16 @@ impl Pipeline {
                     &mut campi,
                 )
                 .map_err(|errore| nel_passo(&passo.out, errore))?;
-                let geo = PassoGeo::prepara(
+                let geo = PassoGeo::prepara_risolto(
                     descrittore,
-                    &passo.config,
+                    &mut preparazione,
                     &ingressi,
-                    &uscita,
                     &limiti,
                     self.outputs.contains(&passo.out),
                 )
                 .map_err(|errore| nel_passo(&passo.out, errore))?;
+                let uscita = preparazione.contract;
+                operandi_geo = preparazione.operands;
                 let righe = PassoGeo::righe_previste(&uscita);
                 (uscita, KernelPasso::Geo(Box::new(geo)), righe)
             };
@@ -708,11 +710,7 @@ impl Pipeline {
             let uscita =
                 canonico(uscita, &mut campi).map_err(|errore| nel_passo(&passo.out, errore))?;
             let effects = if geo {
-                let (operands, _) = plenora_kernels_geo::analyze::resolve_operands(
-                    descrittore,
-                    &ingressi,
-                    &passo.config,
-                )?;
+                let operands: Vec<_> = operandi_geo.iter().map(Option::as_ref).collect();
                 policy::contract_column_effects(descrittore, &uscita, &operands)?
             } else {
                 policy::column_effects(descrittore, &uscita.schema, &[])?

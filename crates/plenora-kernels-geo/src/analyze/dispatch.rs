@@ -614,6 +614,7 @@ pub(in crate::analyze) fn analyze_binary(
     geometries: &[Option<&GeometryColumnContract>],
     config: &Value,
     allocator: &mut plenora_core::contract::FieldAllocator,
+    sjoin: &mut Option<crate::sjoin::PreparedSJoin>,
 ) -> Result<DataContract> {
     let op = descriptor.id;
     let left = &inputs[0];
@@ -697,7 +698,12 @@ pub(in crate::analyze) fn analyze_binary(
             ensure_name_free(op, &fields, RIGHT_INDEX_COLUMN)?;
             let is_left = parsed.join_type == super::config::SpatialJoinType::Left;
             fields.push(Field::new(RIGHT_INDEX_COLUMN, DataType::UInt64, is_left));
-            for (index, name) in crate::sjoin::right_fields(&left.schema, &right.schema, &parsed)? {
+            let selected = crate::sjoin::right_fields(&left.schema, &right.schema, &parsed)?;
+            *sjoin = Some(crate::sjoin::PreparedSJoin {
+                config: parsed,
+                right_indices: selected.iter().map(|(index, _)| *index).collect(),
+            });
+            for (index, name) in selected {
                 let source = right.schema.field(index);
                 fields.push(
                     source

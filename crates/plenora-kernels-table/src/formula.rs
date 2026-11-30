@@ -1020,6 +1020,7 @@ pub fn formula(batch: &RecordBatch, config: &Formula) -> Result<RecordBatch> {
     formula_con_effetti(batch, config, &crate::Limits::default()).map(|(uscita, _)| uscita)
 }
 
+crate::kernel_verificato! {
 /// Come [`formula`], con i limiti del chiamante e gli effetti.
 ///
 /// Gli effetti sono cio' che l'uscita non mostra: le righe in cui una
@@ -1037,12 +1038,11 @@ pub fn formula(batch: &RecordBatch, config: &Formula) -> Result<RecordBatch> {
 /// Come [`formula`], piu': `InvalidPlan` per `on_division_by_zero` scritto
 /// in una formula senza `/`; `ResourceLimit` per un testo concatenato oltre
 /// `limits.max_string_bytes`; `Internal` se il conteggio trabocca.
-pub fn formula_con_effetti(
+pub fn formula_con_effetti, formula_con_effetti_verificato(
     batch: &RecordBatch,
     config: &Formula,
     limits: &crate::Limits,
-) -> Result<(RecordBatch, crate::EffettiKernel)> {
-    plenora_core::valida_arrow::batch(batch)?;
+) -> Result<(RecordBatch, crate::EffettiKernel)>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     let expression = parse(&config.formula)?;
     verifica_divisione(config, &expression)?;
@@ -1062,6 +1062,8 @@ pub fn formula_con_effetti(
     }
     let uscita = formula_generic(batch, config, &expression, kind, &mut esecuzione)?;
     Ok((uscita, esecuzione.effetti))
+
+}
 }
 
 /// Come [`formula_generic`] col tipo ricavato dallo schema: usato dai

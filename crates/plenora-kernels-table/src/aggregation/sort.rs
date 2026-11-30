@@ -134,6 +134,7 @@ fn comparator_after_prevalidation() -> PlenoraError {
     )
 }
 
+crate::kernel_verificato! {
 /// `table.sort`: batch ordinato per `config.columns`.
 ///
 /// Confronto sul valore nativo di ogni tipo ([`super::compare_cells_typed`]):
@@ -152,10 +153,11 @@ fn comparator_after_prevalidation() -> PlenoraError {
 /// - `ResourceLimit`: indice di riga oltre `u32::MAX` (`select_rows`);
 /// - `Internal`: un confronto fallito dopo la prevalidazione (invariante
 ///   nostra).
-pub fn sort(batch: &RecordBatch, config: &Sort) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn sort, sort_verificato(batch: &RecordBatch, config: &Sort) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
-    select_rows(batch, &sort_permutation(batch, config)?)
+    select_rows(batch, &sort_permutation_verificato(batch, config)?)
+
+}
 }
 
 /// Permutazione stabile di `sort`: l'i-esimo elemento e' l'indice, in
@@ -168,8 +170,10 @@ pub fn sort(batch: &RecordBatch, config: &Sort) -> Result<RecordBatch> {
     clippy::items_after_statements,
     reason = "La guardia Arrow precede gli item locali e ogni uso dei dati"
 )]
-pub fn sort_permutation(batch: &RecordBatch, config: &Sort) -> Result<Vec<usize>> {
-    plenora_core::valida_arrow::batch(batch)?;
+fn sort_permutation_verificato(batch: &RecordBatch, config: &Sort) -> Result<Vec<usize>> {
+    if batch.num_columns() > 0 {
+        plenora_core::avanzamento::checkpoint(0)?;
+    }
     // Sotto soglia il merge sort parallelo di rayon non ripaga l'overhead;
     // entrambi i percorsi sono stabili, quindi la permutazione e' identica.
     const PARALLEL_THRESHOLD: usize = 32_768;
@@ -274,6 +278,7 @@ impl TopN {
     }
 }
 
+crate::kernel_verificato! {
 /// `table.top_n`: le prime `n` righe secondo l'ordinamento di [`sort`].
 ///
 /// Output identico a `sort` (con `ascending = !descending`) seguito dalle
@@ -294,8 +299,7 @@ impl TopN {
 /// - `DataMapping` (`arrow error: …`): errore Arrow in `select_rows`;
 /// - `ResourceLimit`: indice di riga oltre `u32::MAX` (`select_rows`);
 /// - `Internal`: un confronto fallito dopo la prevalidazione.
-pub fn top_n(batch: &RecordBatch, config: &TopN) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn top_n, top_n_verificato(batch: &RecordBatch, config: &TopN) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
     let indices =
@@ -370,6 +374,8 @@ pub fn top_n(batch: &RecordBatch, config: &TopN) -> Result<RecordBatch> {
         return Err(comparator_after_prevalidation());
     }
     select_rows(batch, &rows)
+
+}
 }
 
 /// Quale occorrenza di una chiave ripetuta tengono `table.distinct` e
@@ -402,6 +408,7 @@ pub struct Distinct {
     pub keep: Keep,
 }
 
+crate::kernel_verificato! {
 /// `table.distinct`: righe distinte sulle colonne di `subset` (vuoto: tutte
 /// le colonne), scelte secondo `keep`.
 ///
@@ -422,8 +429,7 @@ pub struct Distinct {
     clippy::items_after_statements,
     reason = "La guardia Arrow precede gli item locali e ogni uso dei dati"
 )]
-pub fn distinct(batch: &RecordBatch, config: &Distinct) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn distinct, distinct_verificato(batch: &RecordBatch, config: &Distinct) -> Result<RecordBatch>; [batch] {
     struct KeyStats {
         first: usize,
         last: usize,
@@ -474,6 +480,8 @@ pub fn distinct(batch: &RecordBatch, config: &Distinct) -> Result<RecordBatch> {
     })?;
     plenora_core::avanzamento::ordina(&mut rows, Ord::cmp)?;
     select_rows(batch, &rows)
+
+}
 }
 
 /// Config di `table.dedup_advanced`. Campi sconosciuti rifiutati.
@@ -513,6 +521,7 @@ pub fn verifica_verso_dedup(config: &DedupAdvanced) -> Result<()> {
     Ok(())
 }
 
+crate::kernel_verificato! {
 /// `table.dedup_advanced`: [`distinct`] dopo un [`sort`] stabile su
 /// `order_column`.
 ///
@@ -525,8 +534,7 @@ pub fn verifica_verso_dedup(config: &DedupAdvanced) -> Result<()> {
 /// - `InvalidPlan`: `ascending` senza `order_column`
 ///   ([`verifica_verso_dedup`]); `keep` e' [`Keep::False`];
 /// - gli errori di [`sort`] (se c'e' `order_column`) e di [`distinct`].
-pub fn dedup_advanced(batch: &RecordBatch, config: &DedupAdvanced) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn dedup_advanced, dedup_advanced_verificato(batch: &RecordBatch, config: &DedupAdvanced) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     verifica_verso_dedup(config)?;
     let ordered = if let Some(column) = &config.order_column {
@@ -555,4 +563,6 @@ pub fn dedup_advanced(batch: &RecordBatch, config: &DedupAdvanced) -> Result<Rec
             },
         },
     )
+
+}
 }

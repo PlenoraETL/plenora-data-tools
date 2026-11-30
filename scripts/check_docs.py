@@ -17,6 +17,7 @@ Uso:
 from __future__ import annotations
 
 import ast
+from functools import cache
 import re
 import sys
 import tomllib
@@ -116,18 +117,22 @@ def outside_fences(text: str) -> list[str]:
     return lines
 
 
-def headings(path: Path) -> list[str]:
+def read_source(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def headings(path: Path, read=read_source) -> list[str]:
     return [
         match.group(2)
-        for line in outside_fences(path.read_text(encoding="utf-8"))
+        for line in outside_fences(read(path))
         if (match := HEADING.match(line))
     ]
 
 
-def anchors(path: Path) -> set[str]:
+def anchors(path: Path, read=read_source) -> set[str]:
     counts: dict[str, int] = {}
     found: set[str] = set()
-    for heading in headings(path):
+    for heading in headings(path, read):
         base = github_slug(heading)
         occurrence = counts.get(base, 0)
         counts[base] = occurrence + 1
@@ -156,12 +161,12 @@ def link_targets(text: str) -> list[str]:
     return targets
 
 
-def validate_links(root: Path, documents: list[Path]) -> list[Violation]:
+def validate_links(root: Path, documents: list[Path], read=read_source) -> list[Violation]:
     violations: list[Violation] = []
     cache: dict[Path, set[str]] = {}
     for path in documents:
         context = reading_context(root, path)
-        for raw in link_targets(path.read_text(encoding="utf-8")):
+        for raw in link_targets(read(path)):
             target = raw.strip().strip("<>")
             if target.startswith(("http://", "https://", "mailto:")):
                 continue
@@ -173,7 +178,9 @@ def validate_links(root: Path, documents: list[Path]) -> list[Violation]:
                 violations.append(Violation(path, f"link locale inesistente: {raw}"))
                 continue
             if separator and anchor and destination.suffix.lower() == ".md":
-                known = cache.setdefault(destination, anchors(destination))
+                if destination not in cache:
+                    cache[destination] = anchors(destination, read)
+                known = cache[destination]
                 if destination == root / 'docs/operazioni.md':
                     known = known | {p.stem.replace('.', '') for p in (root / 'docs/schede').glob('*.md')}
                 if unquote(anchor).lower() not in known:
@@ -181,10 +188,10 @@ def validate_links(root: Path, documents: list[Path]) -> list[Violation]:
     return violations
 
 
-def validate_commands(root: Path, documents: list[Path]) -> list[Violation]:
+def validate_commands(root: Path, documents: list[Path], read=read_source) -> list[Violation]:
     violations: list[Violation] = []
     for path in documents:
-        text = path.read_text(encoding="utf-8")
+        text = read(path)
         for command_path in PYTHON_COMMAND.findall(text):
             normalized = command_path.replace("\\", "/")
             if not (root / normalized).is_file():
@@ -194,12 +201,12 @@ def validate_commands(root: Path, documents: list[Path]) -> list[Violation]:
     return violations
 
 
-def validate_python_examples(documents: list[Path]) -> list[Violation]:
+def validate_python_examples(documents: list[Path], read=read_source) -> list[Violation]:
     """Ogni esempio Python deve essere almeno sintatticamente eseguibile."""
 
     violations: list[Violation] = []
     for path in documents:
-        text = path.read_text(encoding="utf-8")
+        text = read(path)
         for position, source in enumerate(PYTHON_FENCE.findall(text), start=1):
             try:
                 compile(
@@ -215,13 +222,13 @@ def validate_python_examples(documents: list[Path]) -> list[Violation]:
     return violations
 
 
-def validate_encoding(documents: list[Path]) -> list[Violation]:
+def validate_encoding(documents: list[Path], read=read_source) -> list[Violation]:
     """Niente testo UTF-8 decodificato due volte nei documenti."""
 
     return [
         Violation(path, f"doppia codifica UTF-8: {run}")
         for path in documents
-        for run in check_comments.double_encoded(path.read_text(encoding="utf-8"))
+        for run in check_comments.double_encoded(read(path))
     ]
 
 
@@ -240,18 +247,18 @@ def normalized_title(text: str) -> str:
     return " ".join(text.split()).rstrip(".:").lower()
 
 
-def labels(path: Path) -> set[str]:
+def labels(path: Path, read=read_source) -> set[str]:
     """Titoli ed etichette in grassetto di un documento, normalizzati."""
 
     found: set[str] = set()
-    for line in outside_fences(path.read_text(encoding="utf-8")):
+    for line in outside_fences(read(path)):
         if match := HEADING.match(line):
             found.add(normalized_title(match.group(2)))
         found.update(normalized_title(label) for label in BOLD_LABEL.findall(line))
     return found
 
 
-def validate_code_references(root: Path) -> list[Violation]:
+def validate_code_references(root: Path, read=read_source) -> list[Violation]:
     """I rimandi dei commenti a una guida nominano un titolo che c'è.
 
     Un rimando può abbreviare il titolo («Precisione delle operazioni
@@ -262,7 +269,7 @@ def validate_code_references(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     cache: dict[Path, set[str]] = {}
     for path in sorted(check_comments.source_files(root)):
-        source = path.read_text(encoding="utf-8")
+        source = read(path)
         comments = list(check_comments.comments_for(path, source))
         # I commenti consecutivi formano una frase: un rimando può andare a
         # capo. Il resto del marcatore (`!` di `//!`, `/` di `///`) si toglie.
@@ -275,7 +282,9 @@ def validate_code_references(root: Path) -> list[Violation]:
             if not document.is_file():
                 violations.append(Violation(path, f"rimanda a un documento assente: {name}"))
                 continue
-            known = cache.setdefault(document, labels(document))
+            if document not in cache:
+                cache[document] = labels(document, read)
+            known = cache[document]
             title = normalized_title(match.group("title"))
             if not any(label.startswith(title) for label in known):
                 violations.append(
@@ -289,21 +298,22 @@ def validate_code_references(root: Path) -> list[Violation]:
 
 
 def scan(root: Path = ROOT) -> tuple[int, list[Violation]]:
+    read = cache(read_source)
     documents = markdown_documents(root)
     violations: list[Violation] = []
     for path in documents:
         try:
-            text = path.read_text(encoding="utf-8")
+            text = read(path)
         except (OSError, UnicodeDecodeError) as exc:
             violations.append(Violation(path, f"documento illeggibile: {exc}"))
             continue
         if sum(line.lstrip().startswith("```") for line in text.split("\n")) % 2:
             violations.append(Violation(path, "blocco di codice non chiuso"))
-    violations += validate_links(root, documents)
-    violations += validate_commands(root, documents)
-    violations += validate_python_examples(documents)
-    violations += validate_encoding(documents)
-    violations += validate_code_references(root)
+    violations += validate_links(root, documents, read)
+    violations += validate_commands(root, documents, read)
+    violations += validate_python_examples(documents, read)
+    violations += validate_encoding(documents, read)
+    violations += validate_code_references(root, read)
     return len(documents), violations
 
 

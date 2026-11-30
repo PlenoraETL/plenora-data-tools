@@ -24,6 +24,7 @@ import io
 import re
 import tokenize
 from dataclasses import dataclass
+from rust_syntax import comments as rust_comments
 from pathlib import Path
 from typing import Iterable, Iterator
 
@@ -139,7 +140,6 @@ _CP1252_RUN = re.compile(
 _UTF8_SEQUENCE = re.compile(
     rb"[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}"
 )
-_RUST_CHAR = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]{1,6}\}|.)|[^\\'\n])'")
 
 
 def double_encoded(text: str) -> list[str]:
@@ -198,76 +198,9 @@ def _python_comments(source: str) -> Iterator[Comment]:
 
 
 def _c_like_comments(source: str) -> Iterator[Comment]:
-    """Estrae commenti lineari e a blocco, ignorando stringhe e caratteri.
-
-    Riconosce le stringhe ordinarie, le raw string Rust e i letterali di
-    carattere (`'"'`): senza questi ultimi un apice doppio fra apici
-    singoli aprirebbe una stringa che non esiste.
-    """
-
-    index = 0
-    line = 1
-    length = len(source)
-    while index < length:
-        raw = re.match(r"(?:br|rb|r)(?P<hashes>#{0,255})\"", source[index : index + 260])
-        if raw and (index == 0 or not (source[index - 1].isalnum() or source[index - 1] == "_")):
-            delimiter = '"' + raw.group("hashes")
-            start = index + raw.end()
-            end = source.find(delimiter, start)
-            if end < 0:
-                return
-            segment = source[index : end + len(delimiter)]
-            line += segment.count("\n")
-            index = end + len(delimiter)
-            continue
-        if source[index] == "'":
-            char = _RUST_CHAR.match(source, index)
-            index = char.end() if char else index + 1
-            continue
-        if source[index] == '"':
-            index += 1
-            while index < length:
-                if source[index] == "\\":
-                    if index + 1 < length and source[index + 1] == "\n":
-                        line += 1
-                    index += 2
-                    continue
-                if source[index] == '"':
-                    index += 1
-                    break
-                if source[index] == "\n":
-                    line += 1
-                index += 1
-            continue
-        if source.startswith("//", index):
-            start_line = line
-            end = source.find("\n", index + 2)
-            if end < 0:
-                end = length
-            yield Comment(start_line, source[index + 2 : end].strip())
-            index = end
-            continue
-        if source.startswith("/*", index):
-            start_line = line
-            start = index + 2
-            index = start
-            depth = 1
-            while index < length and depth:
-                if source.startswith("/*", index):
-                    depth += 1
-                    index += 2
-                elif source.startswith("*/", index):
-                    depth -= 1
-                    index += 2
-                else:
-                    if source[index] == "\n":
-                        line += 1
-                    index += 1
-            yield Comment(start_line, source[start : max(start, index - 2)].strip())
-            continue
-        if source[index] == "\n":
-            line += 1
-        index += 1
+    """Adatta il lexer comune al risultato pubblico della guardia."""
+    for line, text in rust_comments(source):
+        yield Comment(line, text)
 
 
 @dataclass(frozen=True)

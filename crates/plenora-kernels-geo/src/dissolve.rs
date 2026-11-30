@@ -63,7 +63,7 @@ pub fn dissolve_by_fields(
         .get(geometry_index)
         .and_then(|column| column.as_any().downcast_ref::<BinaryArray>())
         .ok_or_else(|| PlenoraError::Schema("dissolve: geometria WKB assente".into()))?;
-    let decoded = crate::arrow_adapter::map_nullable(cells, |cell| {
+    let mut decoded = crate::arrow_adapter::map_nullable(cells, |cell| {
         crate::arrow_adapter::decode_geometry_cell(cell).map(Some)
     })?;
     let mut output = Vec::with_capacity(groups.len());
@@ -73,8 +73,8 @@ pub fn dissolve_by_fields(
         let mut geometries: Vec<Geometry<f64>> = Vec::new();
         for &row in rows {
             plenora_core::avanzamento::checkpoint(1)?;
-            if let Some(geometry) = &decoded[row] {
-                geometries.push(geometry.clone());
+            if let Some(geometry) = decoded[row].take() {
+                geometries.push(geometry);
             }
         }
         let dissolved = if geometries.is_empty() {
@@ -110,14 +110,8 @@ pub fn dissolve_by_fields(
     }
     if !config.aggregations.is_empty() {
         let name = nome_gruppo(&batch.schema(), &config.aggregations);
-        let aggregate_keys = vec![name.clone()];
-        let mut fields: Vec<Field> = batch
-            .schema()
-            .fields()
-            .iter()
-            .map(|f| f.as_ref().clone())
-            .collect();
-        fields.push(Field::new(&name, DataType::UInt64, false));
+        let mut fields = batch.schema().fields().to_vec();
+        fields.push(Arc::new(Field::new(&name, DataType::UInt64, false)));
         let mut values = batch.columns().to_vec();
         let mut ids = vec![0_u64; batch.num_rows()];
         for (index, rows) in groups.iter().enumerate() {
@@ -140,7 +134,7 @@ pub fn dissolve_by_fields(
         let attributes = plenora_kernels_table::aggregation::aggregate_con_limiti(
             &source,
             &Aggregate {
-                group_by: aggregate_keys.clone(),
+                group_by: vec![name.clone()],
                 aggregations: config.aggregations.clone(),
             },
             limits,
@@ -148,7 +142,7 @@ pub fn dissolve_by_fields(
         let attributes = plenora_kernels_table::aggregation::sort(
             &attributes,
             &plenora_kernels_table::aggregation::Sort {
-                columns: aggregate_keys.clone(),
+                columns: vec![name],
                 ascending: true,
             },
         )?;
@@ -176,13 +170,7 @@ pub fn dissolve_by_fields(
                 "dissolve: gruppi tabellari discordanti".into(),
             ));
         }
-        columns.extend(
-            attributes
-                .columns()
-                .iter()
-                .skip(aggregate_keys.len())
-                .cloned(),
-        );
+        columns.extend(attributes.columns().iter().skip(1).cloned());
     }
     Ok((columns, groups.len()))
 }

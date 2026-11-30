@@ -62,6 +62,7 @@ impl DropColumns {
     }
 }
 
+crate::kernel_verificato! {
 /// Batch senza le colonne elencate in `config` (`table.drop_columns`).
 ///
 /// Le colonne rimaste restano nell'ordine d'ingresso, con i metadati di
@@ -75,8 +76,7 @@ impl DropColumns {
 ///   (`columns` vuoto, un nome ripetuto); un nome assente non toglie niente;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn drop_columns(batch: &RecordBatch, config: &DropColumns) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn drop_columns, drop_columns_verificato(batch: &RecordBatch, config: &DropColumns) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
     let removed: HashSet<&str> =
@@ -96,6 +96,8 @@ pub fn drop_columns(batch: &RecordBatch, config: &DropColumns) -> Result<RecordB
     // La cardinalita' la dichiara il costruttore condiviso, non una copia
     // locale che potrebbe divergere.
     crate::batch_with_rows(schema, columns, batch.num_rows())
+
+}
 }
 
 /// Config di `table.select_columns`.
@@ -107,6 +109,7 @@ pub struct SelectColumns {
     pub columns: Vec<String>,
 }
 
+crate::kernel_verificato! {
 /// Batch con le sole colonne elencate, nell'ordine dato
 /// (`table.select_columns`).
 ///
@@ -119,8 +122,7 @@ pub struct SelectColumns {
 /// - `Schema`: colonna non trovata nello schema;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn select_columns(batch: &RecordBatch, config: &SelectColumns) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn select_columns, select_columns_verificato(batch: &RecordBatch, config: &SelectColumns) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     crate::require_unique_names(&batch.schema())?;
     if config.columns.is_empty() {
@@ -152,6 +154,8 @@ pub fn select_columns(batch: &RecordBatch, config: &SelectColumns) -> Result<Rec
         columns,
         batch.num_rows(),
     )
+
+}
 }
 
 // ---------------------------------------------------------------------------
@@ -438,6 +442,7 @@ pub fn check_align_default(value: &Value, align_type: AlignType) -> Result<()> {
     align_default_column(value, align_type, 1).map(|_| ())
 }
 
+crate::kernel_verificato! {
 /// Allinea lo schema dell'ingresso all'elenco dichiarato
 /// (`table.align_schema`).
 ///
@@ -456,8 +461,7 @@ pub fn check_align_default(value: &Value, align_type: AlignType) -> Result<()> {
 ///   precisione/scala `Decimal128` (guardie interne, non attese);
 /// - `Internal`: colonna costruita con un tipo diverso da quello dichiarato
 ///   (guardia interna).
-pub fn align_schema(batch: &RecordBatch, config: &AlignSchema) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn align_schema, align_schema_verificato(batch: &RecordBatch, config: &AlignSchema) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     crate::require_unique_names(&batch.schema())?;
     if config.columns.is_empty() {
@@ -519,6 +523,8 @@ pub fn align_schema(batch: &RecordBatch, config: &AlignSchema) -> Result<RecordB
         columns,
         batch.num_rows(),
     )
+
+}
 }
 
 /// Una rinomina di `table.rename`.
@@ -589,6 +595,7 @@ impl Rename {
     }
 }
 
+crate::kernel_verificato! {
 /// Rinomina le colonne secondo `renames` (`table.rename`).
 ///
 /// I nomi non mappati restano; le rinomine valgono insieme, quindi due nomi
@@ -602,8 +609,7 @@ impl Rename {
 /// - `Schema`: la rinomina produce un nome duplicato;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn rename(batch: &RecordBatch, config: &Rename) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn rename, rename_verificato(batch: &RecordBatch, config: &Rename) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
     let mapping: HashMap<&str, &str> =
@@ -643,6 +649,8 @@ pub fn rename(batch: &RecordBatch, config: &Rename) -> Result<RecordBatch> {
     // Righe DICHIARATE: la lista di colonne deriva dall'input e puo'
     // essere vuota (batch a zero colonne, legittimi in Arrow).
     crate::batch_with_rows(Arc::new(schema), batch.columns().to_vec(), batch.num_rows())
+
+}
 }
 
 /// Config di `table.reorder_columns`.
@@ -690,6 +698,7 @@ impl ReorderColumns {
     }
 }
 
+crate::kernel_verificato! {
 /// Riordina le colonne del batch (`table.reorder_columns`).
 ///
 /// Prima quelle elencate in `columns`, nell'ordine dato, poi le restanti
@@ -704,8 +713,7 @@ impl ReorderColumns {
 /// - `Schema`: colonna non trovata nello schema;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn reorder_columns(batch: &RecordBatch, config: &ReorderColumns) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn reorder_columns, reorder_columns_verificato(batch: &RecordBatch, config: &ReorderColumns) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     crate::require_unique_names(&batch.schema())?;
     let schema = batch.schema();
@@ -753,6 +761,8 @@ pub fn reorder_columns(batch: &RecordBatch, config: &ReorderColumns) -> Result<R
         columns,
         batch.num_rows(),
     )
+
+}
 }
 
 /// Config di `table.concat_columns`.
@@ -806,6 +816,7 @@ const fn default_true() -> bool {
     true
 }
 
+crate::kernel_verificato! {
 /// Concatena le colonne `Utf8` elencate nella colonna `output_column`
 /// (`table.concat_columns`).
 ///
@@ -824,12 +835,11 @@ const fn default_true() -> bool {
 /// - `Schema`: colonna assente o non `Utf8` ([`utf8_column`]);
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna di [`replace_or_append`], non attesa).
-pub fn concat_columns(
+pub fn concat_columns, concat_columns_verificato(
     batch: &RecordBatch,
     config: &ConcatColumns,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     if config.columns.is_empty() {
         return Err(PlenoraError::InvalidPlan(
@@ -884,6 +894,8 @@ pub fn concat_columns(
         true,
         Arc::new(StringArray::from(output)),
     )
+
+}
 }
 
 /// Config di `table.split_column`.
@@ -946,6 +958,7 @@ impl SplitColumn {
     }
 }
 
+crate::kernel_verificato! {
 /// Divide la colonna `Utf8` `column` sul `delimiter` nelle `new_columns`
 /// (`table.split_column`).
 ///
@@ -965,12 +978,11 @@ impl SplitColumn {
 ///   ([`utf8_column`]);
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna di [`replace_or_append`], non attesa).
-pub fn split_column(
+pub fn split_column, split_column_verificato(
     batch: &RecordBatch,
     config: &SplitColumn,
     limits: &Limits,
-) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     if config.delimitatore().is_empty() {
         return Err(PlenoraError::InvalidPlan("delimiter vuoto".into()));
@@ -1049,6 +1061,8 @@ pub fn split_column(
         )?;
     }
     Ok(result)
+
+}
 }
 
 #[deny(clippy::disallowed_methods)]

@@ -615,6 +615,7 @@ pub fn expression(batch: &RecordBatch, config: &ExpressionTransform) -> Result<R
     expression_con_effetti(batch, config, &crate::Limits::default()).map(|(uscita, _)| uscita)
 }
 
+crate::kernel_verificato! {
 /// Come [`expression`], con i limiti del chiamante e gli effetti.
 ///
 /// Gli effetti sono cio' che l'uscita non mostra: le righe in cui una
@@ -634,12 +635,11 @@ pub fn expression(batch: &RecordBatch, config: &ExpressionTransform) -> Result<R
 /// divisioni, letterali oltre i limiti); `ResourceLimit` per un testo
 /// calcolato oltre `limits.max_string_bytes` o un pattern calcolato oltre
 /// `limits.max_regex_bytes`; `Internal` se il conteggio trabocca.
-pub fn expression_con_effetti(
+pub fn expression_con_effetti, expression_con_effetti_verificato(
     batch: &RecordBatch,
     config: &ExpressionTransform,
     limits: &crate::Limits,
-) -> Result<(RecordBatch, crate::EffettiKernel)> {
-    plenora_core::valida_arrow::batch(batch)?;
+) -> Result<(RecordBatch, crate::EffettiKernel)>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri(limits)?;
     // Tipo dallo SCHEMA, mai dai valori (vedi il doc sopra).
@@ -660,6 +660,8 @@ pub fn expression_con_effetti(
         expression_generic_kind(batch, config, kind, &ctx, &mut effetti)?
     };
     Ok((uscita, effetti))
+
+}
 }
 
 /// Tipo della colonna prodotta, dal solo schema del batch.

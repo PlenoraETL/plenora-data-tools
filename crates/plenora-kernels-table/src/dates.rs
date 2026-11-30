@@ -507,6 +507,7 @@ pub fn verifica_politiche(
     Ok(())
 }
 
+crate::kernel_verificato! {
 /// Riformatta la colonna `column` da `input_format` a `output_format`
 /// nella colonna `output_column`.
 ///
@@ -529,8 +530,7 @@ pub fn verifica_politiche(
 /// - `Schema`: colonna assente (come `column_index`) o valore non
 ///   convertibile in testo (come `scalar_as_string`); gli errori di
 ///   `replace_or_append`.
-pub fn date_format(batch: &RecordBatch, config: &DateFormat) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn date_format, date_format_verificato(batch: &RecordBatch, config: &DateFormat) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     verifica_politiche(config.invalid.as_ref(), None)?;
     let uscita = FormatoUscita::senza_fuso(&config.output_format)?;
@@ -572,6 +572,8 @@ pub fn date_format(batch: &RecordBatch, config: &DateFormat) -> Result<RecordBat
         true,
         Arc::new(StringArray::from(values)),
     )
+
+}
 }
 
 /// Unita' di `amount` in `table.date_add`.
@@ -679,6 +681,7 @@ pub fn verifica_amount(amount: i64, unit: &DateUnit) -> Result<()> {
     Ok(())
 }
 
+crate::kernel_verificato! {
 /// Somma `amount` unita' (`unit`) ai valori della colonna `column`,
 /// riscritti con `output_format` nella colonna `output_column`.
 ///
@@ -700,8 +703,7 @@ pub fn verifica_amount(amount: i64, unit: &DateUnit) -> Result<()> {
 /// - `Schema`: colonna assente (come `column_index`) o valore non
 ///   convertibile in testo (come `scalar_as_string`); gli errori di
 ///   `replace_or_append`.
-pub fn date_add(batch: &RecordBatch, config: &DateAdd) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn date_add, date_add_verificato(batch: &RecordBatch, config: &DateAdd) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     verifica_politiche(config.invalid.as_ref(), None)?;
     let uscita = FormatoUscita::senza_fuso(&config.output_format)?;
@@ -775,6 +777,8 @@ pub fn date_add(batch: &RecordBatch, config: &DateAdd) -> Result<RecordBatch> {
         true,
         Arc::new(StringArray::from(values)),
     )
+
+}
 }
 
 /// Unita' della differenza di `table.date_diff` (durate fisse).
@@ -834,6 +838,7 @@ fn diff_value(delta: TimeDelta, divisor: f64, _row: usize) -> Result<f64> {
         .ok_or_else(|| PlenoraError::InvalidPlan("date_diff: intervallo fuori scala".into()))
 }
 
+crate::kernel_verificato! {
 /// Differenza `end_column - start_column` in unita' frazionarie
 /// (`unit`), scritta come Float64 in `output_column`.
 ///
@@ -854,8 +859,7 @@ fn diff_value(delta: TimeDelta, divisor: f64, _row: usize) -> Result<f64> {
 /// - `Schema`: colonna assente (come `column_index`) o valore non
 ///   convertibile in testo (come `scalar_as_string`); gli errori di
 ///   `replace_or_append`.
-pub fn date_diff(batch: &RecordBatch, config: &DateDiff) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn date_diff, date_diff_verificato(batch: &RecordBatch, config: &DateDiff) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     verifica_politiche(config.invalid.as_ref(), None)?;
     let start_index = text_column_index(batch, &config.start_column)?;
@@ -921,6 +925,8 @@ pub fn date_diff(batch: &RecordBatch, config: &DateDiff) -> Result<RecordBatch> 
         true,
         Arc::new(Float64Array::from(values)),
     )
+
+}
 }
 
 /// Le due colonne di `date_diff` sono dello stesso genere.
@@ -1014,6 +1020,7 @@ pub struct TimezoneConvert {
     pub ambiguous: Option<AmbiguousPolicy>,
 }
 
+crate::kernel_verificato! {
 /// Converte la colonna `column` da `source_timezone` a
 /// `target_timezone`, riscritta con `output_format` nella colonna
 /// `output_column`.
@@ -1044,8 +1051,7 @@ pub struct TimezoneConvert {
 /// - `Schema`: colonna assente (come `column_index`) o valore non
 ///   convertibile in testo (come `scalar_as_string`); gli errori di
 ///   `replace_or_append`.
-pub fn timezone_convert(batch: &RecordBatch, config: &TimezoneConvert) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn timezone_convert, timezone_convert_verificato(batch: &RecordBatch, config: &TimezoneConvert) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     verifica_politiche(config.invalid.as_ref(), config.ambiguous.as_ref())?;
     let index = text_column_index(batch, &config.column)?;
@@ -1122,6 +1128,8 @@ pub fn timezone_convert(batch: &RecordBatch, config: &TimezoneConvert) -> Result
         true,
         Arc::new(StringArray::from(values)),
     )
+
+}
 }
 
 /// Con una colonna `Timestamp` con fuso il valore e' un istante in quel

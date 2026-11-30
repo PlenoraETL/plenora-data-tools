@@ -91,17 +91,16 @@ pub fn make_valid_batches(
                 .map(Some)
                 .map_err(PlenoraError::from)
         })?;
-        let mut columns = batch.columns().to_vec();
-        columns[geometry_index] = Arc::new(
-            repaired
-                .iter()
-                .map(|cell| cell.as_deref())
-                .collect::<BinaryArray>(),
-        );
-        output.push(plenora_core::batch_with_rows(
+        output.push(plenora_core::batch_con_colonna(
+            batch,
             output_schema.clone(),
-            columns,
-            batch.num_rows(),
+            geometry_index,
+            Arc::new(
+                repaired
+                    .iter()
+                    .map(Option::as_deref)
+                    .collect::<BinaryArray>(),
+            ),
         )?);
     }
     Ok(output)
@@ -149,9 +148,12 @@ pub fn make_valid_batches_con_mantieni(
             }
         }
         plenora_core::avanzamento::checkpoint(celle.len())?;
-        let mut columns = repaired.columns().to_vec();
-        columns[index] = Arc::new(filtrate.finish());
-        *repaired = plenora_core::batch_with_rows(repaired.schema(), columns, repaired.num_rows())?;
+        *repaired = plenora_core::batch_con_colonna(
+            repaired,
+            repaired.schema(),
+            index,
+            Arc::new(filtrate.finish()),
+        )?;
     }
     Ok((output, perse))
 }

@@ -74,13 +74,9 @@ pub fn batch_geometry_cells<'a>(
     geometry_column: &str,
 ) -> Result<&'a BinaryArray, PlenoraError> {
     plenora_core::valida_arrow::batch(batch)?;
-    batch
-        .column(geometry_index)
-        .as_any()
-        .downcast_ref::<BinaryArray>()
-        .ok_or_else(|| {
-            geometry_column_not_binary(geometry_column, batch.column(geometry_index).data_type())
-        })
+    plenora_core::colonna_tipizzata::<BinaryArray>(batch, geometry_index).ok_or_else(|| {
+        geometry_column_not_binary(geometry_column, batch.column(geometry_index).data_type())
+    })
 }
 
 /// Decodifica una cella WKB non-null: il limite per cella e' applicato prima

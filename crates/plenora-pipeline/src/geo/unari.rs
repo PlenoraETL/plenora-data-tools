@@ -1005,10 +1005,7 @@ fn da_wkt(
     on_error: OnWktError,
     crs: &ResolvedCrs,
 ) -> Result<ArrayRef> {
-    let valori = batch
-        .column(colonna)
-        .as_any()
-        .downcast_ref::<StringArray>()
+    let valori = plenora_core::colonna_tipizzata::<StringArray>(batch, colonna)
         .ok_or_else(|| PlenoraError::Internal(format!("{op}: colonna WKT non Utf8")))?;
     let nome = batch.schema().field(colonna).name().clone();
     let celle = extensions::from_wkt_column_named(valori, on_error, Some(&nome))?;

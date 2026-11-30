@@ -286,6 +286,7 @@ fn ranghi(
     Ok(uscita)
 }
 
+crate::kernel_verificato! {
 /// `table.rolling_window`: aggregazione mobile di `column`, riga per riga.
 ///
 /// Per ogni riga, l'aggregazione dei valori non nulli di `column` sulle
@@ -313,8 +314,7 @@ fn ranghi(
 ///   schema; testo non numerico in `column`; in piu' gli errori di `sort`,
 ///   `scalar_as_string` (partizioni) e `replace_or_append`.
 #[allow(clippy::too_many_lines)] // Riduzione per finestra con checkpoint espliciti.
-pub fn rolling_window(batch: &RecordBatch, config: &RollingWindow) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn rolling_window, rolling_window_verificato(batch: &RecordBatch, config: &RollingWindow) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
     if config.window == 0 || config.min_periods == 0 || config.min_periods > config.window {
@@ -426,6 +426,8 @@ pub fn rolling_window(batch: &RecordBatch, config: &RollingWindow) -> Result<Rec
         true,
         Arc::new(Float64Array::from(output)),
     )
+
+}
 }
 
 /// Funzione di `table.window_function` (in JSON in `snake_case`).
@@ -529,6 +531,7 @@ impl WindowFunction {
     }
 }
 
+crate::kernel_verificato! {
 #[allow(clippy::too_many_lines)] // Le varianti condividono partizioni, ordine e una sola passata d'uscita.
 /// `table.window_function`: funzione finestra (`rank`, `lag`, `ntile`, ...)
 /// su `column`, per partizione di `group_by`, nella colonna `output_column`.
@@ -561,8 +564,7 @@ impl WindowFunction {
 ///
 /// `cumcount` e `ntile` dipendono dalla posizione, ma il contratto numerico
 /// della colonna vale anche per loro.
-pub fn window_function(batch: &RecordBatch, config: &WindowFunction) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn window_function, window_function_verificato(batch: &RecordBatch, config: &WindowFunction) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_offset()?;
     if matches!(config.function, WindowKind::Ntile) {
@@ -719,6 +721,8 @@ pub fn window_function(batch: &RecordBatch, config: &WindowFunction) -> Result<R
         true,
         Arc::new(Float64Array::from(output)),
     )
+
+}
 }
 
 /// Il suffisso del nome d'uscita di default (`<column>_<suffisso>`).

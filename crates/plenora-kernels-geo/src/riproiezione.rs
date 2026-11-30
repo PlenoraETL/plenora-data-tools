@@ -818,17 +818,16 @@ pub fn reproject_batches(
             let uscita = riproietta_geometria(&geometria, &riproiettore, tolleranza)?;
             encode_geometry(&uscita).map(Some)
         })?;
-        let mut columns = batch.columns().to_vec();
-        columns[geometry_index] = Arc::new(
-            riproiettate
-                .iter()
-                .map(|cell| cell.as_deref())
-                .collect::<BinaryArray>(),
-        );
-        output.push(plenora_core::batch_with_rows(
+        output.push(plenora_core::batch_con_colonna(
+            batch,
             output_schema.clone(),
-            columns,
-            batch.num_rows(),
+            geometry_index,
+            Arc::new(
+                riproiettate
+                    .iter()
+                    .map(Option::as_deref)
+                    .collect::<BinaryArray>(),
+            ),
         )?);
     }
     Ok((output_schema, output))

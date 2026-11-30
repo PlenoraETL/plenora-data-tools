@@ -78,6 +78,7 @@ fn numero_di_riga(start: i64, position: usize) -> Result<i64> {
         .ok_or_else(|| PlenoraError::ResourceLimit("overflow row number".into()))
 }
 
+crate::kernel_verificato! {
 /// Colonna `Int64` non nullable con il numero progressivo di ogni riga
 /// nell'ordine d'ingresso, a partire da `config.start`
 /// (`table.add_row_number`).
@@ -95,8 +96,7 @@ fn numero_di_riga(start: i64, position: usize) -> Result<i64> {
 ///   che non si legge come testo;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn add_row_number(batch: &RecordBatch, config: &AddRowNumber) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn add_row_number, add_row_number_verificato(batch: &RecordBatch, config: &AddRowNumber) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
     if config.order_column.is_some() {
@@ -136,6 +136,8 @@ pub fn add_row_number(batch: &RecordBatch, config: &AddRowNumber) -> Result<Reco
         false,
         Arc::new(Int64Array::from(values)),
     )
+
+}
 }
 
 /// Parte estratta da `table.date_extract`, in una colonna `Int64`
@@ -310,6 +312,7 @@ pub fn verifica_date_extract_temporale(config: &DateExtract) -> Result<()> {
     Ok(())
 }
 
+crate::kernel_verificato! {
 /// Estrae le parti di data e ora richieste in colonne `Int64`
 /// `<prefix><parte>` (`table.date_extract`).
 ///
@@ -338,8 +341,7 @@ pub fn verifica_date_extract_temporale(config: &DateExtract) -> Result<()> {
 // Sequenza lineare, parsing poi estrazione: lunga per costruzione. I due
 // bracci del parser sono blocchi completi, troppo grandi per `map_or_else`.
 #[allow(clippy::too_many_lines, clippy::option_if_let_else)]
-pub fn date_extract(batch: &RecordBatch, config: &DateExtract) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn date_extract, date_extract_verificato(batch: &RecordBatch, config: &DateExtract) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     crate::dates::verifica_politiche(config.invalid.as_ref(), None)?;
     config.verifica_parti()?;
@@ -420,6 +422,8 @@ pub fn date_extract(batch: &RecordBatch, config: &DateExtract) -> Result<RecordB
             })??
         };
     scrivi_parti(batch, config, &nomi, &parsed)
+
+}
 }
 
 /// Le colonne delle parti, una per nome d'uscita.
@@ -493,6 +497,7 @@ impl Limit {
     }
 }
 
+crate::kernel_verificato! {
 /// Prime `n` righe dopo `offset` (`table.limit`).
 ///
 /// Schema e ordine invariati; l'uscita e' una finestra sull'ingresso
@@ -504,8 +509,7 @@ impl Limit {
 /// - `InvalidPlan`: `offset` senza effetto ([`Limit::verifica_parametri`]);
 /// - `ResourceLimit`: numero di righe non rappresentabile come `u64`,
 ///   `offset` o `n` non rappresentabili come `usize`.
-pub fn limit(batch: &RecordBatch, config: &Limit) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn limit, limit_verificato(batch: &RecordBatch, config: &Limit) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
     let rows = u64::try_from(batch.num_rows())
@@ -531,6 +535,8 @@ pub fn limit(batch: &RecordBatch, config: &Limit) -> Result<RecordBatch> {
         output.columns().to_vec(),
         output.num_rows(),
     )
+
+}
 }
 
 /// Config di `table.uuid_generator`.
@@ -545,6 +551,7 @@ fn default_uuid_name() -> String {
     "uuid".into()
 }
 
+crate::kernel_verificato! {
 /// Colonna `Utf8` non nullable con un UUID v4 casuale per riga, in forma
 /// minuscola con i trattini (`table.uuid_generator`). Non deterministica per
 /// contratto.
@@ -554,8 +561,7 @@ fn default_uuid_name() -> String {
 /// - `InvalidPlan`: nome della colonna d'uscita non valido;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn uuid_generator(batch: &RecordBatch, config: &UuidGenerator) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
+pub fn uuid_generator, uuid_generator_verificato(batch: &RecordBatch, config: &UuidGenerator) -> Result<RecordBatch>; [batch] {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
     let values = plenora_core::avanzamento::con_iter(0..batch.num_rows(), |visite_controllate| {
@@ -570,6 +576,8 @@ pub fn uuid_generator(batch: &RecordBatch, config: &UuidGenerator) -> Result<Rec
         false,
         Arc::new(StringArray::from(values)),
     )
+
+}
 }
 
 #[deny(clippy::disallowed_methods)]
