@@ -4,13 +4,12 @@
 use plenora_core::arrow::schema::{DataType, Field, Schema};
 use plenora_core::contract::{ContractProperties, DataContract, FieldAllocator, FieldId};
 use plenora_core::{PlenoraError, Result};
-use serde_json::Value;
 
 use super::helpers::{
     analyze_append, check_name_list, check_output_name, check_rows, check_text_len, con_op,
     contract_error, field_of, finish, map_row_count, produce, propagate_geometry, proven_sorted,
     require_key, require_key_field, require_keys, require_numeric, require_text_value_field,
-    sorted_only, typed,
+    sorted_only,
 };
 use crate::{aggregation, Limits};
 
@@ -49,11 +48,10 @@ fn require_sortable(op: &str, input: &DataContract, columns: &[String]) -> Resul
 pub(in crate::analyze) fn analyze_sort(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &aggregation::Sort,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: aggregation::Sort = typed(op, config)?;
     let input = &inputs[0];
     check_name_list(op, &config.columns, limits.max_columns, "columns", false)?;
     require_sortable(op, input, &config.columns)?;
@@ -75,11 +73,10 @@ pub(in crate::analyze) fn analyze_sort(
 pub(in crate::analyze) fn analyze_top_n(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &aggregation::TopN,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: aggregation::TopN = typed(op, config)?;
     con_op(op, config.verifica_parametri())?;
     let input = &inputs[0];
     check_name_list(op, &config.columns, limits.max_columns, "columns", false)?;
@@ -102,11 +99,10 @@ pub(in crate::analyze) fn analyze_top_n(
 pub(in crate::analyze) fn analyze_distinct(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &aggregation::Distinct,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: aggregation::Distinct = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
     check_name_list(op, &config.subset, limits.max_columns, "subset", true)?;
@@ -128,17 +124,16 @@ pub(in crate::analyze) fn analyze_distinct(
 pub(in crate::analyze) fn analyze_dedup_advanced(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &aggregation::DedupAdvanced,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: aggregation::DedupAdvanced = typed(op, config)?;
     let input = &inputs[0];
     if matches!(config.keep, aggregation::Keep::False) {
         return contract_error(op, "keep=false non supportato");
     }
     check_name_list(op, &config.subset, limits.max_columns, "subset", false)?;
-    con_op(op, aggregation::verifica_verso_dedup(&config))?;
+    con_op(op, aggregation::verifica_verso_dedup(config))?;
     require_keys(op, input, &config.subset)?;
     let sorted_by = if let Some(order_column) = &config.order_column {
         require_sortable(op, input, std::slice::from_ref(order_column))?;
@@ -181,11 +176,10 @@ fn check_aggregation_parameters(
 pub(in crate::analyze) fn analyze_aggregate(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &aggregation::Aggregate,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: aggregation::Aggregate = typed(op, config)?;
     let input = &inputs[0];
     if config.group_by.is_empty() {
         return contract_error(op, "aggregate richiede group_by");
@@ -317,11 +311,10 @@ pub(in crate::analyze) fn analyze_aggregate(
 pub(in crate::analyze) fn analyze_rolling_window(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &aggregation::RollingWindow,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: aggregation::RollingWindow = typed(op, config)?;
     let input = &inputs[0];
     con_op(op, config.verifica_parametri())?;
     if config.window == 0 || config.min_periods == 0 || config.min_periods > config.window {
@@ -357,7 +350,7 @@ pub(in crate::analyze) fn analyze_rolling_window(
     );
     let overwritten = input.schema.index_of(&config.output_column).is_ok();
     let sorted_by = if overwritten { None } else { sorted_by };
-    let mut output = analyze_append(input, fields, &[(config.output_column, tipo, true)])?;
+    let mut output = analyze_append(input, fields, &[(config.output_column.clone(), tipo, true)])?;
     output.properties = ContractProperties {
         sorted_by,
         row_count: input.properties.row_count.clone(),
@@ -368,11 +361,10 @@ pub(in crate::analyze) fn analyze_rolling_window(
 pub(in crate::analyze) fn analyze_window_function(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &aggregation::WindowFunction,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: aggregation::WindowFunction = typed(op, config)?;
     let input = &inputs[0];
     con_op(op, config.verifica_offset())?;
     match (&config.function, config.buckets) {

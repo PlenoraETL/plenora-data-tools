@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::helpers::{
     analyze_append, check_json_text, check_output_name, con_op, contract_error, field_of,
-    require_text_value_field, sorted_only, typed,
+    require_text_value_field, sorted_only,
 };
 use crate::{filtering, scalar_compare_supported, Limits, NumericBound};
 
@@ -100,11 +100,10 @@ fn require_ordered(op: &str, field: &Field) -> Result<()> {
 pub(in crate::analyze) fn analyze_filter(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &filtering::Filter,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: filtering::Filter = typed(op, config)?;
     let input = &inputs[0];
     let _ = (fields, limits);
     let field = field_of(op, input, &config.column)?;
@@ -122,11 +121,10 @@ pub(in crate::analyze) fn analyze_filter(
 pub(in crate::analyze) fn analyze_conditional(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &filtering::Conditional,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: filtering::Conditional = typed(op, config)?;
     let input = &inputs[0];
     let field = field_of(op, input, &config.column)?;
     // Senza condizioni ogni riga riceve il default: la config non esprime
@@ -183,6 +181,6 @@ pub(in crate::analyze) fn analyze_conditional(
     analyze_append(
         input,
         fields,
-        &[(config.output_column, data_type, nullable)],
+        &[(config.output_column.clone(), data_type, nullable)],
     )
 }

@@ -3,10 +3,9 @@
 use plenora_core::arrow::schema::DataType;
 use plenora_core::contract::{DataContract, FieldAllocator};
 use plenora_core::{PlenoraError, Result};
-use serde_json::Value;
 
 use super::helpers::{
-    analyze_append, check_output_name, con_op, contract_error, field_of, require_text_value, typed,
+    analyze_append, check_output_name, con_op, contract_error, field_of, require_text_value,
 };
 use crate::{dates, Limits};
 
@@ -92,11 +91,10 @@ pub(in crate::analyze) fn analyze_date_op(
 pub(in crate::analyze) fn analyze_date_format(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &dates::DateFormat,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: dates::DateFormat = typed(op, config)?;
     con_op(op, dates::verifica_politiche(config.invalid.as_ref(), None))?;
     check_input(
         op,
@@ -119,11 +117,10 @@ pub(in crate::analyze) fn analyze_date_format(
 pub(in crate::analyze) fn analyze_date_add(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &dates::DateAdd,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: dates::DateAdd = typed(op, config)?;
     con_op(op, dates::verifica_politiche(config.invalid.as_ref(), None))?;
     check_input(
         op,
@@ -147,11 +144,10 @@ pub(in crate::analyze) fn analyze_date_add(
 pub(in crate::analyze) fn analyze_date_diff(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &dates::DateDiff,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: dates::DateDiff = typed(op, config)?;
     con_op(op, dates::verifica_politiche(config.invalid.as_ref(), None))?;
     for column in [&config.start_column, &config.end_column] {
         plenora_core::avanzamento::checkpoint(1)?;
@@ -182,11 +178,10 @@ pub(in crate::analyze) fn analyze_date_diff(
 pub(in crate::analyze) fn analyze_timezone_convert(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &dates::TimezoneConvert,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: dates::TimezoneConvert = typed(op, config)?;
     con_op(
         op,
         dates::verifica_politiche(config.invalid.as_ref(), config.ambiguous.as_ref()),

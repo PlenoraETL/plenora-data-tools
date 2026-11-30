@@ -6,11 +6,10 @@ use std::collections::HashSet;
 use plenora_core::arrow::schema::DataType;
 use plenora_core::contract::{DataContract, FieldAllocator};
 use plenora_core::{PlenoraError, Result};
-use serde_json::Value;
 
 use super::helpers::{
     analyze_append, check_name_list, check_output_name, check_text_len, con_op, contract_error,
-    require_text_value, require_text_value_field, require_text_values, require_utf8, typed,
+    require_text_value, require_text_value_field, require_text_values, require_utf8,
 };
 use crate::{security, strings, Limits};
 
@@ -21,18 +20,21 @@ use crate::{security, strings, Limits};
 pub(in crate::analyze) fn analyze_string_pad(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &strings::StringPad,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: strings::StringPad = typed(op, config)?;
     let input = &inputs[0];
     require_utf8(op, input, &config.column)?;
     con_op(op, config.verifica_parametri())?;
     if config.width > limits.max_string_bytes {
         return contract_error(op, "width oltre il limite di byte");
     }
-    let name = config.output_column.unwrap_or(config.column);
+    let name = config
+        .output_column
+        .as_ref()
+        .unwrap_or(&config.column)
+        .clone();
     check_output_name(op, &name)?;
     analyze_append(input, fields, &[(name, DataType::Utf8, true)])
 }
@@ -40,14 +42,14 @@ pub(in crate::analyze) fn analyze_string_pad(
 pub(in crate::analyze) fn analyze_string_length(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &strings::StringLength,
     fields: &mut FieldAllocator,
 ) -> Result<DataContract> {
-    let config: strings::StringLength = typed(op, config)?;
     let input = &inputs[0];
     require_utf8(op, input, &config.column)?;
     let name = config
         .output_column
+        .clone()
         .unwrap_or_else(|| format!("{}_length", config.column));
     check_output_name(op, &name)?;
     analyze_append(input, fields, &[(name, DataType::Int64, true)])
@@ -56,11 +58,10 @@ pub(in crate::analyze) fn analyze_string_length(
 pub(in crate::analyze) fn analyze_string_extract(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &strings::StringExtract,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: strings::StringExtract = typed(op, config)?;
     let input = &inputs[0];
     require_utf8(op, input, &config.column)?;
     if config.pattern.is_empty() {
@@ -72,7 +73,7 @@ pub(in crate::analyze) fn analyze_string_extract(
     let pattern = regex::Regex::new(&config.pattern).map_err(|error| {
         PlenoraError::InvalidPlan(format!("{op}: {}", crate::motivo_regex_non_valida(&error)))
     })?;
-    con_op(op, strings::verifica_gruppi_con_nome(&config, &pattern))?;
+    con_op(op, strings::verifica_gruppi_con_nome(config, &pattern))?;
     let named: Vec<String> = pattern
         .capture_names()
         .flatten()
@@ -81,6 +82,7 @@ pub(in crate::analyze) fn analyze_string_extract(
     let produced: Vec<(String, DataType, bool)> = if named.is_empty() {
         let name = config
             .output_column
+            .clone()
             .unwrap_or_else(|| format!("{}_extracted", config.column));
         vec![(name, DataType::Utf8, true)]
     } else {
@@ -101,11 +103,10 @@ pub(in crate::analyze) fn analyze_string_extract(
 pub(in crate::analyze) fn analyze_text_normalize(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &strings::TextNormalize,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: strings::TextNormalize = typed(op, config)?;
     let input = &inputs[0];
     check_name_list(op, &config.columns, limits.max_columns, "columns", false)?;
     let mut produced = Vec::with_capacity(config.columns.len());
@@ -126,11 +127,10 @@ pub(in crate::analyze) fn analyze_text_normalize(
 pub(in crate::analyze) fn analyze_md5_hash(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &security::Md5Hash,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: security::Md5Hash = typed(op, config)?;
     let input = &inputs[0];
     check_output_name(op, &config.output_column)?;
     check_name_list(op, &config.columns, limits.max_columns, "columns", false)?;
@@ -151,18 +151,17 @@ pub(in crate::analyze) fn analyze_md5_hash(
     analyze_append(
         input,
         fields,
-        &[(config.output_column, DataType::Utf8, false)],
+        &[(config.output_column.clone(), DataType::Utf8, false)],
     )
 }
 
 pub(in crate::analyze) fn analyze_sha256_hash(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &security::Sha256Hash,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: security::Sha256Hash = typed(op, config)?;
     let input = &inputs[0];
     check_output_name(op, &config.output_column)?;
     // Il kernel accetta columns vuoto e scrive per ogni riga l'hash di
@@ -185,18 +184,17 @@ pub(in crate::analyze) fn analyze_sha256_hash(
     analyze_append(
         input,
         fields,
-        &[(config.output_column, DataType::Utf8, false)],
+        &[(config.output_column.clone(), DataType::Utf8, false)],
     )
 }
 
 pub(in crate::analyze) fn analyze_stable_fingerprint(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &security::StableFingerprint,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: security::StableFingerprint = typed(op, config)?;
     let input = &inputs[0];
     check_output_name(op, &config.output_column)?;
     check_name_list(op, &config.columns, limits.max_columns, "columns", true)?;
@@ -219,18 +217,17 @@ pub(in crate::analyze) fn analyze_stable_fingerprint(
     analyze_append(
         input,
         fields,
-        &[(config.output_column, DataType::Utf8, false)],
+        &[(config.output_column.clone(), DataType::Utf8, false)],
     )
 }
 
 pub(in crate::analyze) fn analyze_hmac_sha256(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &security::HmacSha256,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: security::HmacSha256 = typed(op, config)?;
     let input = &inputs[0];
     check_output_name(op, &config.output_column)?;
     if config.key_env.trim().is_empty() {
@@ -244,18 +241,17 @@ pub(in crate::analyze) fn analyze_hmac_sha256(
     analyze_append(
         input,
         fields,
-        &[(config.output_column, DataType::Utf8, nullable)],
+        &[(config.output_column.clone(), DataType::Utf8, nullable)],
     )
 }
 
 pub(in crate::analyze) fn analyze_mask_data(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &security::MaskData,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: security::MaskData = typed(op, config)?;
     let input = &inputs[0];
     if config.maskings.is_empty() {
         return contract_error(op, "maskings vuoto");

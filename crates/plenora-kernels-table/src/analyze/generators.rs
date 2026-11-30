@@ -4,12 +4,11 @@
 use plenora_core::arrow::schema::DataType;
 use plenora_core::contract::{DataContract, FieldAllocator};
 use plenora_core::{PlenoraError, Result};
-use serde_json::Value;
 
 use super::dates::check_format_text;
 use super::helpers::{
     analyze_append, check_output_name, check_rows, con_op, contract_error, field_of, require_key,
-    require_text_value, sorted_only, typed,
+    require_text_value, sorted_only,
 };
 use crate::{utility, Limits};
 
@@ -20,11 +19,10 @@ use crate::{utility, Limits};
 pub(in crate::analyze) fn analyze_add_row_number(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &utility::AddRowNumber,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: utility::AddRowNumber = typed(op, config)?;
     let input = &inputs[0];
     let _ = limits;
     check_output_name(op, &config.output_column)?;
@@ -34,40 +32,38 @@ pub(in crate::analyze) fn analyze_add_row_number(
             "order_column non supportato dal profilo streaming (deve essere nullo)",
         );
     }
-    con_op(op, utility::verifica_ascending(&config))?;
+    con_op(op, utility::verifica_ascending(config))?;
     if let Some(partition) = &config.partition_column {
         require_key(op, input, partition)?;
     }
     analyze_append(
         input,
         fields,
-        &[(config.output_column, DataType::Int64, false)],
+        &[(config.output_column.clone(), DataType::Int64, false)],
     )
 }
 
 pub(in crate::analyze) fn analyze_uuid_generator(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &utility::UuidGenerator,
     fields: &mut FieldAllocator,
 ) -> Result<DataContract> {
-    let config: utility::UuidGenerator = typed(op, config)?;
     check_output_name(op, &config.output_column)?;
     analyze_append(
         &inputs[0],
         fields,
-        &[(config.output_column, DataType::Utf8, false)],
+        &[(config.output_column.clone(), DataType::Utf8, false)],
     )
 }
 
 pub(in crate::analyze) fn analyze_date_extract(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &utility::DateExtract,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: utility::DateExtract = typed(op, config)?;
     con_op(
         op,
         crate::dates::verifica_politiche(config.invalid.as_ref(), None),
@@ -83,7 +79,7 @@ pub(in crate::analyze) fn analyze_date_extract(
             crate::temporale::verifica_tipo_temporale(campo.data_type(), &config.column)
                 .map_err(|errore| PlenoraError::InvalidPlan(errore.to_string())),
         )?;
-        con_op(op, utility::verifica_date_extract_temporale(&config))?;
+        con_op(op, utility::verifica_date_extract_temporale(config))?;
     } else {
         require_text_value(op, input, &config.column)?;
     }
@@ -95,7 +91,7 @@ pub(in crate::analyze) fn analyze_date_extract(
         )?;
     }
     // Nomi con la regola del kernel: validi e distinti.
-    let produced = con_op(op, utility::nomi_date_extract(&config))?
+    let produced = con_op(op, utility::nomi_date_extract(config))?
         .into_iter()
         .map(|name| (name, DataType::Int64, true))
         .collect::<Vec<_>>();
@@ -105,11 +101,10 @@ pub(in crate::analyze) fn analyze_date_extract(
 pub(in crate::analyze) fn analyze_limit(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &utility::Limit,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: utility::Limit = typed(op, config)?;
     con_op(op, config.verifica_parametri())?;
     let input = &inputs[0];
     let _ = fields;

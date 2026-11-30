@@ -7,9 +7,8 @@
 
 use plenora_core::contract::{DataContract, FieldAllocator};
 use plenora_core::{PlenoraError, Result};
-use serde_json::Value;
 
-use super::helpers::{analyze_append, check_output_name, con_op, field_of, typed};
+use super::helpers::{analyze_append, check_output_name, con_op, field_of};
 use crate::{expressions, formula, Limits};
 
 /// Numero massimo di nodi AST accettati nell'audit di `table.expression`
@@ -24,16 +23,15 @@ const MAX_EXPRESSION_NODES: usize = 4_096;
 pub(in crate::analyze) fn analyze_formula(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &formula::Formula,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: formula::Formula = typed(op, config)?;
     let input = &inputs[0];
-    formula::validate(&config, limits.max_string_bytes)
+    formula::validate(config, limits.max_string_bytes)
         .map_err(|error| PlenoraError::InvalidPlan(format!("{op}: {error}")))?;
     // La stessa classificazione che il kernel applica allo schema del batch.
-    let inferred = formula::infer_formula_type(&config, &|name| {
+    let inferred = formula::infer_formula_type(config, &|name| {
         let field = field_of(op, input, name)?;
         crate::require_non_geometry(field)?;
         formula::column_formula_type(field.data_type(), name)
@@ -42,20 +40,19 @@ pub(in crate::analyze) fn analyze_formula(
     analyze_append(
         input,
         fields,
-        &[(config.new_column, inferred.data_type(), true)],
+        &[(config.new_column.clone(), inferred.data_type(), true)],
     )
 }
 
 pub(in crate::analyze) fn analyze_expression(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &expressions::ExpressionTransform,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: expressions::ExpressionTransform = typed(op, config)?;
     let input = &inputs[0];
-    expressions::validate(&config, MAX_EXPRESSION_NODES)
+    expressions::validate(config, MAX_EXPRESSION_NODES)
         .map_err(|error| PlenoraError::InvalidPlan(format!("{op}: {error}")))?;
     // Le stesse regole del kernel: `on_division_by_zero` senza divisioni,
     // divisore letterale zero (prima l'analisi non lo vedeva e il piano
@@ -79,6 +76,6 @@ pub(in crate::analyze) fn analyze_expression(
     analyze_append(
         input,
         fields,
-        &[(config.output_column, kind.data_type(), true)],
+        &[(config.output_column.clone(), kind.data_type(), true)],
     )
 }

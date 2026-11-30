@@ -15,12 +15,11 @@ use plenora_core::contract::{
     PropertyScope,
 };
 use plenora_core::{PlenoraError, Result};
-use serde_json::Value;
 
 use super::filter::json_text;
 use super::helpers::{
     analyze_append, check_name_list, check_output_name, check_text_len, con_op, contract_error,
-    field_of, finish, require_key, require_numeric, require_utf8, typed,
+    field_of, finish, require_key, require_numeric, require_utf8,
 };
 use super::joins::check_text_key_pairs;
 use crate::{governance, quality, Limits};
@@ -32,11 +31,10 @@ use crate::{governance, quality, Limits};
 pub(in crate::analyze) fn analyze_assert_schema(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &quality::AssertSchema,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: quality::AssertSchema = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
     // Nessun campo atteso: l'asserzione non asserisce niente.
@@ -148,11 +146,10 @@ fn type_matches(actual: &DataType, expected: &DataType) -> bool {
 pub(in crate::analyze) fn analyze_assert_not_null(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &quality::AssertNotNull,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: quality::AssertNotNull = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
     check_name_list(op, &config.columns, limits.max_columns, "columns", false)?;
@@ -166,11 +163,10 @@ pub(in crate::analyze) fn analyze_assert_not_null(
 pub(in crate::analyze) fn analyze_assert_unique(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &quality::AssertUnique,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: quality::AssertUnique = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
     check_name_list(op, &config.columns, limits.max_columns, "columns", false)?;
@@ -184,11 +180,10 @@ pub(in crate::analyze) fn analyze_assert_unique(
 pub(in crate::analyze) fn analyze_assert_range(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &quality::AssertRange,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: quality::AssertRange = typed(op, config)?;
     let input = &inputs[0];
     let _ = (fields, limits);
     con_op(op, config.verifica_parametri())?;
@@ -199,11 +194,10 @@ pub(in crate::analyze) fn analyze_assert_range(
 pub(in crate::analyze) fn analyze_assert_regex(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &quality::AssertRegex,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: quality::AssertRegex = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
     if config.pattern.is_empty() {
@@ -220,11 +214,10 @@ pub(in crate::analyze) fn analyze_assert_regex(
 pub(in crate::analyze) fn analyze_coalesce(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &quality::Coalesce,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: quality::Coalesce = typed(op, config)?;
     let input = &inputs[0];
     check_output_name(op, &config.output_column)?;
     if config.columns.is_empty() {
@@ -271,11 +264,10 @@ pub(in crate::analyze) fn analyze_coalesce(
 pub(in crate::analyze) fn analyze_assert_cardinality(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &governance::AssertCardinality,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: governance::AssertCardinality = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
     con_op(op, config.verifica_parametri())?;
@@ -314,11 +306,10 @@ pub(in crate::analyze) fn analyze_assert_cardinality(
 pub(in crate::analyze) fn analyze_assert_metadata(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &governance::AssertMetadata,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: governance::AssertMetadata = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
     if config.expected.is_empty() || config.expected.len() > limits.max_columns {
@@ -378,11 +369,10 @@ pub(in crate::analyze) fn check_foreign_keys(
 pub(in crate::analyze) fn analyze_assert_foreign_key(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &governance::ForeignKey,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: governance::ForeignKey = typed(op, config)?;
     let _ = fields;
     check_text_key_pairs(
         op,
@@ -399,11 +389,10 @@ pub(in crate::analyze) fn analyze_assert_foreign_key(
 pub(in crate::analyze) fn analyze_reconcile(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &governance::Reconcile,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: governance::Reconcile = typed(op, config)?;
     let _ = fields;
     check_text_key_pairs(
         op,
@@ -443,11 +432,10 @@ pub(in crate::analyze) fn analyze_reconcile(
 pub(in crate::analyze) fn analyze_validate_rules(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &governance::ValidateRules,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: governance::ValidateRules = typed(op, config)?;
     let input = &inputs[0];
     if config.rules.is_empty() {
         return contract_error(op, "rules vuoto");

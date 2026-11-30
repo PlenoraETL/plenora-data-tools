@@ -124,6 +124,7 @@ pub mod hashing;
 mod interi_temporali;
 mod interning;
 pub mod joins;
+pub mod preparazione;
 pub mod quality;
 pub mod reshape;
 pub mod security;

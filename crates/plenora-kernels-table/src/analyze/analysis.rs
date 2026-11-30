@@ -3,12 +3,11 @@
 use plenora_core::arrow::schema::DataType;
 use plenora_core::contract::{ContractProperties, DataContract, FieldAllocator};
 use plenora_core::{PlenoraError, Result};
-use serde_json::Value;
 
 use super::helpers::{
     analyze_append, check_json_text, check_name_list, check_output_name, check_text_len, con_op,
     contract_error, field_of, map_row_count, require_key, require_numeric, require_text_value,
-    round_scaled, typed, unsupported,
+    round_scaled, unsupported,
 };
 use crate::{analysis, Limits};
 
@@ -19,11 +18,10 @@ use crate::{analysis, Limits};
 pub(in crate::analyze) fn analyze_lookup(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &analysis::Lookup,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: analysis::Lookup = typed(op, config)?;
     let input = &inputs[0];
     require_text_value(op, input, &config.column)?;
     if config.mapping.len() > limits.max_rows {
@@ -37,7 +35,11 @@ pub(in crate::analyze) fn analyze_lookup(
     }
     check_json_text(op, &config.default, limits.max_string_bytes, "default")?;
     // Default del kernel: sovrascrive la colonna sorgente in place.
-    let name = config.output_column.unwrap_or(config.column);
+    let name = config
+        .output_column
+        .as_ref()
+        .unwrap_or(&config.column)
+        .clone();
     check_output_name(op, &name)?;
     analyze_append(input, fields, &[(name, DataType::Utf8, true)])
 }
@@ -45,11 +47,10 @@ pub(in crate::analyze) fn analyze_lookup(
 pub(in crate::analyze) fn analyze_bin(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &analysis::Bin,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: analysis::Bin = typed(op, config)?;
     let input = &inputs[0];
     require_numeric(op, input, &config.column)?;
     let bins = match &config.bins {
@@ -88,6 +89,7 @@ pub(in crate::analyze) fn analyze_bin(
     }
     let name = config
         .output_column
+        .clone()
         .unwrap_or_else(|| format!("{}_bin", config.column));
     analyze_append(input, fields, &[(name, DataType::Utf8, true)])
 }
@@ -95,11 +97,10 @@ pub(in crate::analyze) fn analyze_bin(
 pub(in crate::analyze) fn analyze_flatten_json(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &analysis::FlattenJson,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: analysis::FlattenJson = typed(op, config)?;
     let input = &inputs[0];
     require_text_value(op, input, &config.column)?;
     if config.max_level > 5 {
@@ -154,10 +155,9 @@ pub(in crate::analyze) fn analyze_flatten_json(
 pub(in crate::analyze) fn analyze_statistics(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &analysis::Statistics,
     fields: &mut FieldAllocator,
 ) -> Result<DataContract> {
-    let config: analysis::Statistics = typed(op, config)?;
     con_op(op, config.verifica_parametri())?;
     let input = &inputs[0];
     require_numeric(op, input, &config.column)?;
@@ -188,10 +188,9 @@ pub(in crate::analyze) fn analyze_statistics(
 pub(in crate::analyze) fn analyze_sample(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &analysis::Sample,
     fields: &mut FieldAllocator,
 ) -> Result<DataContract> {
-    let config: analysis::Sample = typed(op, config)?;
     let input = &inputs[0];
     con_op(op, config.verifica_parametri())?;
     if let Some(stratify) = &config.stratify_column {

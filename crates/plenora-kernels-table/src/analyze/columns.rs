@@ -5,12 +5,11 @@ use std::collections::{HashMap, HashSet};
 use plenora_core::arrow::schema::{DataType, Field, Schema};
 use plenora_core::contract::{ContractProperties, DataContract, FieldAllocator};
 use plenora_core::Result;
-use serde_json::Value;
 
 use super::helpers::{
     analyze_append, check_json_text, check_name_list, check_output_name, check_text_len,
     clone_fields, con_op, contract_error, field_of, finish, propagate_geometry, require_utf8,
-    scrub_dropped_geometry, typed,
+    scrub_dropped_geometry,
 };
 use crate::{columns, Limits};
 
@@ -21,11 +20,10 @@ use crate::{columns, Limits};
 pub(in crate::analyze) fn analyze_drop_columns(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &columns::DropColumns,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: columns::DropColumns = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
     check_name_list(op, &config.columns, limits.max_columns, "columns", true)?;
@@ -74,11 +72,10 @@ pub(in crate::analyze) fn analyze_drop_columns(
 pub(in crate::analyze) fn analyze_rename(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &columns::Rename,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: columns::Rename = typed(op, config)?;
     let input = &inputs[0];
     // Due rinomine della stessa sorgente o verso la stessa destinazione, un
     // `old_name` uguale al `new_name`: rifiutati, qui e nel
@@ -140,10 +137,9 @@ pub(in crate::analyze) fn analyze_rename(
 pub(in crate::analyze) fn analyze_reorder_columns(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &columns::ReorderColumns,
     fields: &mut FieldAllocator,
 ) -> Result<DataContract> {
-    let config: columns::ReorderColumns = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
     let mut seen: HashSet<&str> = HashSet::new();
@@ -186,11 +182,10 @@ pub(in crate::analyze) fn analyze_reorder_columns(
 pub(in crate::analyze) fn analyze_concat_columns(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &columns::ConcatColumns,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: columns::ConcatColumns = typed(op, config)?;
     let input = &inputs[0];
     check_name_list(op, &config.columns, limits.max_columns, "columns", false)?;
     check_text_len(
@@ -208,18 +203,17 @@ pub(in crate::analyze) fn analyze_concat_columns(
     analyze_append(
         input,
         fields,
-        &[(config.output_column, DataType::Utf8, true)],
+        &[(config.output_column.clone(), DataType::Utf8, true)],
     )
 }
 
 pub(in crate::analyze) fn analyze_split_column(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &columns::SplitColumn,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: columns::SplitColumn = typed(op, config)?;
     let input = &inputs[0];
     if config.delimitatore().is_empty() {
         return contract_error(op, "delimiter vuoto");
@@ -250,10 +244,9 @@ pub(in crate::analyze) fn analyze_split_column(
 pub(in crate::analyze) fn analyze_select_columns(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &columns::SelectColumns,
     fields: &mut FieldAllocator,
 ) -> Result<DataContract> {
-    let config: columns::SelectColumns = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
     if config.columns.is_empty() {
@@ -307,11 +300,10 @@ pub(in crate::analyze) fn analyze_select_columns(
 pub(in crate::analyze) fn analyze_align_schema(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &columns::AlignSchema,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: columns::AlignSchema = typed(op, config)?;
     let input = &inputs[0];
     if config.columns.is_empty() {
         return contract_error(op, "columns vuoto");

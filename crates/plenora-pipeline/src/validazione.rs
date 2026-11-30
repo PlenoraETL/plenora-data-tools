@@ -33,7 +33,7 @@ use plenora_core::crs::{resolve_crs, ResolvedCrs};
 use plenora_core::limits::{Limits, PlanLimits};
 use plenora_core::{PlenoraError, Result};
 use plenora_kernels_geo::analyze::analyze_geo_contract;
-use plenora_kernels_table::analyze::analyze_table_contract;
+use plenora_kernels_table::analyze::analyze_prepared_contract;
 
 use crate::budget::{costo_di, CostoOperazione};
 use crate::dispatch::PassoPreparato;
@@ -677,14 +677,9 @@ impl Pipeline {
                 _ => None,
             };
             let (uscita, kernel, righe_previste) = if let Some(preparato) = preparato {
-                let uscita = analyze_table_contract(
-                    descrittore.id,
-                    &ingressi,
-                    &passo.config,
-                    &mut campi,
-                    &limiti_kernel,
-                )
-                .map_err(|errore| nel_passo(&passo.out, errore))?;
+                let uscita =
+                    analyze_prepared_contract(&ingressi, &preparato, &mut campi, &limiti_kernel)
+                        .map_err(|errore| nel_passo(&passo.out, errore))?;
                 verifica_ambiente(&preparato).map_err(|errore| nel_passo(&passo.out, errore))?;
                 (uscita, KernelPasso::Tabellare(preparato), 0)
             } else {

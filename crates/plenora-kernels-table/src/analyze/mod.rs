@@ -38,7 +38,9 @@ use plenora_core::contract::{DataContract, FieldAllocator};
 use plenora_core::{PlenoraError, Result};
 use serde_json::Value;
 
+use crate::preparazione::PassoPreparato;
 use crate::Limits;
+use std::borrow::Borrow;
 
 pub(crate) mod analysis;
 pub(crate) mod cleansing;
@@ -129,6 +131,38 @@ pub fn analyze_table_contract(
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
+    analizza_preparato(op, inputs, fields, limits, || {
+        PassoPreparato::prepara(op, config).map_err(|errore| match errore {
+            PlenoraError::InvalidPlan(testo) => PlenoraError::InvalidPlan(format!("{op}: {testo}")),
+            altro => altro,
+        })
+    })
+}
+
+/// Analizza una configurazione gia tipizzata senza rileggerne il JSON.
+/// Il chiamante conserva la stessa configurazione per l'esecuzione.
+///
+/// # Errors
+/// Gli stessi errori statici di [`analyze_table_contract`].
+pub fn analyze_prepared_contract(
+    inputs: &[DataContract],
+    preparato: &PassoPreparato,
+    fields: &mut FieldAllocator,
+    limits: &Limits,
+) -> Result<DataContract> {
+    analizza_preparato(preparato.operazione(), inputs, fields, limits, || {
+        Ok(preparato)
+    })
+}
+
+#[allow(clippy::too_many_lines)]
+fn analizza_preparato<T: Borrow<PassoPreparato>>(
+    op: &str,
+    inputs: &[DataContract],
+    fields: &mut FieldAllocator,
+    limits: &Limits,
+    prepara: impl FnOnce() -> Result<T>,
+) -> Result<DataContract> {
     let descriptor = find_operation(op)
         .ok_or_else(|| PlenoraError::Unsupported(format!("{op}: operazione sconosciuta")))?;
     if descriptor.family != Family::Table {
@@ -180,90 +214,144 @@ pub fn analyze_table_contract(
     }
     let inputs = owned_inputs.as_slice();
     fields.bind_contract(&inputs[0]);
-    let output = match id {
-        "table.add_row_number" => analyze_add_row_number(id, inputs, config, fields, limits),
-        "table.aggregate" => analyze_aggregate(id, inputs, config, fields, limits),
-        "table.bin" => analyze_bin(id, inputs, config, fields, limits),
-        "table.concat" => analyze_concat(id, inputs, config, fields),
-        "table.concat_columns" => analyze_concat_columns(id, inputs, config, fields, limits),
-        "table.conditional" => analyze_conditional(id, inputs, config, fields, limits),
-        "table.cross_join" => analyze_cross_join(id, inputs, config, fields, limits),
-        "table.date_extract" => analyze_date_extract(id, inputs, config, fields, limits),
-        "table.dedup_advanced" => analyze_dedup_advanced(id, inputs, config, fields, limits),
-        "table.distinct" => analyze_distinct(id, inputs, config, fields, limits),
-        "table.drop_columns" => analyze_drop_columns(id, inputs, config, fields, limits),
-        "table.fill_na" => analyze_fill_na(id, inputs, config, fields, limits),
-        "table.filter" => analyze_filter(id, inputs, config, fields, limits),
-        "table.flatten_json" => analyze_flatten_json(id, inputs, config, fields, limits),
-        "table.formula" => analyze_formula(id, inputs, config, fields, limits),
-        "table.join" => analyze_join(id, inputs, config, fields, limits),
-        "table.lookup" => analyze_lookup(id, inputs, config, fields, limits),
-        "table.melt" => analyze_melt(id, inputs, config, fields, limits),
-        "table.pivot" => analyze_pivot(id, inputs, config, fields, limits),
-        "table.rename" => analyze_rename(id, inputs, config, fields, limits),
-        "table.reorder_columns" => analyze_reorder_columns(id, inputs, config, fields),
-        "table.replace" => analyze_replace(id, inputs, config, fields, limits),
-        "table.sample" => analyze_sample(id, inputs, config, fields),
-        "table.sort" => analyze_sort(id, inputs, config, fields, limits),
-        "table.split_column" => analyze_split_column(id, inputs, config, fields, limits),
-        "table.statistics" => analyze_statistics(id, inputs, config, fields),
-        "table.string_extract" => analyze_string_extract(id, inputs, config, fields, limits),
-        "table.string_length" => analyze_string_length(id, inputs, config, fields),
-        "table.string_pad" => analyze_string_pad(id, inputs, config, fields, limits),
-        "table.table_diff" => analyze_table_diff(id, inputs, config, fields, limits),
-        "table.text_normalize" => analyze_text_normalize(id, inputs, config, fields, limits),
-        "table.transpose" => analyze_transpose(id, inputs, config, fields, limits),
-        "table.type_cast" => analyze_type_cast(id, inputs, config, fields, limits),
-        "table.uuid_generator" => analyze_uuid_generator(id, inputs, config, fields),
-        "table.window_function" => analyze_window_function(id, inputs, config, fields, limits),
-        "table.mask_data" => analyze_mask_data(id, inputs, config, fields, limits),
-        "table.md5_hash" => analyze_md5_hash(id, inputs, config, fields, limits),
-        "table.anti_join" | "table.semi_join" => {
+    let preparato = prepara()?;
+    let output = match preparato.borrow() {
+        PassoPreparato::AddRowNumber(config) => {
+            analyze_add_row_number(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::Aggregate(config) => analyze_aggregate(id, inputs, config, fields, limits),
+        PassoPreparato::Bin(config) => analyze_bin(id, inputs, config, fields, limits),
+        PassoPreparato::Concat(config) => analyze_concat(id, inputs, config, fields),
+        PassoPreparato::ConcatColumns(config) => {
+            analyze_concat_columns(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::Conditional(config) => {
+            analyze_conditional(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::CrossJoin(config) => analyze_cross_join(id, inputs, config, fields, limits),
+        PassoPreparato::DateExtract(config) => {
+            analyze_date_extract(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::DedupAdvanced(config) => {
+            analyze_dedup_advanced(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::Distinct(config) => analyze_distinct(id, inputs, config, fields, limits),
+        PassoPreparato::DropColumns(config) => {
+            analyze_drop_columns(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::FillNa(config) => analyze_fill_na(id, inputs, config, fields, limits),
+        PassoPreparato::Filter(config) => analyze_filter(id, inputs, config, fields, limits),
+        PassoPreparato::FlattenJson(config) => {
+            analyze_flatten_json(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::Formula(config) => analyze_formula(id, inputs, config, fields, limits),
+        PassoPreparato::Join(config) => analyze_join(id, inputs, config, fields, limits),
+        PassoPreparato::Lookup(config) => analyze_lookup(id, inputs, config, fields, limits),
+        PassoPreparato::Melt(config) => analyze_melt(id, inputs, config, fields, limits),
+        PassoPreparato::Pivot(config) => analyze_pivot(id, inputs, config, fields, limits),
+        PassoPreparato::Rename(config) => analyze_rename(id, inputs, config, fields, limits),
+        PassoPreparato::ReorderColumns(config) => {
+            analyze_reorder_columns(id, inputs, config, fields)
+        }
+        PassoPreparato::Replace(config) => analyze_replace(id, inputs, config, fields, limits),
+        PassoPreparato::Sample(config) => analyze_sample(id, inputs, config, fields),
+        PassoPreparato::Sort(config) => analyze_sort(id, inputs, config, fields, limits),
+        PassoPreparato::SplitColumn(config) => {
+            analyze_split_column(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::Statistics(config) => analyze_statistics(id, inputs, config, fields),
+        PassoPreparato::StringExtract(config) => {
+            analyze_string_extract(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::StringLength(config) => analyze_string_length(id, inputs, config, fields),
+        PassoPreparato::StringPad(config) => analyze_string_pad(id, inputs, config, fields, limits),
+        PassoPreparato::TableDiff(config) => analyze_table_diff(id, inputs, config, fields, limits),
+        PassoPreparato::TextNormalize(config) => {
+            analyze_text_normalize(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::Transpose(config) => analyze_transpose(id, inputs, config, fields, limits),
+        PassoPreparato::TypeCast(config) => analyze_type_cast(id, inputs, config, fields, limits),
+        PassoPreparato::UuidGenerator(config) => analyze_uuid_generator(id, inputs, config, fields),
+        PassoPreparato::WindowFunction(config) => {
+            analyze_window_function(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::MaskData(config) => analyze_mask_data(id, inputs, config, fields, limits),
+        PassoPreparato::Md5Hash(config) => analyze_md5_hash(id, inputs, config, fields, limits),
+        PassoPreparato::AntiJoin(config) | PassoPreparato::SemiJoin(config) => {
             analyze_membership_join(id, inputs, config, fields, limits)
         }
-        "table.asof_join" => analyze_asof_join(id, inputs, config, fields, limits),
-        "table.assert_not_null" => analyze_assert_not_null(id, inputs, config, fields, limits),
-        "table.assert_range" => analyze_assert_range(id, inputs, config, fields, limits),
-        "table.assert_regex" => analyze_assert_regex(id, inputs, config, fields, limits),
-        "table.assert_schema" => analyze_assert_schema(id, inputs, config, fields, limits),
-        "table.assert_unique" => analyze_assert_unique(id, inputs, config, fields, limits),
-        "table.coalesce" => analyze_coalesce(id, inputs, config, fields, limits),
-        "table.date_add" => analyze_date_add(id, inputs, config, fields, limits),
-        "table.date_diff" => analyze_date_diff(id, inputs, config, fields, limits),
-        "table.date_format" => analyze_date_format(id, inputs, config, fields, limits),
-        "table.except" => analyze_set_operation(id, inputs, config, fields, SetOp::Except),
-        "table.explode" => analyze_explode(id, inputs, config, fields, limits),
-        "table.intersect" => analyze_set_operation(id, inputs, config, fields, SetOp::Intersect),
-        "table.rolling_window" => analyze_rolling_window(id, inputs, config, fields, limits),
-        "table.sha256_hash" => analyze_sha256_hash(id, inputs, config, fields, limits),
-        "table.timezone_convert" => analyze_timezone_convert(id, inputs, config, fields, limits),
-        "table.union_distinct" => {
+        PassoPreparato::AsOfJoin(config) => analyze_asof_join(id, inputs, config, fields, limits),
+        PassoPreparato::AssertNotNull(config) => {
+            analyze_assert_not_null(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::AssertRange(config) => {
+            analyze_assert_range(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::AssertRegex(config) => {
+            analyze_assert_regex(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::AssertSchema(config) => {
+            analyze_assert_schema(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::AssertUnique(config) => {
+            analyze_assert_unique(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::Coalesce(config) => analyze_coalesce(id, inputs, config, fields, limits),
+        PassoPreparato::DateAdd(config) => analyze_date_add(id, inputs, config, fields, limits),
+        PassoPreparato::DateDiff(config) => analyze_date_diff(id, inputs, config, fields, limits),
+        PassoPreparato::DateFormat(config) => {
+            analyze_date_format(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::Except(config) => {
+            analyze_set_operation(id, inputs, config, fields, SetOp::Except)
+        }
+        PassoPreparato::Explode(config) => analyze_explode(id, inputs, config, fields, limits),
+        PassoPreparato::Intersect(config) => {
+            analyze_set_operation(id, inputs, config, fields, SetOp::Intersect)
+        }
+        PassoPreparato::RollingWindow(config) => {
+            analyze_rolling_window(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::Sha256Hash(config) => {
+            analyze_sha256_hash(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::TimezoneConvert(config) => {
+            analyze_timezone_convert(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::UnionDistinct(config) => {
             analyze_set_operation(id, inputs, config, fields, SetOp::UnionDistinct)
         }
-        "table.unnest" => analyze_unnest(id, inputs, config, fields, limits),
-        "table.expression" => analyze_expression(id, inputs, config, fields, limits),
-        "table.assert_cardinality" => {
+        PassoPreparato::Unnest(config) => analyze_unnest(id, inputs, config, fields, limits),
+        PassoPreparato::Expression(config) => {
+            analyze_expression(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::AssertCardinality(config) => {
             analyze_assert_cardinality(id, inputs, config, fields, limits)
         }
-        "table.assert_metadata" => analyze_assert_metadata(id, inputs, config, fields, limits),
-        "table.assert_foreign_key" => {
+        PassoPreparato::AssertMetadata(config) => {
+            analyze_assert_metadata(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::AssertForeignKey(config) => {
             analyze_assert_foreign_key(id, inputs, config, fields, limits)
         }
-        "table.reconcile" => analyze_reconcile(id, inputs, config, fields, limits),
-        "table.select_columns" => analyze_select_columns(id, inputs, config, fields),
-        "table.limit" => analyze_limit(id, inputs, config, fields, limits),
-        "table.top_n" => analyze_top_n(id, inputs, config, fields, limits),
-        "table.stable_fingerprint" => {
+        PassoPreparato::Reconcile(config) => analyze_reconcile(id, inputs, config, fields, limits),
+        PassoPreparato::SelectColumns(config) => analyze_select_columns(id, inputs, config, fields),
+        PassoPreparato::Limit(config) => analyze_limit(id, inputs, config, fields, limits),
+        PassoPreparato::TopN(config) => analyze_top_n(id, inputs, config, fields, limits),
+        PassoPreparato::StableFingerprint(config) => {
             analyze_stable_fingerprint(id, inputs, config, fields, limits)
         }
-        "table.align_schema" => analyze_align_schema(id, inputs, config, fields, limits),
-        "table.concat_by_name" => analyze_concat_by_name(id, inputs, config, fields),
-        "table.validate_rules" => analyze_validate_rules(id, inputs, config, fields, limits),
-        "table.hmac_sha256" => analyze_hmac_sha256(id, inputs, config, fields, limits),
-        "table.fuzzy_join" => analyze_fuzzy_join(id, inputs, config, fields, limits),
-        _ => Err(PlenoraError::Unsupported(format!(
-            "{id}: analyze_contract non disponibile"
-        ))),
+        PassoPreparato::AlignSchema(config) => {
+            analyze_align_schema(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::ConcatByName(config) => analyze_concat_by_name(id, inputs, config, fields),
+        PassoPreparato::ValidateRules(config) => {
+            analyze_validate_rules(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::HmacSha256(config) => {
+            analyze_hmac_sha256(id, inputs, config, fields, limits)
+        }
+        PassoPreparato::FuzzyJoin(config) => analyze_fuzzy_join(id, inputs, config, fields, limits),
     }?;
     let mut output = output;
     let descriptor = plenora_core::catalog::find_operation(id)

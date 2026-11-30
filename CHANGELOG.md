@@ -14,6 +14,11 @@ la cui versione non ha qui una voce datata.
 
 ### Manutenzione
 
+- P3, preparazione tabellare: configurazione tipizzata condivisa fra runner
+  e analisi del contratto, senza seconda deserializzazione o clone del JSON.
+  La facciata pubblica conserva l'ordine delle verifiche sugli ingressi.
+  Questa parte non comprende ancora il riuso degli indici e il percorso geo.
+
 - Processo di famiglia: comando unico di qualifica locale/CI con verbali,
   rimozione dei registri derivati e relativi confronti, mantenimento degli
   oracoli indipendenti e prove della riga che fa rosso. CI Ubuntu/Windows,

@@ -8,12 +8,11 @@ use plenora_core::contract::{
     ContractProperties, ContractProperty, DataContract, FieldAllocator, PropertyConfidence,
 };
 use plenora_core::{PlenoraError, Result};
-use serde_json::Value;
 
 use super::helpers::{
     check_name_list, check_output_name, clone_fields, con_op, contract_error, field_of, finish,
     merge_schema_metadata, merge_schema_metadata_many, propagate_geometry, require_keys,
-    require_utf8, sorted_only, typed, vertical_primary,
+    require_utf8, sorted_only, vertical_primary,
 };
 use super::quality::check_foreign_keys;
 use crate::{fuzzy, joins, setops, Limits};
@@ -196,11 +195,10 @@ enum HorizontalNaming<'a> {
 pub(in crate::analyze) fn analyze_join(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &joins::Join,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: joins::Join = typed(op, config)?;
     let (left, right) = (&inputs[0], &inputs[1]);
     let _ = fields;
     check_text_key_pairs(
@@ -292,14 +290,13 @@ pub(in crate::analyze) fn analyze_join(
 pub(in crate::analyze) fn analyze_fuzzy_join(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &fuzzy::FuzzyJoin,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: fuzzy::FuzzyJoin = typed(op, config)?;
     let (left, right) = (&inputs[0], &inputs[1]);
     let _ = fields;
-    fuzzy::validate_config(&config)
+    fuzzy::validate_config(config)
         .map_err(|error| PlenoraError::InvalidPlan(format!("{op}: {error}")))?;
     require_utf8(op, left, &config.left_key)?;
     require_utf8(op, right, &config.right_key)?;
@@ -346,11 +343,10 @@ pub(in crate::analyze) fn analyze_fuzzy_join(
 pub(in crate::analyze) fn analyze_cross_join(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    _config: &joins::CrossJoin,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let _config: joins::CrossJoin = typed(op, config)?;
     let (left, right) = (&inputs[0], &inputs[1]);
     let _ = fields;
     let (fields_out, geometry, active, origins) = combine_horizontal_fields(
@@ -402,11 +398,10 @@ fn product_row_count(left: &DataContract, right: &DataContract) -> Option<Contra
 pub(in crate::analyze) fn analyze_membership_join(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &joins::MembershipJoin,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: joins::MembershipJoin = typed(op, config)?;
     let (left, right) = (&inputs[0], &inputs[1]);
     let _ = fields;
     check_text_key_pairs(
@@ -426,11 +421,10 @@ pub(in crate::analyze) fn analyze_membership_join(
 pub(in crate::analyze) fn analyze_asof_join(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &joins::AsOfJoin,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: joins::AsOfJoin = typed(op, config)?;
     let (left, right) = (&inputs[0], &inputs[1]);
     let _ = fields;
     con_op(op, config.verifica_parametri())?;
@@ -486,10 +480,9 @@ pub(in crate::analyze) fn analyze_asof_join(
 pub(in crate::analyze) fn analyze_concat(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &joins::Concat,
     fields: &mut FieldAllocator,
 ) -> Result<DataContract> {
-    let config: joins::Concat = typed(op, config)?;
     con_op(op, config.verifica_parametri())?;
     let _ = fields;
     let first = &inputs[0];
@@ -630,10 +623,9 @@ fn check_same_schema(op: &str, left: &DataContract, right: &DataContract) -> Res
 pub(in crate::analyze) fn analyze_concat_by_name(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &joins::ConcatByName,
     fields: &mut FieldAllocator,
 ) -> Result<DataContract> {
-    let config: joins::ConcatByName = typed(op, config)?;
     let _ = fields;
     let first = &inputs[0];
     // Schema unione: stesse regole del kernel (ordine di prima apparizione,
@@ -741,11 +733,10 @@ pub(in crate::analyze) use crate::setops::SetOperationKind as SetOp;
 pub(in crate::analyze) fn analyze_set_operation(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    _config: &setops::SetOperation,
     fields: &mut FieldAllocator,
     set_op: SetOp,
 ) -> Result<DataContract> {
-    let _config: setops::SetOperation = typed(op, config)?;
     let (left, right) = (&inputs[0], &inputs[1]);
     let _ = fields;
     check_same_schema(op, left, right)?;

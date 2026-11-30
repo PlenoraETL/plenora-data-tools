@@ -5,13 +5,12 @@ use std::collections::HashSet;
 use plenora_core::arrow::schema::{DataType, Field, Schema};
 use plenora_core::contract::{ContractProperties, DataContract, FieldAllocator};
 use plenora_core::{PlenoraError, Result};
-use serde_json::Value;
 
 use super::helpers::{
     analyze_append, check_name_list, check_output_name, check_text_len, clone_fields, con_op,
     contract_error, field_of, finish, map_row_count, merge_schema_metadata, produce,
     propagate_geometry, require_key, require_key_field, require_keys, require_numeric,
-    require_text_value, require_text_value_field, typed, unsupported,
+    require_text_value, require_text_value_field, unsupported,
 };
 use super::joins::check_key_pairs;
 use crate::{reshape, Limits};
@@ -79,15 +78,14 @@ fn melt_input_indices(
 pub(in crate::analyze) fn analyze_melt(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &reshape::Melt,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: reshape::Melt = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
-    check_melt_names(op, &config, limits)?;
-    let (id_indices, value_indices) = melt_input_indices(op, input, &config)?;
+    check_melt_names(op, config, limits)?;
+    let (id_indices, value_indices) = melt_input_indices(op, input, config)?;
     if value_indices.is_empty() {
         return contract_error(op, "melt senza value_columns");
     }
@@ -140,7 +138,7 @@ pub(in crate::analyze) fn analyze_melt(
         .iter()
         .map(|campo| campo.name().as_str())
         .collect();
-    let risolti = reshape::resolve_melt_names(occupati, &config)
+    let risolti = reshape::resolve_melt_names(occupati, config)
         .map_err(|errore| PlenoraError::InvalidPlan(format!("{op}: {errore}")))?;
     let [var_name, value_name] = risolti;
     let mut fields_out: Vec<Field> = id_indices
@@ -228,11 +226,10 @@ pub(in crate::analyze) fn analyze_melt(
 pub(in crate::analyze) fn analyze_pivot(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &reshape::Pivot,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: reshape::Pivot = typed(op, config)?;
     let input = &inputs[0];
     let indice = config.nomi_indice();
     for name in &indice {
@@ -336,11 +333,10 @@ pub(in crate::analyze) fn analyze_pivot(
 pub(in crate::analyze) fn analyze_transpose(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &reshape::Transpose,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: reshape::Transpose = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
     // La regola del kernel su `output_columns`, poi il limite di colonne.
@@ -374,11 +370,10 @@ pub(in crate::analyze) fn analyze_transpose(
 pub(in crate::analyze) fn analyze_explode(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &reshape::Explode,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: reshape::Explode = typed(op, config)?;
     let input = &inputs[0];
     let _ = limits;
     // Le righe con lista vuota o nulla sparirebbero dentro l'espansione:
@@ -397,6 +392,7 @@ pub(in crate::analyze) fn analyze_explode(
     let element_type = child.data_type().clone();
     let output_name = config
         .output_column
+        .clone()
         .unwrap_or_else(|| config.column.clone());
     check_output_name(op, &output_name)?;
     let mut output = analyze_append(input, fields, &[(output_name, element_type, true)])?;
@@ -409,11 +405,10 @@ pub(in crate::analyze) fn analyze_explode(
 pub(in crate::analyze) fn analyze_unnest(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &reshape::Unnest,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: reshape::Unnest = typed(op, config)?;
     let input = &inputs[0];
     let _ = fields;
     check_text_len(op, &config.prefix, limits.max_string_bytes, "prefix")?;
@@ -490,11 +485,10 @@ pub(in crate::analyze) fn analyze_unnest(
 pub(in crate::analyze) fn analyze_table_diff(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &reshape::TableDiff,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: reshape::TableDiff = typed(op, config)?;
     let (left, right) = (&inputs[0], &inputs[1]);
     if config.left_keys.is_empty() || config.left_keys.len() != config.right_keys.len() {
         return contract_error(op, "chiavi table_diff non valide");

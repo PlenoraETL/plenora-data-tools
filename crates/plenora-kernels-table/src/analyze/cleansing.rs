@@ -1,14 +1,14 @@
 //! Analyzer a secco delle op di cleansing (kernel `cleansing.rs`).
 
+use serde_json::Value;
+
 use plenora_core::arrow::schema::{DataType, Schema, TimeUnit};
 use plenora_core::contract::{DataContract, FieldAllocator};
 use plenora_core::{PlenoraError, Result};
-use serde_json::Value;
 
 use super::helpers::{
     analyze_append, check_json_text, check_text_len, clone_fields, con_op, contract_error,
     field_of, finish, produce, propagate_geometry, require_text_value, require_utf8, rows_only,
-    typed,
 };
 use crate::{cleansing, Limits};
 
@@ -58,11 +58,10 @@ fn check_fill_value(op: &str, data_type: &DataType, value: &Value) -> Result<()>
 pub(in crate::analyze) fn analyze_fill_na(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &cleansing::FillNa,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: cleansing::FillNa = typed(op, config)?;
     con_op(op, config.verifica_parametri())?;
     // Il valore di riempimento finisce nelle celle.
     check_json_text(op, config.valore(), limits.max_string_bytes, "value")?;
@@ -117,11 +116,10 @@ pub(in crate::analyze) fn analyze_fill_na(
 pub(in crate::analyze) fn analyze_replace(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &cleansing::Replace,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: cleansing::Replace = typed(op, config)?;
     let input = &inputs[0];
     require_utf8(op, input, &config.column)?;
     // Con `regex` `old_value` e' un pattern; senza, il testo di una cella.
@@ -182,11 +180,10 @@ fn check_type_cast_parameters(op: &str, config: &cleansing::TypeCast) -> Result<
 pub(in crate::analyze) fn analyze_type_cast(
     op: &str,
     inputs: &[DataContract],
-    config: &Value,
+    config: &cleansing::TypeCast,
     fields: &mut FieldAllocator,
     limits: &Limits,
 ) -> Result<DataContract> {
-    let config: cleansing::TypeCast = typed(op, config)?;
     let input = &inputs[0];
     crate::require_non_geometry(field_of(op, input, &config.column)?)?;
     // Una colonna temporale (Date32, Timestamp di ogni unita') si converte
@@ -199,11 +196,11 @@ pub(in crate::analyze) fn analyze_type_cast(
             crate::temporale::verifica_tipo_temporale(campo.data_type(), &config.column)
                 .map_err(|errore| PlenoraError::InvalidPlan(errore.to_string())),
         )?;
-        con_op(op, cleansing::verifica_cast_temporale(&config))?;
+        con_op(op, cleansing::verifica_cast_temporale(config))?;
     } else {
         require_text_value(op, input, &config.column)?;
     }
-    check_type_cast_parameters(op, &config)?;
+    check_type_cast_parameters(op, config)?;
     // Vuoto e' il parser multi-formato di default.
     if !config.date_format.is_empty() {
         check_text_len(
@@ -256,7 +253,7 @@ pub(in crate::analyze) fn analyze_type_cast(
     // tabellare (analyze_append lo gestisce). errors=Ignore puo' fallire in
     // esecuzione su dati non convertibili: dipende dalle celle, non e' un
     // errore di piano prevedibile (scheda di `table.type_cast`).
-    let mut output = analyze_append(input, fields, &[(config.column, target, true)])?;
+    let mut output = analyze_append(input, fields, &[(config.column.clone(), target, true)])?;
     output.properties = rows_only(input);
     Ok(output)
 }
