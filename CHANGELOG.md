@@ -10,7 +10,7 @@ voce è «non rilasciata» finché il tag non esiste; prima di pubblicare la
 release si sostituisce con la data, e `release.yml` rifiuta una release
 la cui versione non ha qui una voce datata.
 
-## [7.1.0] - non rilasciata
+## [7.1.0] - 2026-11-30
 
 - Contratti di famiglia letti dal checkout verificato del pin; eliminate le copie
   versionate e i confronti copia/pin, compresi i registri di provenienza derivati.
