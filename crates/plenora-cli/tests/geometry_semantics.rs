@@ -455,31 +455,18 @@ fn same_values(input: &RecordBatch, output: &RecordBatch) {
 #[test]
 fn vettori_geometry_semantics() {
     use plenora_core::{RemoteEffect, RetryDisposition};
-    use sha2::{Digest, Sha256};
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/arrow-data-v1");
-    let provenance: Value =
-        serde_json::from_slice(&std::fs::read(dir.join("provenienza.json")).unwrap()).unwrap();
-    let adoption: Value = serde_json::from_str(include_str!("../adozione.json")).unwrap();
-    assert_eq!(
-        provenance["commit"],
-        adoption["contracts_source"]["revision"]
-    );
-    let inventory = provenance["file"].as_object().unwrap();
-    let names: std::collections::BTreeSet<_> = std::fs::read_dir(&dir)
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/contratti/vectors/arrow-data-v1");
+    let mut names: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .filter(|name| name != "provenienza.json")
         .collect();
-    assert_eq!(names, inventory.keys().cloned().collect());
-    let count = inventory.len();
+    names.sort();
+    let count = names.len();
     let mut conformi = 0;
     let mut deviazioni = 0;
-    for (name, hash) in provenance["file"].as_object().unwrap() {
+    for name in &names {
         let bytes = std::fs::read(dir.join(name)).unwrap();
-        assert_eq!(
-            plenora_core::esadecimale::esadecimale(&Sha256::digest(&bytes)),
-            hash.as_str().unwrap()
-        );
         let v: Value = serde_json::from_slice(&bytes).unwrap();
         for compute in [false, true] {
             let (steps, output) = if compute {
@@ -532,8 +519,9 @@ fn vettori_geometry_semantics() {
 
 #[test]
 fn il_filtro_precede_la_lettura_dei_valori_e_srid_malformato_e_schema() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/arrow-data-v1/invalid-ewkb-srid-without-field-srid.json");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../target/contratti/vectors/arrow-data-v1/invalid-ewkb-srid-without-field-srid.json",
+    );
     let v: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let p = Pipeline::from_json(
         r#"{"version":1,"inputs":["t"],"steps":[
@@ -640,7 +628,7 @@ fn verifica_cli(
 #[test]
 fn legacy_senza_prova_degli_assi_resta_unknown_e_identita_visibile() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/arrow-data-v1/axis-lon-lat-epsg4326.json");
+        .join("../../target/contratti/vectors/arrow-data-v1/axis-lon-lat-epsg4326.json");
     let base: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let p =
         Pipeline::from_json(r#"{"version":1,"inputs":["t"],"steps":[],"outputs":["t"]}"#).unwrap();
@@ -739,7 +727,7 @@ fn assi_ambigui_rifiutati_prima_dei_valori_su_api_e_cli() {
     use plenora_core::{RemoteEffect, RetryDisposition};
     use serde_json::json;
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/arrow-data-v1/axis-lon-lat-epsg4326.json");
+        .join("../../target/contratti/vectors/arrow-data-v1/axis-lon-lat-epsg4326.json");
     let base: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     for coords in [
         [(60.0_f64, 10.0_f64), (60.0, 11.0)],
@@ -848,7 +836,7 @@ fn sonde_interop_assi_precedenza_e_centroid_geografico() {
         "invalid-precedence-vocabulary-before-crs.json",
     ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/arrow-data-v1")
+            .join("../../target/contratti/vectors/arrow-data-v1")
             .join(name);
         let v: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         let plan = r#"{"version":1,"inputs":["t"],"steps":[{"out":"o","in":["t"],"op":"geo.centroid","config":{}}],"outputs":["o"]}"#;
@@ -873,7 +861,7 @@ fn sonde_interop_assi_precedenza_e_centroid_geografico() {
 fn operazioni_strutturali_non_interpretano_il_dominio_geografico() {
     use serde_json::json;
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/arrow-data-v1/axis-lon-lat-epsg4326.json");
+        .join("../../target/contratti/vectors/arrow-data-v1/axis-lon-lat-epsg4326.json");
     let base: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let mut bytes = vec![1_u8];
     bytes.extend(1_u32.to_le_bytes());
@@ -916,7 +904,7 @@ fn fusioni_geometriche_rifiutano_in_validazione_senza_effetti() {
     use plenora_core::{RemoteEffect, RetryDisposition};
     use serde_json::json;
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/arrow-data-v1/axis-lon-lat-epsg4326.json");
+        .join("../../target/contratti/vectors/arrow-data-v1/axis-lon-lat-epsg4326.json");
     let base: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     for axis in ["lat_lon", "unknown"] {
         let mut other = base.clone();
@@ -969,11 +957,15 @@ fn ipc_wkt1_gdal_identita_conserva_metadati() {
     for (codice, fixture) in [
         (
             "EPSG:4326",
-            include_str!("fixtures/arrow-data-v1/crs-proj-epsg-4326-wkt1.json"),
+            include_str!(
+                "../../../target/contratti/vectors/arrow-data-v1/crs-proj-epsg-4326-wkt1.json"
+            ),
         ),
         (
             "EPSG:32632",
-            include_str!("fixtures/arrow-data-v1/crs-proj-epsg-32632-wkt1.json"),
+            include_str!(
+                "../../../target/contratti/vectors/arrow-data-v1/crs-proj-epsg-32632-wkt1.json"
+            ),
         ),
     ] {
         let mut v: Value = serde_json::from_str(fixture).unwrap();
@@ -994,7 +986,7 @@ fn ipc_wkt1_gdal_identita_conserva_metadati() {
 #[test]
 fn decisione_0022_mixed_omette_elenco_vuoto() {
     let mut vector: Value = serde_json::from_str(include_str!(
-        "fixtures/arrow-data-v1/axis-lon-lat-epsg4326.json"
+        "../../../target/contratti/vectors/arrow-data-v1/axis-lon-lat-epsg4326.json"
     ))
     .unwrap();
     vector["fields"][1]["metadata"]["plenora.geometry.types_declaration"] =

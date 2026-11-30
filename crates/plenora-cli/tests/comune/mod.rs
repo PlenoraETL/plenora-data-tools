@@ -1,5 +1,5 @@
 //! Supporto dei test della CLI: il binario come sottoprocesso, i file dei
-//! contratti copiati (con lo SHA-256 verificato) e un validatore JSON Schema
+//! contratti del checkout al pin e un validatore JSON Schema
 //! minimo.
 //!
 //! Il validatore è quello di `plenora-core/tests/errore_pubblico_schema.rs`
@@ -15,10 +15,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use plenora_core::esadecimale::esadecimale;
 use regex::Regex;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 // ---------------------------------------------------------------------------
 // Il binario.
@@ -82,64 +80,20 @@ pub fn esito(uscita: &Output) -> Esito {
 // I file dei contratti.
 // ---------------------------------------------------------------------------
 
-fn cartella_contratti() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/contratti")
-}
-
-/// Un file dei contratti, dopo averne verificato lo SHA-256 contro
-/// `provenienza.json`.
+/// Un documento letto direttamente dalla fonte di famiglia preparata al pin.
 pub fn contratto(nome: &str) -> Value {
-    let cartella = cartella_contratti();
+    let nome = if nome.contains('/') {
+        nome.to_owned()
+    } else {
+        format!("schemas/{nome}")
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/contratti")
+        .join(nome);
     let testo =
-        std::fs::read_to_string(cartella.join("provenienza.json")).expect("provenienza.json");
-    plenora_core::json::ensure_no_duplicate_keys(&testo).expect("provenienza senza duplicati");
-    let provenienza: Value = serde_json::from_str(&testo).expect("provenienza JSON");
-    let atteso = provenienza["file"][nome][1]
-        .as_str()
-        .unwrap_or_else(|| panic!("{nome} senza provenienza"));
-    let byte = std::fs::read(cartella.join(nome)).expect("file dei contratti");
-    assert_eq!(
-        esadecimale(&Sha256::digest(&byte)),
-        atteso,
-        "{nome}: SHA-256 diverso dal commit dei contratti"
-    );
-    plenora_core::json::ensure_no_duplicate_keys(std::str::from_utf8(&byte).expect("UTF-8"))
-        .expect("contratto senza duplicati");
-    serde_json::from_slice(&byte).expect("JSON dei contratti")
-}
-
-/// Ogni file della cartella è in `provenienza.json` e viceversa.
-pub fn provenienza_completa() {
-    let cartella = cartella_contratti();
-    let testo =
-        std::fs::read_to_string(cartella.join("provenienza.json")).expect("provenienza.json");
-    plenora_core::json::ensure_no_duplicate_keys(&testo).expect("provenienza senza duplicati");
-    let provenienza: Value = serde_json::from_str(&testo).expect("provenienza JSON");
-    let dichiarati: Vec<String> = provenienza["file"]
-        .as_object()
-        .expect("file")
-        .keys()
-        .cloned()
-        .collect();
-    let mut presenti: Vec<String> = std::fs::read_dir(&cartella)
-        .expect("cartella")
-        .map(|voce| {
-            voce.expect("voce")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .filter(|nome| nome != "provenienza.json")
-        .collect();
-    presenti.sort();
-    assert_eq!(presenti, dichiarati);
-    for nome in &dichiarati {
-        let byte = std::fs::read(cartella.join(nome)).expect("file dei contratti");
-        assert_eq!(
-            esadecimale(&Sha256::digest(&byte)),
-            provenienza["file"][nome][1].as_str().expect("SHA-256")
-        );
-    }
+        std::fs::read_to_string(path).expect("eseguire python scripts/contracts_checkout.py");
+    plenora_core::json::ensure_no_duplicate_keys(&testo).expect("contratto senza duplicati");
+    serde_json::from_str(&testo).expect("JSON dei contratti")
 }
 
 // ---------------------------------------------------------------------------
@@ -179,7 +133,7 @@ impl Registro {
         Self(per_id)
     }
 
-    /// Gli schemi dei contratti `nomi` (file della cartella copiata).
+    /// Gli schemi dei contratti `nomi` (percorsi nel checkout).
     #[allow(dead_code)]
     pub fn con(nomi: &[&str]) -> Self {
         let mut per_id = BTreeMap::new();
@@ -191,7 +145,7 @@ impl Registro {
         Self(per_id)
     }
 
-    /// Schema locale di estensione, separato dalle copie adottate immutabili.
+    /// Schema locale di estensione, separato dalle definizioni di famiglia.
     #[allow(dead_code)]
     pub fn locale(schema: Value) -> Self {
         Self(BTreeMap::from([(

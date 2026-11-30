@@ -6,14 +6,9 @@ mod comune;
 
 use std::collections::BTreeSet;
 
-use comune::{contratto, invoca, processo, provenienza_completa, Registro};
+use comune::{contratto, invoca, processo, Registro};
 use plenora_core::catalog::CATALOG;
 use serde_json::Value;
-
-#[test]
-fn i_file_dei_contratti_sono_quelli_del_commit_fissato() {
-    provenienza_completa();
-}
 
 #[test]
 fn version_usa_l_inviluppo_di_successo() {
@@ -58,7 +53,7 @@ fn verifica_help(esito: &comune::Esito) {
         .collect();
     // I comandi canonici del binding CLI dei contratti per plenora-data, più
     // la scoperta: né uno di più né uno di meno.
-    let binding = contratto("cli-v1.json");
+    let binding = contratto("bindings/cli-v1.json");
     let componente = binding["components"]
         .as_array()
         .expect("components")
@@ -134,7 +129,7 @@ fn verifica_capabilities(esito: &comune::Esito) {
     }
     // Il catalogo pubblico v3: stesse operazioni, versioni, contratti, tipi
     // di contenuto, controlli ed effetti, senza eccezioni.
-    let catalogo = contratto("data-tools-v3.json");
+    let catalogo = contratto("catalogs/data-tools-v3.json");
     // Le operazioni che il catalogo mette sulla CLI (`data.run` 3 sta solo
     // su Rust e runtime).
     let pubbliche: Vec<&Value> = catalogo["operations"]
@@ -229,7 +224,7 @@ fn verifica_catalog(esito: &comune::Esito) {
             voce["family"].as_str().expect("family").to_owned(),
         )
     };
-    let registro_comune = contratto("data-kernels-v2.json");
+    let registro_comune = contratto("catalogs/data-kernels-v2.json");
     let comuni: BTreeSet<_> = registro_comune["operations"]
         .as_array()
         .expect("operations")

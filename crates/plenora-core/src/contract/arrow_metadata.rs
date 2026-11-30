@@ -48,7 +48,7 @@ pub const GEO_CRS_KEY: &str = "crs";
 /// `from_wkt`, `generate_grid`...).
 pub const DEFAULT_GEOMETRY_COLUMN: &str = "geometry";
 /// Byte massimi di una cella WKB, 64 MiB.
-pub const MAX_CELL_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_CELL_BYTES: u64 = crate::limits::DEFAULT_MAX_WKB_CELL_BYTES as u64;
 
 /// Chiave canonica dello SRID (intero decimale con segno a 32 bit, come
 /// dice il vocabolario; opzionale, emessa solo se noto).

@@ -34,7 +34,7 @@ def test_catalog(contratti: pathlib.Path) -> None:
     documento = pd.catalog()
     assert documento["plan_format"] == "plenora-data-plan-v1"
     from json_fixture import loads
-    catalogo = loads((contratti / "data-kernels-v2.json").read_text(encoding="utf-8"))
+    catalogo = loads((contratti / "catalogs/data-kernels-v2.json").read_text(encoding="utf-8"))
     attesi = [(op["id"], op["version"], op["family"]) for op in catalogo["operations"]]
     trovati = [(op["id"], op["version"], op["family"]) for op in documento["kernels"]]
     assert len(trovati) == len(set(trovati))

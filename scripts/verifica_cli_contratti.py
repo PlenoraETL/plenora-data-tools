@@ -39,7 +39,7 @@ except ImportError:
 # a ragione: Python legge i .pyc esistenti anche con -B.
 sys.dont_write_bytecode = True
 
-REVISIONE = "38d68b402389855edbcecb7ce57c31e91282cb4e"
+REVISIONE = strict_json.loads((Path(__file__).resolve().parents[1] / "crates/plenora-cli/adozione.json").read_text("utf-8"))["contracts_source"]["revision"]
 
 
 class Verifica:

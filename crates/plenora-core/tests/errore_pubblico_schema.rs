@@ -1,10 +1,7 @@
 //! La proiezione pubblica di `PlenoraError` e la diagnostica per riga contro
 //! gli schemi JSON del contratto (`plenora-contracts`).
 //!
-//! Gli schemi sono copiati in `tests/fixtures/contratti/` da
-//! `plenora-contracts` al commit `3c395a8db96df739024e203b22794af340dc8a7f`
-//! (`schemas/error-v1.schema.json`, `schemas/row-diagnostics-v1.schema.json`):
-//! il test ne verifica lo SHA-256, così una copia cambiata a mano non passa.
+//! Gli schemi si leggono dal checkout di famiglia preparato al pin.
 //!
 //! Il validatore è minimo e scritto qui: copre le sole parole chiave che i
 //! due schemi usano, e una parola chiave che non conosce fa fallire il test
@@ -16,16 +13,13 @@ use std::time::Duration;
 
 use plenora_core::diagnostics::RowDiagnostics;
 use plenora_core::error::{PublicError, CODE_DETAILS_NOT_PUBLISHABLE};
-use plenora_core::esadecimale::esadecimale;
 use plenora_core::{ErrorCategory, ErrorPhase, PlenoraError};
 use regex::Regex;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
-const SCHEMA_ERRORE: &str = include_str!("fixtures/contratti/error-v1.schema.json");
-const SCHEMA_DIAGNOSTICA: &str = include_str!("fixtures/contratti/row-diagnostics-v1.schema.json");
-const SHA256_ERRORE: &str = "15795d92adea7a6df15dd25a045699c43ad1c79949702c70158f4725f4fed4c0";
-const SHA256_DIAGNOSTICA: &str = "b8765b1c5cc87325a8107ca355da51a6b0a6ba5a18b0e4b9674305e4dcb2992a";
+const SCHEMA_ERRORE: &str = include_str!("../../../target/contratti/schemas/error-v1.schema.json");
+const SCHEMA_DIAGNOSTICA: &str =
+    include_str!("../../../target/contratti/schemas/row-diagnostics-v1.schema.json");
 
 // ---------------------------------------------------------------------------
 // Validatore JSON Schema minimo (draft 2020-12, sottoinsieme degli schemi).
@@ -261,17 +255,6 @@ fn proiezione(errore: &PlenoraError) -> (PublicError, Value) {
 // ---------------------------------------------------------------------------
 // Provenienza delle fixture.
 // ---------------------------------------------------------------------------
-
-#[test]
-fn le_fixture_sono_quelle_del_contratto() {
-    for (testo, atteso) in [
-        (SCHEMA_ERRORE, SHA256_ERRORE),
-        (SCHEMA_DIAGNOSTICA, SHA256_DIAGNOSTICA),
-    ] {
-        let impronta = esadecimale(&Sha256::digest(testo.as_bytes()));
-        assert_eq!(impronta, atteso);
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Il validatore rifiuta: senza questo, un validatore che accetta tutto

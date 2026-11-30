@@ -22,7 +22,7 @@ use plenora_core::{PlenoraError, Result};
 
 /// Profondità massima di annidamento (collezioni dentro collezioni), la
 /// stessa di `Limits::default().max_geometry_depth`.
-pub const PROFONDITA_MASSIMA: usize = 64;
+pub const PROFONDITA_MASSIMA: usize = plenora_core::limits::DEFAULT_MAX_GEOMETRY_DEPTH as usize;
 
 /// Riquadro XY di un insieme di coordinate.
 #[derive(Clone, Copy, Debug, PartialEq)]

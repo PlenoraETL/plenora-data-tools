@@ -34,6 +34,7 @@ def piano(rigenera=False):
     def add(name, command, env=None, reason=None):
         gates.append(dict(gate=name, comando=command, ambiente=env or {}, motivo=reason))
 
+    add("contratti/checkout", [sys.executable, "scripts/contracts_checkout.py"])
     for index, command in enumerate(comandi()):
         add('guardie/' + str(index), [sys.executable, *command])
     for script, args in [('avvisi_crate.py', [])]:
@@ -87,8 +88,7 @@ def piano(rigenera=False):
             args += ['--senza-prove-esterne']
         if script == 'verifica_cli_contratti.py':
             args += ['--binario', 'target/debug/plenora-data' + ('.exe' if os.name == 'nt' else '')]
-        add('contratti/' + script, [sys.executable, 'scripts/' + script, *args],
-            reason=None if (ROOT / 'target/contratti').is_dir() else 'checkout dei contratti al pin richiesto')
+        add('contratti/' + script, [sys.executable, 'scripts/' + script, *args])
     return gates
 
 

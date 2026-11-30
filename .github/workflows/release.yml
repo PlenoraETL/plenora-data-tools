@@ -3,7 +3,6 @@ permissions:
   contents: read
 env:
   CARGO_TERM_COLOR: always
-  CONTRATTI: 38d68b402389855edbcecb7ce57c31e91282cb4e
   CARGO_INCREMENTAL: '0'
   CARGO_BUILD_JOBS: '4'
 jobs:
@@ -88,12 +87,8 @@ jobs:
           else
             cp target/release/plenora-data "dist/${{ matrix.cli }}"
           fi
-      - name: plenora-contracts al commit adottato
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: PlenoraETL/plenora-contracts
-          ref: ${{ env.CONTRATTI }}
-          path: .plenora-contracts
+      - name: Contratti al pin
+        run: python scripts/contracts_checkout.py
       - name: sorgente
         if: runner.os == 'Linux'
         shell: bash
@@ -112,7 +107,7 @@ jobs:
           python -m pip install -r requirements-verifica-contratti.txt
           python scripts/verifica_cli_contratti.py \
             --binario "dist/${{ matrix.cli }}" \
-            --contratti .plenora-contracts
+            --contratti target/contratti
       - name: confeziona e verifica le licenze degli artefatti
         shell: bash
         run: |
@@ -180,6 +175,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version-file: .python-version
+      - name: Contratti al pin
+        run: python scripts/contracts_checkout.py
       - name: wheel scaricato e suite Python
         shell: bash
         env:
@@ -252,12 +249,8 @@ jobs:
           components: rustfmt, clippy
       - name: Cache delle licenze al lock
         run: cargo fetch --locked
-      - name: plenora-contracts al commit adottato
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: PlenoraETL/plenora-contracts
-          ref: ${{ env.CONTRATTI }}
-          path: .plenora-contracts
+      - name: Contratti al pin
+        run: python scripts/contracts_checkout.py
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           pattern: rilascio-*
@@ -272,25 +265,6 @@ jobs:
           echo "VERSIONE=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')" >> "$GITHUB_ENV"
       - name: dipendenze della verifica
         run: python -m pip install -r requirements-verifica-contratti.txt
-      - name: la sorgente del manifesto fissa lo stesso commit
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import sys
-
-          def unique_pairs(pairs):
-              result = {}
-              for key, value in pairs:
-                  if key in result:
-                      raise ValueError("chiave JSON duplicata")
-                  result[key] = value
-              return result
-
-          with open("crates/plenora-cli/adozione.json", encoding="utf-8") as handle:
-              r = json.load(handle, object_pairs_hook=unique_pairs)["contracts_source"]["revision"]
-          sys.exit(0 if r == os.environ["CONTRATTI"] else "adozione.json fissa un altro commit")
-          PY
       - name: il tag e' la versione del workspace
         run: test "${GITHUB_REF_NAME}" = "v${VERSIONE}"
       - name: il CHANGELOG ha la voce della versione
@@ -303,7 +277,7 @@ jobs:
           chmod +x "${{ runner.temp }}/cli/plenora-data-linux-x86_64"
           python3 scripts/verifica_cli_contratti.py \
             --binario "${{ runner.temp }}/cli/plenora-data-linux-x86_64" \
-            --contratti .plenora-contracts
+            --contratti target/contratti
       - name: manifesto di adozione
         shell: bash
         run: |
@@ -318,7 +292,7 @@ jobs:
           artefatti+=(--artefatto "$(basename "$sorgente")|rust|$sorgente")
           artefatti+=(--artefatto "plenora.data-tools|runtime|$sorgente")
           python3 scripts/genera_manifesto_adozione.py \
-            --contratti .plenora-contracts \
+            --contratti target/contratti \
             --versione "$versione" \
             "${artefatti[@]}" \
             --verifica "release.yml costruzione: scripts/verifica_cli_contratti.py sulla CLI di ogni sistema (Linux, Windows)" \

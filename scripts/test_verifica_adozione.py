@@ -136,27 +136,6 @@ class ProveContrattiTests(unittest.TestCase):
                 self.assertNotIn("SEGRETO", output.getvalue())
 
 
-class DeltaTests(unittest.TestCase):
-    def test_censimento_chiuso(self):
-        import copy
-        source = {"contracts_source": {"revision": "new"}, "contract_delta": {
-            "from": "old", "to": "new", "groups": {"g": {
-                "status": "adottata", "scope": "regola", "evidence": "prova"}},
-            "files": [{"file": "a", "classification": "g"}]}}
-        with patch.object(verifica_adozione.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "a\n")):
-            verifica_adozione.verifica_delta(Path("contracts"), source)
-            for entries in ([], source["contract_delta"]["files"] * 2,
-                            [{"file": "b", "classification": "g"}]):
-                bad = copy.deepcopy(source)
-                bad["contract_delta"]["files"] = entries
-                with self.assertRaises(ValueError):
-                    verifica_adozione.verifica_delta(Path("contracts"), bad)
-            bad = copy.deepcopy(source)
-            bad["contract_delta"]["groups"]["g"]["status"] = "deviazione"
-            with self.assertRaises(ValueError):
-                verifica_adozione.verifica_delta(Path("contracts"), bad)
-
-
 if __name__ == "__main__":
     unittest.main()
 
@@ -210,22 +189,3 @@ class PrimariaTests(unittest.TestCase):
         req["rules"].remove("PRIM-006")
         with self.assertRaisesRegex(ValueError, "regole primaria"):
             verifica_adozione.verifica_primaria(Path("non-letto"), source)
-
-
-class PinManifestiTests(unittest.TestCase):
-    def test_un_secondo_manifesto_non_puo_adottare_un_altro_pin(self):
-        import json
-        import tempfile
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for revision in ("famiglia", "altro"):
-                for name, pin in (("adozione.json", "famiglia"), ("manifesto.json", revision)):
-                    (root / name).write_text(json.dumps({"contracts_source": {"revision": pin}}), "utf-8")
-                with patch.object(verifica_adozione.subprocess, "run", side_effect=[
-                                  subprocess.CompletedProcess([], 0, "adozione.json\nmanifesto.json\n"),
-                                  subprocess.CompletedProcess([], 0, "")]):
-                    if revision == "famiglia":
-                        verifica_adozione.verifica_pin_manifesti(root, "famiglia")
-                    else:
-                        with self.assertRaisesRegex(ValueError, "pin dei manifesti incoerente"):
-                            verifica_adozione.verifica_pin_manifesti(root, "famiglia")

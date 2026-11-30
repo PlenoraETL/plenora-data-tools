@@ -184,11 +184,10 @@ class CiLocaleTests(unittest.TestCase):
         actual = dict(steps)
         actual.pop(next(iter(actual)))
         self.assertNotEqual(actual, steps)
-        adoption = json.loads((ci.ROOT / 'crates/plenora-cli/adozione.json').read_text(encoding='utf-8'))
-        pins = [s['with']['ref'] for j in plan['jobs'] for s in j['steps']
-                if s['with'].get('repository') == 'PlenoraETL/plenora-contracts']
-        self.assertTrue(pins)
-        self.assertEqual(set(pins), {adoption['contracts_source']['revision']})
+        preparations = [s for j in plan['jobs'] for s in j['steps']
+                        if 'scripts/contracts_checkout.py' in str(s['raw'])]
+        self.assertTrue(preparations)
+
 
 
 if __name__ == '__main__':

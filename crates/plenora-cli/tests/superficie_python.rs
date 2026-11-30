@@ -76,7 +76,7 @@ fn la_mappa_python_e_una_sezione_valida_dei_binding_dei_contratti() {
     let mappa = mappa_python();
     // Al commit fissato la sezione Python di questo componente è nei
     // contratti: la mappa dell'artefatto è, alla lettera, quella sezione.
-    let documento_python = contratto("python-sdk-v1.json");
+    let documento_python = contratto("bindings/python-sdk-v1.json");
     let nostra = documento_python["components"]
         .as_array()
         .expect("components")
@@ -96,7 +96,7 @@ fn la_mappa_python_e_una_sezione_valida_dei_binding_dei_contratti() {
     // Ogni operazione del catalogo pubblico, con la sua versione e il suo
     // requisito; ogni simbolo una volta sola (validate_specs.py dei
     // contratti: niente entrypoint ripetuti in un componente).
-    let catalogo = contratto("data-tools-v3.json");
+    let catalogo = contratto("catalogs/data-tools-v3.json");
     let pubbliche: Vec<&Value> = catalogo["operations"]
         .as_array()
         .expect("operations")

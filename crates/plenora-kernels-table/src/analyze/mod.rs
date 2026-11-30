@@ -3866,7 +3866,7 @@ mod tests {
         // Copia del vettore contracts #57: la proiezione lascia solo la primaria.
         // Gli ingressi plurali restano unsupported; si prova il suo stato residuo.
         let oracle: Value = serde_json::from_str(include_str!(
-            "../../tests/fixtures/join-one-surviving-primary-canonical.json"
+            "../../../../target/contratti/vectors/primary-composition-v1/join-one-surviving-primary-canonical.json"
         ))
         .unwrap();
         assert_eq!(oracle["mapping"][0]["output"], oracle["expected_primary"]);

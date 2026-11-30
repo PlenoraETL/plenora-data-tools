@@ -13,8 +13,7 @@ ambiente che non importa il checkout per sbaglio. Lo script:
    i metadati installati e il wheel, e il modulo nativo installato deve
    essere byte per byte quello del wheel;
 4. copia `crates/plenora-data-py/python/tests` in una cartella di lavoro e
-   ci esegue pytest con `PLENORA_DATA_CONTRATTI` (le copie dei contratti con
-   SHA-256): fallisce con un test fallito, saltato o con nessun test
+   ci esegue pytest con `PLENORA_DATA_CONTRATTI` (il checkout al pin dei contratti): fallisce con un test fallito, saltato o con nessun test
    eseguito (un controllo saltato non è un controllo passato);
 5. le sonde delle prove (`_native._sonda_consegna`, `_native._sonda_lavoro`,
    `_native._sonda_scadenza`, feature Cargo `sonde-di-prova`): un wheel delle prove le deve avere; con
@@ -50,7 +49,7 @@ from check_python_version import declared, wheel_errors
 
 RADICE = Path(__file__).resolve().parents[1]
 PROVE = RADICE / "crates" / "plenora-data-py" / "python" / "tests"
-CONTRATTI = RADICE / "crates" / "plenora-cli" / "tests" / "fixtures" / "contratti"
+CONTRATTI = RADICE / "target" / "contratti"
 NOME_WHEEL = re.compile(
     r"^plenora_data-(?P<versione>[0-9][0-9A-Za-z.+-]*)-cp"
     + re.escape(declared().replace(".", ""))

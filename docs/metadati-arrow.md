@@ -7,8 +7,8 @@ profilo data-tools versione 2 per i casi che quei contratti lasciano alle
 operazioni: identità nelle collisioni e nelle concatenazioni (sotto,
 «Identità dei campi»), chiavi mancanti in ingresso e rifiuti delle operazioni
 geo («In ingresso»). I quattro vettori di conformità
-del vocabolario sono copiati byte per byte, con provenienza e SHA-256, in
-`crates/plenora-io/tests/fixtures/contratti/arrow-v1/`, e
+del vocabolario si leggono in `target/contratti/vectors/arrow-v1/`,
+dal checkout verificato del pin, e
 `crates/plenora-io/tests/contratti_arrow.rs` li fa passare dal confine
 pubblico: file Arrow IPC, `esegui_da_file` con un piano identità, file
 d'uscita riletto. Il codec delle chiavi è

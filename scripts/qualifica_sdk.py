@@ -50,6 +50,9 @@ def main():
             run([python, '-m', 'pip', 'install', '--no-deps', '--force-reinstall', files[0]])
             run([python, 'scripts/verifica_sdk_python.py', '--wheel', files[0],
                  *(['--rilascio'] if kind == 'rilascio' else [])])
+            if kind == 'rilascio':
+                run(['cargo', 'test', '-p', 'plenora-cli', '--test', 'equivalenza_superfici', '--locked'])
+                run([python, 'scripts/equivalenza_superfici.py', 'target/equivalenza/casi'])
             if kind == 'prove':
                 run(['cargo', 'run', '--locked', '-p', 'plenora-io', '--example', 'esporta_parita',
                      '--', directory / 'parita'])

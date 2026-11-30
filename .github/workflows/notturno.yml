@@ -49,6 +49,8 @@ jobs:
         run: |
           python -m pip install -r requirements-sdk-tests.txt
           python scripts/genera_corpus_fuzz.py fuzz/corpus
+      - name: Contratti al pin
+        run: python scripts/contracts_checkout.py
       - name: Rust nightly
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
         with:
@@ -88,6 +90,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version-file: .python-version
+      - name: Contratti al pin
+        run: python scripts/contracts_checkout.py
       - name: Rust 1.98.1 + llvm-tools
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
         with:
@@ -133,6 +137,8 @@ jobs:
           python-version-file: .python-version
       - name: dipendenze della suite e della misura
         run: python3 -m pip install -r requirements-coverage.txt
+      - name: Contratti al pin
+        run: python scripts/contracts_checkout.py
       - name: Rust 1.98.1 + llvm-tools
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
         with:
@@ -145,7 +151,7 @@ jobs:
         shell: bash
         env:
           IGNORA: (^|/)vendor/
-          PLENORA_DATA_CONTRATTI: ${{ github.workspace }}/crates/plenora-cli/tests/fixtures/contratti
+          PLENORA_DATA_CONTRATTI: ${{ github.workspace }}/target/contratti
         run: |
           mkdir -p coverage/python-binding/dist coverage/python-sdk
           # Ambiente prodotto dallo strumento fissato, non un file statico.
@@ -201,6 +207,8 @@ jobs:
           python-version-file: .python-version
       - name: advisories, licenses, bans e sources
         run: python scripts/check_cargo_deny.py
+      - name: Contratti al pin
+        run: python scripts/contracts_checkout.py
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
         with:
           toolchain: 1.98.1
@@ -231,6 +239,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version-file: .python-version
+      - name: Contratti al pin
+        run: python scripts/contracts_checkout.py
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
         with:
           toolchain: 1.98.1
@@ -251,6 +261,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version-file: .python-version
+      - name: Contratti al pin
+        run: python scripts/contracts_checkout.py
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
         with:
           toolchain: 1.98.1
@@ -273,6 +285,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version-file: .python-version
+      - name: Contratti al pin
+        run: python scripts/contracts_checkout.py
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
         with:
           toolchain: 1.98.1
@@ -313,12 +327,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version-file: .python-version
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: PlenoraETL/plenora-contracts
-          ref: 38d68b402389855edbcecb7ce57c31e91282cb4e
-          path: target/contratti
-          fetch-depth: 0
+      - name: Contratti al pin
+        run: python scripts/contracts_checkout.py
       - name: Prove complete dei contratti al pin
         run: |
           python -m pip install -r requirements-verifica-contratti.txt

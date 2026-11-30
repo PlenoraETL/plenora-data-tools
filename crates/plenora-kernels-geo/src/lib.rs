@@ -516,11 +516,11 @@ mod prove_del_calcolo_protetto {
 }
 
 /// Dimensione massima di un payload WKB: 64 MiB.
-pub const MAX_WKB_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_WKB_BYTES: usize = plenora_core::limits::DEFAULT_MAX_WKB_CELL_BYTES;
 /// Numero massimo di geometrie (radice e figli annidati) in un payload WKB.
 pub const MAX_WKB_COMPONENTS: u64 = 100_000;
 /// Profondita' massima di annidamento (multi-geometrie) di default.
-pub const MAX_WKB_DEPTH: usize = 64;
+pub const MAX_WKB_DEPTH: usize = plenora_core::limits::DEFAULT_MAX_GEOMETRY_DEPTH as usize;
 
 /// Flag EWKB (estensione PostGIS): ordinata Z presente.
 const EWKB_Z_FLAG: u32 = 0x8000_0000;

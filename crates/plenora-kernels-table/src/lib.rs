@@ -93,7 +93,7 @@ pub mod limiti_interni {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            max_rows: 10_000_000,
+            max_rows: plenora_core::limits::DEFAULT_MAX_ROWS,
             max_columns: limiti_interni::MAX_COLUMNS,
             // Stessa autorita' dei limiti del piano (`plenora_core::limits`).
             max_string_bytes: plenora_core::limits::DEFAULT_MAX_STRING_BYTES,

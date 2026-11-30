@@ -195,9 +195,8 @@ tabelle pubblicate sono quelle di `esegui_in_memoria` sullo stesso piano.
 ## Verifica e adozione
 
 - `cargo test -p plenora-cli`: il binario come sottoprocesso (stdout,
-  stderr, codice, documento intero) contro gli schemi dei contratti copiati
-  in `crates/plenora-cli/tests/fixtures/contratti/` con il loro SHA-256
-  (`provenienza.json`): inviluppo, errore, capacità (più CAP-005 e
+  stderr, codice, documento intero) contro gli schemi del checkout
+  `target/contratti`, preparato da `scripts/contracts_checkout.py`: inviluppo, errore, capacità (più CAP-005 e
   CAP-007), registro dei kernel contro `data-kernels-v2` (DT-001),
   operazioni, contratti, effetti e attributi contro `data-tools-v3`, comandi
   contro `bindings/cli-v1.json`, diagnostica per
@@ -206,8 +205,7 @@ tabelle pubblicate sono quelle di `esegui_in_memoria` sullo stesso piano.
   --contratti <checkout di plenora-contracts>`: le stesse verifiche di
   scoperta e d'errore con `jsonschema` e `tools/conformance_checks.py` dei
   contratti (il venv dei contratti ha i pacchetti);
-- `python scripts/verifica_adozione.py --contratti <checkout>`: pin coordinati,
-  copie contro i blob Git e SHA-256, catalogo v3, stati dei requisiti e
+- `python scripts/verifica_adozione.py --contratti <checkout>`: pin, catalogo v3, stati dei requisiti e
   forma del manifesto; poi esegue dal checkout fissato `tools/validate_specs.py`,
   `tools/test_messages.py`, `tools/test_gate_fuzz.py` e
   `tools/test_message_sentinels.py` (mutazioni sentinella e confronto della

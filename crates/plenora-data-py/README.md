@@ -257,8 +257,8 @@ lint, `--workspace --lib`) passa sul crate.
   contando la scadenza dalla partenza invece che dall'ingresso, le prove
   falliscono.
 - La suite Python (`python/tests`) valida errori, capacità e diagnostica
-  con `jsonschema` contro le copie degli schemi dei contratti
-  (`crates/plenora-cli/tests/fixtures/contratti`, SHA-256 verificato).
+  con `jsonschema` contro gli schemi del checkout dei contratti
+  (`target/contratti`, preparato da `scripts/contracts_checkout.py`).
 
 Costruire e provare in locale (Python >= 3.14 nel `PATH` anche per
 `cargo build --workspace`, che collega libpython):

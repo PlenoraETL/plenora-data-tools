@@ -72,16 +72,6 @@ class StrictJsonTests(unittest.TestCase):
                 module.loads(text)
         self.assertEqual(module.loads('{"a": [{"k": 1}, {"k": 2}]}'), {"a": [{"k": 1}, {"k": 2}]})
 
-    def test_hook_inline_rilascio(self):
-        path = Path(__file__).resolve().parents[1] / ".github/workflows/release.yml"
-        source = path.read_text(encoding="utf-8")
-        hook = source.split("          def unique_pairs(pairs):\n", 1)[1].split('          with open(', 1)[0]
-        source = "def unique_pairs(pairs):\n" + "\n".join(line[10:] for line in hook.splitlines())
-        namespace = {}
-        exec(source, namespace)
-        for text in DUPLICATI:
-            with self.assertRaisesRegex(ValueError, "^chiave JSON duplicata$"):
-                json.loads(text, object_pairs_hook=namespace["unique_pairs"])
 
 
 if __name__ == "__main__":

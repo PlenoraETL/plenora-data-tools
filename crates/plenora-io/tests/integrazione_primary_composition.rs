@@ -55,7 +55,7 @@ fn mapped_input(vector: &Value, side: usize, vertical: bool) -> RecordBatch {
 #[test]
 fn tredici_vettori_kernel_diretti_pipeline_e_inversione() {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../plenora-kernels-table/tests/riferimenti/primary-composition-v1");
+        .join("../../target/contratti/vectors/primary-composition-v1");
     let mut paths: Vec<_> = std::fs::read_dir(directory)
         .unwrap()
         .map(|p| p.unwrap().path())

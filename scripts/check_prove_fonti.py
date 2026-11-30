@@ -61,9 +61,7 @@ def verifica_copie(root):
         if entries is None:
             continue  # Rapporti storici, non manifesti di copie locali.
         folder = path.parent
-        if path.name == "primary-composition-provenienza.json":
-            folder /= "primary-composition-v1"
-        if path.name == "provenienza.json" or folder.name == "primary-composition-v1":
+        if path.name == "provenienza.json":
             actual = {p.name for p in folder.iterdir() if p.is_file() and p != path}
             if actual != set(entries):
                 errors.append(f"{path.relative_to(root).as_posix()}: inventario copie")
@@ -100,9 +98,9 @@ def verifica_ci(root):
         raise ValueError("gate PR filtrato")
     import yaml
     jobs = yaml.safe_load(ci)['jobs']
-    if set(jobs) != {'qualifica', 'windows'}:
-        raise ValueError('job CI diversi da qualifica e windows')
-    for job in jobs.values():
+    if set(jobs) != {'qualifica', 'windows', 'equivalenza'}:
+        raise ValueError('job CI diversi da qualifica, windows ed equivalenza')
+    for job in (jobs["qualifica"], jobs["windows"]):
         steps = [step for step in job['steps'] if step.get('run') == 'python scripts/qualifica.py --solo-verifica']
         if len(steps) != 1 or 'if' in steps[0]:
             raise ValueError('comando unico non incondizionato')

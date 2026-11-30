@@ -1,4 +1,4 @@
-"""Verifica offline pin, copie esatte e ambito dell'adozione dei contratti.
+"""Verifica offline pin e ambito dell'adozione dei contratti.
 
 Uso: python scripts/verifica_adozione.py --contratti <checkout>
 Il checkout deve essere gia' disponibile; non scarica dipendenze o sorgenti.
@@ -86,115 +86,18 @@ def verifica_primaria(contratti: Path, sorgente: dict) -> None:
              if rule.startswith("PRIM-") and req["status"] == "implemented"]
     if sorted(rules) != [f"PRIM-{i:03}" for i in range(1, 10)]:
         raise ValueError("regole primaria incomplete o duplicate")
-    folder = RADICE / "crates/plenora-kernels-table/tests/riferimenti"
-    provenance = strict_json.loads((folder / "primary-composition-provenienza.json").read_text("utf-8"))
-    revision = sorgente["contracts_source"]["revision"]
-    if provenance["commit"] != revision:
-        raise ValueError("pin composizione primaria incoerente")
-    prefix = "vectors/primary-composition-v1"
-    names = subprocess.run(["git", "-C", str(contratti), "ls-tree", "-r", "--name-only",
-                            revision, prefix], capture_output=True, check=True, text=True).stdout.splitlines()
-    if {Path(n).name for n in names} != set(provenance["file"]):
-        raise ValueError("inventario composizione primaria incoerente")
-    if {p.name for p in (folder / "primary-composition-v1").iterdir()} != set(provenance["file"]):
-        raise ValueError("copie composizione primaria incomplete")
-    for name in names:
-        original = subprocess.run(["git", "-C", str(contratti), "show", f"{revision}:{name}"],
-                                  capture_output=True, check=True).stdout
-        copy = (folder / "primary-composition-v1" / Path(name).name).read_bytes()
-        if copy != original or hashlib.sha256(copy).hexdigest() != provenance["file"][Path(name).name]:
-            raise ValueError("vettore primaria o digest incoerente")
-
-
-def verifica_delta(contratti: Path, sorgente: dict) -> None:
-    """Ogni file cambiato fra i pin ha una classificazione motivata."""
-    delta = sorgente["contract_delta"]
-    if delta["to"] != sorgente["contracts_source"]["revision"]:
-        raise ValueError("pin del censimento incoerente")
-    names = subprocess.run(
-        ["git", "-C", str(contratti), "diff", "--name-only", delta["from"], delta["to"]],
-        capture_output=True, check=True, text=True,
-    ).stdout.splitlines()
-    entries = delta["files"]
-    if len(entries) != len(names) or {e["file"] for e in entries} != set(names):
-        raise ValueError("censimento del delta incompleto o duplicato")
-    for entry in entries:
-        group = delta["groups"][entry["classification"]]
-        if group["status"] not in {"adottata", "non applicabile", "deviazione"}:
-            raise ValueError("stato del delta sconosciuto")
-        required = ("scope", "evidence")
-        if group["status"] == "deviazione":
-            required += ("rule", "hazard", "reentry")
-        if not all(group.get(key) for key in required):
-            raise ValueError("classificazione del delta senza motivazione")
-
-
-def verifica_pin_manifesti(radice: Path, revisione: str) -> None:
-    """Ogni manifesto del checkout adotta lo stesso pin della famiglia."""
-    nomi = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.json"], cwd=radice,
-        capture_output=True, check=True, text=True,
-    ).stdout.splitlines()
-    rimossi = set(subprocess.run(
-        ["git", "ls-files", "--deleted", "--", "*.json"], cwd=radice,
-        capture_output=True, check=True, text=True,
-    ).stdout.splitlines())
-    for nome in sorted(set(nomi) - rimossi):
-        testo = (radice / nome).read_text("utf-8")
-        if '"contracts_source"' not in testo:
-            continue
-        documento = strict_json.loads(testo)
-        if isinstance(documento, dict) and "contracts_source" in documento:
-            if documento["contracts_source"].get("revision") != revisione:
-                raise ValueError("pin dei manifesti incoerente")
 
 
 def verifica(contratti: Path, *, prove_esterne: bool = True) -> None:
     sorgente = strict_json.loads((RADICE / "crates/plenora-cli/adozione.json").read_text("utf-8"))
     revisione = sorgente["contracts_source"]["revision"]
-    verifica_pin_manifesti(RADICE, revisione)
     verifica_checkout(contratti, revisione)
-    verifica_delta(contratti, sorgente)
-    cartella = RADICE / "crates/plenora-cli/tests/fixtures/contratti"
-    provenienza = strict_json.loads((cartella / "provenienza.json").read_text("utf-8"))
-    if provenienza["commit"] != revisione:
-        raise ValueError("pin di provenienza incoerente")
-    if {p.name for p in cartella.iterdir()} != set(provenienza["file"]) | {"provenienza.json"}:
-        raise ValueError("inventario delle copie incoerente")
-    for nome, (percorso, digest) in provenienza["file"].items():
-        originale = subprocess.run(
-            ["git", "-C", str(contratti), "show", f"{revisione}:{percorso}"],
-            capture_output=True, check=True,
-        ).stdout
-        copia = (cartella / nome).read_bytes()
-        if copia != originale or hashlib.sha256(copia).hexdigest() != digest:
-            raise ValueError("copia dei contratti o digest incoerente")
-    geometria = RADICE / "crates/plenora-cli/tests/fixtures/arrow-data-v1"
-    prova = strict_json.loads((geometria / "provenienza.json").read_text("utf-8"))
-    if prova["commit"] != revisione:
-        raise ValueError("pin dei vettori geometrici incoerente")
-    originali = subprocess.run(
-        ["git", "-C", str(contratti), "ls-tree", "-r", "--name-only", revisione,
-         "vectors/arrow-data-v1"], capture_output=True, check=True, text=True,
-    ).stdout.splitlines()
-    nomi = {Path(nome).name for nome in originali}
-    if nomi != set(prova["file"]) or {p.name for p in geometria.iterdir()} != nomi | {"provenienza.json"}:
-        raise ValueError("inventario dei vettori geometrici incoerente")
-    for percorso in originali:
-        nome = Path(percorso).name
-        originale = subprocess.run(
-            ["git", "-C", str(contratti), "show", f"{revisione}:{percorso}"],
-            capture_output=True, check=True,
-        ).stdout
-        copia = (geometria / nome).read_bytes()
-        if copia != originale or hashlib.sha256(copia).hexdigest() != prova["file"][nome]:
-            raise ValueError("vettore geometrico o digest incoerente")
     verifica_regole_geometriche(sorgente)
     verifica_primaria(contratti, sorgente)
-    catalogo = strict_json.loads((cartella / "data-tools-v3.json").read_text("utf-8"))
+    catalogo = strict_json.loads((contratti / "catalogs/data-tools-v3.json").read_text("utf-8"))
     from jsonschema import Draft202012Validator
 
-    schema = strict_json.loads((cartella / "public-catalog-v2.schema.json").read_text("utf-8"))
+    schema = strict_json.loads((contratti / "schemas/public-catalog-v2.schema.json").read_text("utf-8"))
     Draft202012Validator.check_schema(schema)
     if not Draft202012Validator(schema).is_valid(catalogo):
         raise ValueError("catalogo non valido")
@@ -207,10 +110,6 @@ def verifica(contratti: Path, *, prove_esterne: bool = True) -> None:
             vietate = {"cli", "python_sdk"} if operazione["version"] == 3 else {"runtime"}
             if vietate.intersection(operazione["surfaces"]):
                 raise ValueError("DT-ABS-001/DT-ABS-002")
-    for relativo in ["scripts/verifica_cli_contratti.py", ".github/workflows/ci.yml",
-                     ".github/workflows/release.yml"]:
-        if revisione not in (RADICE / relativo).read_text("utf-8"):
-            raise ValueError("pin del gate incoerente")
     for requisito in sorgente["requirements"]:
         if requisito["status"] not in {"implemented", "deviation", "not_applicable"}:
             raise ValueError("stato del requisito non valido")
@@ -244,9 +143,9 @@ def main() -> int:
         verifica(args.contratti, prove_esterne=not args.senza_prove_esterne)
     except Exception:
         # Non propagare valori letti o diagnostica delle dipendenze nel gate.
-        print("adozione: verifica fallita (pin, copie, catalogo, manifesto o prove dei contratti)")
+        print("adozione: verifica fallita (pin, catalogo, manifesto o prove dei contratti)")
         return 1
-    print("adozione: pin, copie SHA-256, catalogo, requisiti e schema manifesto validi")
+    print("adozione: pin, catalogo, requisiti e schema manifesto validi")
     print("prove esterne: da notturno/CI" if args.senza_prove_esterne else "prove esterne: valide")
     return 0
 

@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn vettori_contratti_primary_composition_v1() {
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/riferimenti/primary-composition-v1");
+            .join("../../target/contratti/vectors/primary-composition-v1");
         let mut paths = std::fs::read_dir(directory)
             .unwrap()
             .map(|p| p.unwrap().path())

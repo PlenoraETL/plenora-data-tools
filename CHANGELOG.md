@@ -10,6 +10,16 @@ voce è «non rilasciata» finché il tag non esiste; prima di pubblicare la
 release si sostituisce con la data, e `release.yml` rifiuta una release
 la cui versione non ha qui una voce datata.
 
+## [7.1.0] - non rilasciata
+
+- Contratti di famiglia letti dal checkout verificato del pin; eliminate le copie
+  versionate e i confronti copia/pin, compresi i registri di provenienza derivati.
+- Matrice fissa di equivalenza CLI, SDK Python e Rust per sei famiglie e tre
+  errori, con confronto degli esiti e dei dati Arrow tra Linux e Windows in CI.
+- Rimossi i rifiuti dello zero per quattro campi di Limits non applicati dal
+  prodotto; default di righe, byte WKB e profondita condivisi da una fonte.
+  Restano le guardie effettive su memoria e geometrie.
+
 ## [7.0.0] - 2026-11-30
 
 ### Manutenzione

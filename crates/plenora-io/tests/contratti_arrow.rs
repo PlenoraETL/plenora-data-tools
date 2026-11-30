@@ -3,9 +3,8 @@
 //! pubblico del componente: schema Arrow dal vettore, file Arrow IPC,
 //! `esegui_da_file` con un piano identità, file d'uscita riletto.
 //!
-//! I vettori sono copie byte per byte del commit dei contratti registrato in
-//! `tests/fixtures/contratti/arrow-v1/provenienza.json`, con il loro
-//! SHA-256: il primo test verifica che nessuno li abbia toccati.
+//! I vettori si leggono da target/contratti, preparato e verificato da
+//! `scripts/contracts_checkout.py` prima della suite.
 //!
 //! I vettori non dicono la categoria dell'errore atteso; il vocabolario
 //! (sezione 4) vuole `schema` o `crs` per i metadati incoerenti, e qui ogni
@@ -13,7 +12,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,7 +29,6 @@ use plenora_io::{
 };
 use plenora_pipeline::Pipeline;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 /// Chiavi che il vocabolario vuole su ogni campo `geoarrow.wkb`
 /// (sezione 4).
@@ -46,11 +44,7 @@ const CHIAVI_GEOMETRIA: &[&str] = &[
 ];
 
 fn cartella_vettori() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join("fixtures")
-        .join("contratti")
-        .join("arrow-v1")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/contratti/vectors/arrow-v1")
 }
 
 fn vettore(nome: &str) -> Value {
@@ -140,39 +134,6 @@ fn esegui(pipeline: &Pipeline, ingresso: &Path, uscita: &Path) -> Result<(), Ple
 fn scrivi_grezzo(tabella: &RecordBatch, percorso: &Path) {
     let file = File::create(percorso).expect("file");
     plenora_io::ipc::scrivi(tabella, file).expect("scrittura IPC grezza");
-}
-
-#[test]
-fn i_vettori_sono_le_copie_registrate() {
-    let provenienza = vettore("provenienza.json");
-    assert_eq!(
-        provenienza["commit"],
-        "3c395a8db96df739024e203b22794af340dc8a7f"
-    );
-    let registrati: BTreeMap<String, String> = provenienza["file"]
-        .as_object()
-        .expect("file")
-        .iter()
-        .map(|(nome, hash)| (nome.clone(), hash.as_str().expect("hash").to_owned()))
-        .collect();
-    let mut presenti = BTreeMap::new();
-    for voce in std::fs::read_dir(cartella_vettori()).expect("cartella") {
-        let percorso = voce.expect("voce").path();
-        let nome = percorso.file_name().unwrap().to_str().unwrap().to_owned();
-        if nome == "provenienza.json" {
-            continue;
-        }
-        let byte = std::fs::read(&percorso).expect("byte");
-        let hash = Sha256::digest(&byte)
-            .iter()
-            .fold(String::new(), |mut testo, b| {
-                use std::fmt::Write as _;
-                let _ = write!(testo, "{b:02x}");
-                testo
-            });
-        presenti.insert(nome, hash);
-    }
-    assert_eq!(presenti, registrati);
 }
 
 /// Un vettore valido attraversa il confine: si scrive, il piano identità lo

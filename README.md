@@ -324,3 +324,11 @@ se tutti i job sono PASS. Anche cache e artefatti non riprodotti impediscono
 lo zero aggregato. Gli override registrati sono `CARGO_BUILD_JOBS=4` e
 `CARGO_INCREMENTAL=0`, oltre alle impostazioni di rete/pip. Le ricevute locali
 non sostituiscono la CI Linux e Windows richiesta prima del merge.
+
+### Contratti di famiglia
+
+Prima di compilare le prove: `python scripts/contracts_checkout.py`.
+Il comando prepara `target/contratti` dal repository pubblico al pin in
+`crates/plenora-cli/adozione.json`, ne verifica impronta e pulizia e aggiorna
+solo un checkout pulito; modifiche locali sono un errore. Qualifica e CI lo eseguono prima delle suite.
+Schemi, cataloghi e vettori si leggono da quel checkout; non sono copie del prodotto.

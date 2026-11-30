@@ -817,7 +817,7 @@ fn l_annullamento_dopo_l_inizio_della_pubblicazione_e_partial() {
 /// controlla solo la lettura fino alle sorgenti).
 #[test]
 fn il_vettore_di_richiesta_dei_contratti_si_legge() {
-    let vettore = contratto("data-run-request-v3.json");
+    let vettore = contratto("vectors/runtime-v1/data-run-request-v3.json");
     let payload = &vettore["payload"];
     registro()
         .valida("data-execution-input-v3.schema.json", payload)
@@ -1037,7 +1037,7 @@ fn un_intero_scritto_con_la_frazione_si_rifiuta() {
 }
 
 fn invocazione_runtime() -> plenora_cli::runtime_binding::RuntimeInvocation {
-    let vector = contratto("data-run-request-v3.json");
+    let vector = contratto("vectors/runtime-v1/data-run-request-v3.json");
     plenora_cli::runtime_binding::RuntimeInvocation {
         content_type: vector["content_type"].as_str().unwrap().into(),
         metadata: serde_json::from_value(vector["metadata"].clone()).unwrap(),
@@ -1050,8 +1050,8 @@ fn invocazione_runtime() -> plenora_cli::runtime_binding::RuntimeInvocation {
 fn runtime_vettori_rifiuto_e_identita_senza_resolver() {
     use plenora_cli::runtime_binding::RuntimeBinding;
     for name in [
-        "data-run-input-contract-malformed.json",
-        "data-run-input-contract-mismatch.json",
+        "vectors/runtime-probes-v1/data-run-input-contract-malformed.json",
+        "vectors/runtime-probes-v1/data-run-input-contract-mismatch.json",
     ] {
         let probe = contratto(name);
         let mut request = invocazione_runtime();
@@ -1209,7 +1209,7 @@ fn runtime_vettori_pubblicazione_e_manifesto_chiuso() {
         .unwrap();
     let operations = caps["operations"].as_array().unwrap();
     assert_eq!(operations.len(), 4);
-    let bindings = contratto("runtime-v1.json");
+    let bindings = contratto("bindings/runtime-v1.json");
     let component = bindings["components"]
         .as_array()
         .unwrap()
@@ -1243,11 +1243,14 @@ fn runtime_vettori_pubblicazione_e_manifesto_chiuso() {
         .iter()
         .any(|o| o["id"] == "data.run" && o["version"] == 2));
     for (fault, vector) in [
-        (None, "data-run-success-v3.json"),
-        (Some(Guasto::Parziale), "data-run-partial-error-v3.json"),
+        (None, "vectors/runtime-v1/data-run-success-v3.json"),
+        (
+            Some(Guasto::Parziale),
+            "vectors/runtime-v1/data-run-partial-error-v3.json",
+        ),
         (
             Some(Guasto::ScadenzaIgnota),
-            "data-run-unknown-error-v3.json",
+            "vectors/runtime-v1/data-run-unknown-error-v3.json",
         ),
     ] {
         let mut resolver = risolutore();
@@ -1267,7 +1270,7 @@ fn runtime_vettori_pubblicazione_e_manifesto_chiuso() {
             .valida("runtime-vector-v1.schema.json", &envelope)
             .unwrap();
 
-        if vector == "data-run-success-v3.json" {
+        if vector == "vectors/runtime-v1/data-run-success-v3.json" {
             registro()
                 .valida("data-execution-result-v3.schema.json", &doc)
                 .unwrap();
@@ -1369,9 +1372,10 @@ fn runtime_catalog_describe_validate_api_comuni() {
         );
     }
     request.content_type = "application/json".into();
-    request.metadata =
-        serde_json::from_value(contratto("data-validate-request-v2.json")["metadata"].clone())
-            .unwrap();
+    request.metadata = serde_json::from_value(
+        contratto("vectors/runtime-v1/data-validate-request-v2.json")["metadata"].clone(),
+    )
+    .unwrap();
 
     request.payload=json!({"plan":serde_json::from_str::<Value>(PIANO).unwrap(),"inputs":richiesta()["inputs"]}).to_string().into_bytes();
     let result = binding.invoke(&request, &Interruzione::default());

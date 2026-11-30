@@ -14,6 +14,13 @@ use serde::Deserialize;
 
 use crate::error::{PlenoraError, Result};
 
+/// Righe di default per input, output e archi; condiviso con i kernel tabellari.
+pub const DEFAULT_MAX_ROWS: usize = 10_000_000;
+/// Byte di default per una cella WKB, condiviso con metadati e decoder.
+pub const DEFAULT_MAX_WKB_CELL_BYTES: usize = 64 * 1024 * 1024;
+/// Profondita' WKB di default, rappresentabile in ogni tipo di conteggio usato.
+pub const DEFAULT_MAX_GEOMETRY_DEPTH: u8 = 64;
+
 /// Limiti di righe, semanticamente distinti.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -47,9 +54,9 @@ pub struct RowLimits {
 impl Default for RowLimits {
     fn default() -> Self {
         Self {
-            max_input_rows: 10_000_000,
-            max_output_rows: 10_000_000,
-            max_rows_per_edge: 10_000_000,
+            max_input_rows: DEFAULT_MAX_ROWS as u64,
+            max_output_rows: DEFAULT_MAX_ROWS as u64,
+            max_rows_per_edge: DEFAULT_MAX_ROWS as u64,
             max_expansion_factor: 100.0,
         }
     }
@@ -182,7 +189,8 @@ impl Limits {
     /// Un limite fuori dominio si rifiuta, non si corregge: una correzione
     /// silenziosa (per esempio `max_input_rows.max(1)`) eseguirebbe il piano
     /// con limiti diversi da quelli dichiarati. Un limite a zero rende il
-    /// componente incapace di fare alcunche', e va detto subito.
+    /// componente incapace di fare alcunche', e va detto subito. I campi
+    /// documentati come non applicati non impongono rifiuti di configurazione.
     /// `max_expansion_factor` dev'essere finito e positivo: un `NaN` rende
     /// falso ogni confronto e aprirebbe il limite.
     ///
@@ -213,18 +221,6 @@ impl Limits {
         }
         if self.max_governed_memory_bytes == 0 {
             return nullo("max_governed_memory_bytes");
-        }
-        if self.max_payload_bytes == 0 {
-            return nullo("max_payload_bytes");
-        }
-        if self.max_batches == 0 {
-            return nullo("max_batches");
-        }
-        if self.max_wkb_cell_bytes == 0 {
-            return nullo("max_wkb_cell_bytes");
-        }
-        if self.max_geometry_depth == 0 {
-            return nullo("max_geometry_depth");
         }
         if self.max_string_bytes == 0 {
             return nullo("max_string_bytes");
@@ -258,10 +254,10 @@ impl Default for Limits {
             plan: PlanLimits::default(),
             max_governed_memory_bytes: DEFAULT_MAX_GOVERNED_MEMORY_BYTES,
             max_parallelism: 0, // 0 = numero di core logici
-            max_wkb_cell_bytes: 64 * 1024 * 1024,
+            max_wkb_cell_bytes: DEFAULT_MAX_WKB_CELL_BYTES as u64,
             max_payload_bytes: 16 * 1024 * 1024 * 1024,
             max_batches: 65_536,
-            max_geometry_depth: 64,
+            max_geometry_depth: u32::from(DEFAULT_MAX_GEOMETRY_DEPTH),
             max_string_bytes: DEFAULT_MAX_STRING_BYTES,
             max_regex_bytes: DEFAULT_MAX_REGEX_BYTES,
         }
@@ -349,6 +345,20 @@ pub(crate) fn expansion_exceeded_wide(output_rows: u64, base_rows: u128, factor:
 #[cfg(test)]
 mod tests {
     use super::{expansion_exceeded, Limits, PlanLimits, DEFAULT_MAX_GOVERNED_MEMORY_BYTES};
+
+    #[test]
+    fn campi_non_applicati_non_rifiutano_la_configurazione() {
+        for value in [0, 1, u64::MAX] {
+            let limits = Limits {
+                max_payload_bytes: value,
+                max_batches: value,
+                max_wkb_cell_bytes: value,
+                max_geometry_depth: if value == 0 { 0 } else { u32::MAX },
+                ..Limits::default()
+            };
+            assert_successo!(limits.validate(), ());
+        }
+    }
 
     #[test]
     fn il_default_governato_viene_dall_autorita_ed_e_quello_pubblicato() {
