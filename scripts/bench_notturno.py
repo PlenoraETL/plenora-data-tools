@@ -1,4 +1,4 @@
-"""Fixture fisse, release, mediana di sette campioni; regressione oltre +15%."""
+"""Fixture fisse, release, mediana di sette campioni; regressione oltre +15% e +1 ms."""
 import argparse
 from decimal import Decimal
 import json
@@ -50,12 +50,19 @@ def medians(document):
     return result
 
 
+PAVIMENTO_S = Decimal('0.001')
+
+
 def compare(current, previous):
     failed = False
     for name, value in current.items():
-        regression = previous is not None and Decimal(str(value)) > Decimal(str(previous[name])) * Decimal('1.15')
+        # Regressione = +15% E almeno +1 ms: sotto il millisecondo il rumore del
+        # runner condiviso supera il 15% anche su codice identico (IO v11.2.0).
+        regression = previous is not None and (
+            Decimal(str(value)) > Decimal(str(previous[name])) * Decimal('1.15')
+            and Decimal(str(value)) - Decimal(str(previous[name])) > PAVIMENTO_S)
         failed |= regression
-        delta = 'prima baseline' if previous is None else f'{value / previous[name] - 1:+.1%}'
+        delta = 'prima baseline' if previous is None else f'{value / previous[name] - 1:+.1%}; soglia +15% e +1 ms'
         print(f'{name}: {value * 1000:.6f} ms; {delta}; {"ROSSO" if regression else "OK"}', flush=True)
     return int(failed)
 
