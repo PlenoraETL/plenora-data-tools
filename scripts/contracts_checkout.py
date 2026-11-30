@@ -8,9 +8,17 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECKOUT = ROOT / 'target/contratti'
 
 
-def prepare():
-    """Verifica il pin e il worktree prima di leggere o eseguire contratti."""
+def prepare(fresh=False):
+    """Verifica il pin e il worktree prima di leggere o eseguire contratti.
+
+    Un checkout modificato si rifiuta, non si ripara. `fresh` lo ricrea da
+    zero prima della verifica: serve alla CI, dove la cache di `target/`
+    restaura il checkout di un run precedente.
+    """
     from genera_manifesto_adozione import verifica_checkout
+    if fresh and CHECKOUT.exists():
+        import shutil
+        shutil.rmtree(CHECKOUT)
     adoption = strict_json.loads((ROOT / 'crates/plenora-cli/adozione.json').read_text('utf-8'))
     source = adoption['contracts_source']
     if not CHECKOUT.exists():
@@ -29,4 +37,5 @@ def prepare():
 
 
 if __name__ == '__main__':
-    print(prepare())
+    import sys
+    print(prepare(fresh='--fresh' in sys.argv[1:]))

@@ -89,7 +89,7 @@ jobs:
             cp target/release/plenora-data "dist/${{ matrix.cli }}"
           fi
       - name: Contratti al pin
-        run: python scripts/contracts_checkout.py
+        run: python scripts/contracts_checkout.py --fresh
       - name: sorgente
         if: runner.os == 'Linux'
         shell: bash
@@ -177,7 +177,7 @@ jobs:
         with:
           python-version-file: .python-version
       - name: Contratti al pin
-        run: python scripts/contracts_checkout.py
+        run: python scripts/contracts_checkout.py --fresh
       - name: wheel scaricato e suite Python
         shell: bash
         env:
@@ -251,7 +251,7 @@ jobs:
       - name: Cache delle licenze al lock
         run: cargo fetch --locked
       - name: Contratti al pin
-        run: python scripts/contracts_checkout.py
+        run: python scripts/contracts_checkout.py --fresh
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           pattern: rilascio-*
