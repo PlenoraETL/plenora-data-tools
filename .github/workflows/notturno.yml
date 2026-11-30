@@ -27,65 +27,68 @@ jobs:
       contents: read
       actions: read
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      with:
-        ref: ${{ env.CANDIDATE_SHA }}
-    - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
-      with:
-        toolchain: 1.98.1
-    - name: Ultimo risultato del workflow e ramo
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: python3 scripts/bench_precedente.py
-    - name: Misura e confronto delle mediane (regressione maggiore del 15 percento)
-      env:
-        PLENORA_BENCH_SOURCE_REVISION: ${{ env.CANDIDATE_SHA }}
-      run: |
-        if [ -f target/bench/previous.json ]; then
-          python3 scripts/bench_notturno.py --previous target/bench/previous.json
-        else
-          python3 scripts/bench_notturno.py
-        fi
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      if: always()
-      with:
-        name: data-tools-bench-v1
-        path: target/bench/current.json
-        if-no-files-found: error
-        retention-days: 90
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
+        with:
+          toolchain: 1.98.1
+      - name: Ultimo risultato del workflow e ramo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/bench_precedente.py
+      - name: Misura e confronto delle mediane (regressione maggiore del 15 percento)
+        env:
+          PLENORA_BENCH_SOURCE_REVISION: ${{ env.CANDIDATE_SHA }}
+        run: |
+          if [ -f target/bench/previous.json ]; then
+            python3 scripts/bench_notturno.py --previous target/bench/previous.json
+          else
+            python3 scripts/bench_notturno.py
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: data-tools-bench-v1
+          path: target/bench/current.json
+          if-no-files-found: error
+          retention-days: 90
   mutazione:
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     continue-on-error: true
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      with:
-        ref: ${{ env.CANDIDATE_SHA }}
-    - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
-      with:
-        toolchain: 1.98.1
-    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
-      with:
-        python-version-file: .python-version
-    - name: Dipendenze della campagna
-      run: |
-        python3 -m pip install -r requirements-sdk-tests.txt
-        python3 scripts/contracts_checkout.py --fresh
-        cargo install cargo-mutants --locked --version 27.1.0
-    - name: Mutanti dei crate di prodotto (osservazione, nessun gate)
-      continue-on-error: true
-      run: >-
-        timeout --signal=INT --kill-after=60s 300m
-        cargo mutants --workspace --all-features --test-workspace=true --copy-vcs=true
-        --exclude '**/examples/**' --exclude 'fuzz/**'
-        --exclude 'vendor/**' --timeout-multiplier 2 --minimum-test-timeout 180 --jobs 2
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      if: always()
-      with:
-        name: mutanti-${{ github.run_id }}
-        path: mutants.out/
-        if-no-files-found: warn
-        retention-days: 90
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
+        with:
+          toolchain: 1.98.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version-file: .python-version
+      - name: Dipendenze della campagna
+        run: |
+          python3 -m pip install -r requirements-sdk-tests.txt
+          python3 scripts/contracts_checkout.py --fresh
+          mkdir -p target/mutazione
+          cargo install cargo-mutants --locked --version 27.1.0 2>&1 | tee target/mutazione/install.log
+      - name: Mutanti dei crate di prodotto (osservazione, nessun gate)
+        continue-on-error: true
+        run: >-
+          timeout --signal=INT --kill-after=60s 300m
+          cargo mutants --workspace --all-features --test-workspace=true --gitignore=false --copy-target=true --copy-vcs=true
+          --exclude '**/examples/**' --exclude 'fuzz/**'
+          --exclude 'vendor/**' --timeout-multiplier 2 --minimum-test-timeout 180 --jobs 2
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: mutanti-${{ github.run_id }}
+          path: |
+            mutants.out/
+            target/mutazione/
+          if-no-files-found: warn
+          retention-days: 90
   fuzz:
     name: fuzz ${{ matrix.target }}
     runs-on: ubuntu-latest

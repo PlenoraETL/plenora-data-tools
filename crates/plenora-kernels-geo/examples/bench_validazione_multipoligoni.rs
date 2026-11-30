@@ -62,7 +62,8 @@ fn celle(quante: usize) -> Vec<(f64, f64)> {
         .collect()
 }
 
-fn reticolo(quante: usize) -> Vec<Polygon<f64>> {
+#[must_use]
+pub fn reticolo(quante: usize) -> Vec<Polygon<f64>> {
     celle(quante)
         .into_iter()
         .map(|(x, y)| Polygon::new(quadrato(2.0 * x, 2.0 * y, 1.0), vec![]))
@@ -119,7 +120,11 @@ fn misura(forma: &str, taglia: usize, mut corsa: impl FnMut() -> bool) {
 }
 
 /// La stessa fixture attraverso il percorso Arrow con chiave e aggregato.
-fn tabella_dissolve(
+///
+/// # Panics
+///
+/// Se la fixture fissa non si codifica come WKB o batch Arrow.
+pub fn tabella_dissolve(
     taglia: usize,
 ) -> (
     plenora_core::arrow::array::RecordBatch,

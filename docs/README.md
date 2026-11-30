@@ -6,6 +6,7 @@ cronologia delle modifiche si consulta in Git.
 
 | documento | contenuto |
 | --- | --- |
+| [Promesse e prove](PROMESSE.md) | comportamenti pubblici, test qualificati, regressioni e oracoli conservati |
 | [Errori e limiti 4.0](limiti.md) | Migrazione dell ordine degli assi e censimento |
 | [`RELEASE.md`](RELEASE.md) | avvisi di licenza, confezionamento degli artefatti e assenze che bloccano il rilascio |
 | [`operazioni.md`](operazioni.md) | riferimento generato delle operazioni, una scheda ciascuna (sorgenti in [`schede/`](schede/)) |

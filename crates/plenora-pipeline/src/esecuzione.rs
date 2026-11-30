@@ -20,10 +20,10 @@
 //! Dopo ogni passo l'output del kernel deve avere nomi e tipi del contratto
 //! inferito in validazione (altrimenti `Internal`: analisi e kernel
 //! divergono) e riceve lo schema del contratto
-//! (`arrow_schema_from_contract`). Si controllano limiti di righe, colonne
+//! (`arrow_schema_from_contract`). Si controllano limiti di righe
 //! ed espansione, per un solo batch per arco.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
@@ -157,32 +157,16 @@ fn righe(batch: &RecordBatch) -> Result<u64> {
         .map_err(|_| PlenoraError::Internal("numero di righe non rappresentabile".to_owned()))
 }
 
-/// Limiti del piano su un batch: righe,
-/// colonne, nomi di colonna ripetuti.
-fn validate_batch(batch: &RecordBatch, limits: &plenora_kernels_table::Limits) -> Result<()> {
+/// Le righe dipendono dai dati. Colonne e nomi sono verificati una sola
+/// volta in preparazione; gli input devono avere lo schema preparato e
+/// `conforma` rifiuta ogni divergenza delle uscite dal contratto.
+fn validate_rows(batch: &RecordBatch, limits: &plenora_kernels_table::Limits) -> Result<()> {
     if batch.num_rows() > limits.max_rows {
         return Err(PlenoraError::ResourceLimit(format!(
             "batch con {} righe oltre il limite {}",
             batch.num_rows(),
             limits.max_rows
         )));
-    }
-    if batch.num_columns() > limits.max_columns {
-        return Err(PlenoraError::ResourceLimit(format!(
-            "schema con {} colonne oltre il limite {}",
-            batch.num_columns(),
-            limits.max_columns
-        )));
-    }
-    let mut names = HashSet::new();
-    for field in batch.schema().fields() {
-        plenora_core::avanzamento::checkpoint(1)?;
-        if !names.insert(field.name()) {
-            return Err(PlenoraError::Schema(format!(
-                "nome colonna duplicato: {}",
-                field.name()
-            )));
-        }
     }
     Ok(())
 }
@@ -653,7 +637,7 @@ impl PipelineValidata {
                 righe_tabella,
             )
             .map_err(|errore| errore.con_contesto(&format!("input `{nome}`")))?;
-            validate_batch(&tabella, &self.limiti_kernel)
+            validate_rows(&tabella, &self.limiti_kernel)
                 .map_err(|errore| errore.con_contesto(&format!("input `{nome}`")))?;
             let righe_input = righe(&tabella)?;
             if righe_input > self.limiti.rows.max_input_rows {
@@ -776,7 +760,7 @@ impl PipelineValidata {
                         esegui_kernel(passo, &ingressi, &limiti_kernel, contratto)
                             .map_err(|errore| diagnostica_nella_base(errore, passo))
                             .and_then(|(uscita, effetti, perse)| {
-                                validate_batch(&uscita, &self.limiti_kernel)?;
+                                validate_rows(&uscita, &self.limiti_kernel)?;
                                 let righe_out = righe(&uscita)?;
                                 // Come a `190c493` (`blocking.rs`), l'arco d'uscita del
                                 // piano ha solo `max_output_rows`, controllato alla fine.
