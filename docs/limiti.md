@@ -1480,7 +1480,7 @@ devono avere lo schema dichiarato, metadati compresi.
 | `reproject_batches` | `crates/plenora-kernels-geo/src/riproiezione.rs:752` | Guardia comune diretta con il CRS sorgente esplicito |
 | `campo_riproiettato` | `crates/plenora-kernels-geo/src/riproiezione.rs:230` | Non dipende dagli assi d'ingresso: costruisce metadati d'uscita, non trasforma celle |
 | `batch_geometry_cells` | `crates/plenora-kernels-geo/src/arrow_adapter.rs:70` | Non dipende dagli assi: accesso allo storage Binary, nessun calcolo |
-| `verifica_tabella` | `crates/plenora-kernels-geo/src/valori_arrow.rs:381` | Non dipende dagli assi: struttura WKB, tipi, dimensioni e SRID; nessun controllo geografico del dominio |
+| `verifica_colonne` | `crates/plenora-kernels-geo/src/valori_arrow.rs` | Non dipende dagli assi: struttura WKB, tipi, dimensioni e SRID; nessun controllo geografico del dominio |
 | `Pipeline::validate` | `crates/plenora-pipeline/src/validazione.rs:431` | `analyze_geo_contract` per ogni passo geo |
 | `PipelineValidata::run`, `run_interrompibile` | `crates/plenora-pipeline/src/esecuzione.rs:514`, `:530` | Solo piani validati dalla guardia; confronto completo degli schemi dei batch prima dell'esecuzione |
 | `normalizza_schema` | `crates/plenora-pipeline/src/validazione.rs:202` | Non dipende dagli assi: normalizzazione dei tipi Arrow |

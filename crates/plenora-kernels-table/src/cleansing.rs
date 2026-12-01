@@ -662,8 +662,6 @@ pub fn coalesce_fast(batch: &RecordBatch, indices: &[usize]) -> Option<ArrayRef>
 ///
 /// Come [`replace_con_limiti`].
 pub fn replace(batch: &RecordBatch, config: &Replace) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
-    crate::require_geometry_support(&batch.schema())?;
     replace_con_limiti(batch, config, &crate::Limits::default())
 }
 

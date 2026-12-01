@@ -21,7 +21,7 @@ use super::{
     MAX_CLEAN_VERTICES, MAX_NODING_WORK, MAX_SPLIT_WORK,
 };
 use crate::arrow_adapter::{
-    batch_geometry_cells, decode_geometry_cell, encode_geometry, map_cells, map_nullable,
+    batch_geometry_cells, decode_geometry_cell, encode_geometry, map_cells,
 };
 use crate::extended_algorithms::{split_line, ExtendedAlgorithmError};
 
@@ -66,44 +66,14 @@ pub fn make_valid_batches(
     geometry_column: &str,
     precision: Precision,
 ) -> Result<Vec<RecordBatch>, PlenoraError> {
-    for batch_arrow in batches {
-        plenora_core::valida_arrow::batch(batch_arrow)?;
-    }
-    crate::arrow_adapter::verifica_schemi_batch(schema, batches)?;
-    let geometry_index =
-        crate::analyze::richiedi_ordine_assi_schema("geo.make_valid", schema, geometry_column)?;
-    let mut fields: Vec<Field> = schema
-        .fields()
-        .iter()
-        .map(|field| field.as_ref().clone())
-        .collect();
-    let input_geometry = schema.field(geometry_index);
-    fields[geometry_index] = output_geometry_field(input_geometry, input_geometry.is_nullable());
-    let output_schema = Arc::new(Schema::new_with_metadata(
-        fields,
-        crate::arrow_adapter::transformed_geometry_schema_metadata(schema.metadata()),
-    ));
-    let mut output = Vec::with_capacity(batches.len());
-    for batch in batches {
-        let cells = batch_geometry_cells(batch, geometry_index, geometry_column)?;
-        let repaired = map_nullable(cells, |payload| {
-            make_valid_wkb(payload, RepairMethod::Linework, true, precision)
-                .map(Some)
-                .map_err(PlenoraError::from)
-        })?;
-        output.push(plenora_core::batch_con_colonna(
-            batch,
-            output_schema.clone(),
-            geometry_index,
-            Arc::new(
-                repaired
-                    .iter()
-                    .map(Option::as_deref)
-                    .collect::<BinaryArray>(),
-            ),
-        )?);
-    }
-    Ok(output)
+    make_valid_batches_con_mantieni(
+        schema,
+        batches,
+        geometry_column,
+        precision,
+        super::mantieni::Mantieni::Tutte,
+    )
+    .map(|(output, _)| output)
 }
 
 /// Le celle riparate da `geo.make_valid` e le parti scartate dal filtro.
@@ -160,8 +130,17 @@ pub fn make_valid_celle(
 /// Riparazione con filtro dimensionale e conteggi per il resoconto esistente.
 /// I null restano null; il default conserva i byte delle celle valide.
 ///
+/// La facciata: schema e buffer verificati qui, poi [`make_valid_celle`] su
+/// ogni batch, lo stesso ciclo del runner.
+///
 /// # Errors
-/// Come [`make_valid_batches`], piu' overflow dei conteggi delle parti.
+/// `PlenoraError::Crs` se il CRS non e' risolto o gli assi non sono
+/// dichiarati nella sua convenzione (`AXIS_ORDER_REQUIRED`), prima delle celle;
+/// `PlenoraError::Schema` se un batch ha schema diverso da quello dichiarato
+/// o la colonna geometria manca o non e' WKB;
+/// `PlenoraError::ResourceLimit` per una cella oltre il limite; l'errore
+/// della prima cella che fallisce in ordine di riga, tradotto con
+/// `From<RustBackendError>`; overflow dei conteggi delle parti.
 pub fn make_valid_batches_con_mantieni(
     schema: &SchemaRef,
     batches: &[RecordBatch],
@@ -169,42 +148,40 @@ pub fn make_valid_batches_con_mantieni(
     precision: Precision,
     mantieni: super::mantieni::Mantieni,
 ) -> Result<(Vec<RecordBatch>, super::mantieni::PartiScartate), PlenoraError> {
-    let mut output = make_valid_batches(schema, batches, geometry_column, precision)?;
-    let mut perse = super::mantieni::PartiScartate::default();
-    if mantieni == super::mantieni::Mantieni::Tutte {
-        return Ok((output, perse));
+    for batch_arrow in batches {
+        plenora_core::valida_arrow::batch(batch_arrow)?;
     }
-    let index = schema
-        .index_of(geometry_column)
-        .map_err(|_| PlenoraError::Schema("make_valid: colonna geometria assente".into()))?;
-    for (input, repaired) in batches.iter().zip(&mut output) {
-        let originali = batch_geometry_cells(input, index, geometry_column)?;
-        let celle = batch_geometry_cells(repaired, index, geometry_column)?;
-        let mut filtrate = BinaryBuilder::new();
-        for (originale, riparata) in originali.iter().zip(celle.iter()) {
-            plenora_core::avanzamento::checkpoint(0)?;
-            if let (Some(originale), Some(riparata)) = (originale, riparata) {
-                let ingresso = crate::wkb_decoder::decode_validated(originale)?;
-                let esito = crate::wkb_decoder::decode_validated(riparata)?;
-                let (geometria, scarti) = super::mantieni::filtra(&ingresso, esito)?;
-                crate::valida_ogc(&geometria)?;
-                perse.aggiungi(scarti)?;
-                filtrate.append_value(encode_geometry(&geometria)?);
-            } else if originale.is_none() && riparata.is_none() {
-                filtrate.append_null();
-            } else {
-                return Err(PlenoraError::Internal(
-                    "make_valid: null incoerenti dopo riparazione".into(),
-                ));
-            }
-        }
-        plenora_core::avanzamento::checkpoint(celle.len())?;
-        *repaired = plenora_core::batch_con_colonna(
-            repaired,
-            repaired.schema(),
-            index,
-            Arc::new(filtrate.finish()),
-        )?;
+    crate::arrow_adapter::verifica_schemi_batch(schema, batches)?;
+    let geometry_index =
+        crate::analyze::richiedi_ordine_assi_schema("geo.make_valid", schema, geometry_column)?;
+    let mut fields: Vec<Field> = schema
+        .fields()
+        .iter()
+        .map(|field| field.as_ref().clone())
+        .collect();
+    let input_geometry = schema.field(geometry_index);
+    fields[geometry_index] = output_geometry_field(input_geometry, input_geometry.is_nullable());
+    let output_schema = Arc::new(Schema::new_with_metadata(
+        fields,
+        crate::arrow_adapter::transformed_geometry_schema_metadata(schema.metadata()),
+    ));
+    let mut perse = super::mantieni::PartiScartate::default();
+    let mut output = Vec::with_capacity(batches.len());
+    for batch in batches {
+        let cells = batch_geometry_cells(batch, geometry_index, geometry_column)?;
+        let (riparate, scarti) = make_valid_celle(cells, precision, mantieni)?;
+        perse.aggiungi(scarti)?;
+        output.push(plenora_core::batch_con_colonna(
+            batch,
+            output_schema.clone(),
+            geometry_index,
+            Arc::new(
+                riparate
+                    .iter()
+                    .map(Option::as_deref)
+                    .collect::<BinaryArray>(),
+            ),
+        )?);
     }
     Ok((output, perse))
 }

@@ -320,7 +320,7 @@ pub fn densify_validated(
             collection
                 .0
                 .iter()
-                .map(|child| densify(child, max_segment_length, max_output_coordinates))
+                .map(|child| densify_validated(child, max_segment_length, max_output_coordinates))
                 .collect::<Result<Vec<_>, _>>()?
                 .into(),
         ),
@@ -698,6 +698,20 @@ pub fn frechet_distance(
 ) -> Result<Option<f64>, ExtendedAlgorithmError> {
     validate_input(&Geometry::LineString(left.clone()))?;
     validate_input(&Geometry::LineString(right.clone()))?;
+    frechet_distance_validated(left, right, max_coordinate_pairs)
+}
+
+/// [`frechet_distance`] su linee **gia' verificate OGC** dal chiamante (la
+/// fase di verifica del runner).
+///
+/// # Errors
+///
+/// Come [`frechet_distance`], senza il rifiuto degli ingressi.
+pub fn frechet_distance_validated(
+    left: &LineString<f64>,
+    right: &LineString<f64>,
+    max_coordinate_pairs: u64,
+) -> Result<Option<f64>, ExtendedAlgorithmError> {
     let left_count =
         u64::try_from(left.0.len()).map_err(|_| ExtendedAlgorithmError::IndexOverflow)?;
     let right_count =

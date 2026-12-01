@@ -38,7 +38,6 @@ use plenora_core::contract::DataContract;
 use plenora_core::limits::expansion_exceeded;
 use plenora_core::memoria::{byte_dati, byte_vivi};
 use plenora_core::{ErrorPhase, PlenoraError, Result};
-use plenora_kernels_table::EffettiKernel;
 
 use crate::budget::Ingresso;
 use crate::validazione::{
@@ -349,6 +348,17 @@ thread_local! {
     pub static CHIAMATE_KERNEL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Gli effetti di un passo che l'uscita non mostra, in un solo canale dal
+/// kernel al resoconto: conteggi, mai valori.
+#[derive(Debug, Default)]
+struct EffettiPasso {
+    /// Righe in cui una divisione con operandi non null ha dato null
+    /// (`formula`, `expression` con `on_division_by_zero = "null"`).
+    righe_divisione_per_zero: u64,
+    /// Componenti scartate per dimensione da `make_valid` con `tipo_ingresso`.
+    parti_scartate_make_valid: Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>,
+}
+
 /// Chiama il kernel. Un panico diventa `Internal` con la sola forma del
 /// payload, mai il testo (può contenere valori di riga).
 fn esegui_kernel(
@@ -356,35 +366,40 @@ fn esegui_kernel(
     ingressi: &[&RecordBatch],
     limiti: &plenora_kernels_table::Limits,
     contratto: &DataContract,
-) -> Result<(
-    RecordBatch,
-    EffettiKernel,
-    Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>,
-)> {
+) -> Result<(RecordBatch, EffettiPasso)> {
     #[cfg(test)]
     CHIAMATE_KERNEL.with(|chiamate| chiamate.set(chiamate.get() + 1));
     plenora_core::avanzamento::checkpoint_kernel(passo.descrittore.id)?;
-    let nessuno = |uscita| (uscita, EffettiKernel::default());
-    let mut parti_scartate = None;
     // Gli ingressi sono tabelle gia' validate come buffer Arrow dal runner
     // (gli input all'avvio, le uscite dopo `conforma`): i kernel ricevono
     // dati verificati e non ripetono il controllo. Le geometrie le verifica
     // il passo geo, una volta (`PassoGeo::esegui`).
     let chiamata = || match (&passo.kernel, ingressi) {
         (KernelPasso::Geo(geo), _) => geo
-            .esegui(
-                ingressi,
-                contratto,
-                limiti.max_governed_memory_bytes,
-                &mut parti_scartate,
-            )
-            .map(nessuno),
-        (KernelPasso::Tabellare(preparato), [unico]) => {
-            preparato.esegui_unario_con_effetti_verificato(unico, limiti)
-        }
+            .esegui(ingressi, contratto, limiti.max_governed_memory_bytes)
+            .map(|(uscita, parti_scartate_make_valid)| {
+                (
+                    uscita,
+                    EffettiPasso {
+                        righe_divisione_per_zero: 0,
+                        parti_scartate_make_valid,
+                    },
+                )
+            }),
+        (KernelPasso::Tabellare(preparato), [unico]) => preparato
+            .esegui_unario_con_effetti_verificato(unico, limiti)
+            .map(|(uscita, effetti)| {
+                (
+                    uscita,
+                    EffettiPasso {
+                        righe_divisione_per_zero: effetti.righe_divisione_per_zero,
+                        parti_scartate_make_valid: None,
+                    },
+                )
+            }),
         (KernelPasso::Tabellare(preparato), [sinistra, destra]) => preparato
             .esegui_binario_verificato(sinistra, destra, limiti)
-            .map(nessuno),
+            .map(|uscita| (uscita, EffettiPasso::default())),
         (KernelPasso::Tabellare(_), _) => Err(PlenoraError::Internal(
             "numero di input diverso da quello validato".to_owned(),
         )),
@@ -417,7 +432,7 @@ fn esegui_kernel(
             output.num_rows(),
         )?;
     }
-    Ok((output, effects, parti_scartate))
+    Ok((output, effects))
 }
 
 /// La diagnostica per riga di un passo nella base decisa in validazione.
@@ -747,35 +762,34 @@ impl PipelineValidata {
                 ..self.limiti_kernel.clone()
             };
 
-            let (uscita, effetti, parti_scartate_make_valid) =
-                plenora_core::avanzamento::nel_passo(
-                    indice,
-                    interruzione.scadenza,
-                    interruzione.annullamento.clone(),
-                    osservatore.clone(),
-                    || {
-                        esegui_kernel(passo, &ingressi, &limiti_kernel, contratto)
-                            .map_err(|errore| diagnostica_nella_base(errore, passo))
-                            .and_then(|(uscita, effetti, perse)| {
-                                validate_rows(&uscita, &self.limiti_kernel)?;
-                                let righe_out = righe(&uscita)?;
-                                // Come a `190c493` (`blocking.rs`), l'arco d'uscita del
-                                // piano ha solo `max_output_rows`, controllato alla fine.
-                                if !self.outputs.contains(&passo.out) {
-                                    check_edge_counts(&self.limiti, righe_out)?;
-                                }
-                                check_expansion(passo, &self.limiti, &righe_in, righe_out)?;
-                                // `conforma` ricostruisce l'uscita con
-                                // `plenora_core::batch_with_rows`, che valida
-                                // ogni colonna: entra fra le residenti gia'
-                                // validata e i passi che la leggono non lo
-                                // ripetono.
-                                let uscita = conforma(&uscita, contratto)?;
-                                Ok((uscita, effetti, perse))
-                            })
-                    },
-                )
-                .map_err(nel)?;
+            let (uscita, effetti) = plenora_core::avanzamento::nel_passo(
+                indice,
+                interruzione.scadenza,
+                interruzione.annullamento.clone(),
+                osservatore.clone(),
+                || {
+                    esegui_kernel(passo, &ingressi, &limiti_kernel, contratto)
+                        .map_err(|errore| diagnostica_nella_base(errore, passo))
+                        .and_then(|(uscita, effetti)| {
+                            validate_rows(&uscita, &self.limiti_kernel)?;
+                            let righe_out = righe(&uscita)?;
+                            // Come a `190c493` (`blocking.rs`), l'arco d'uscita del
+                            // piano ha solo `max_output_rows`, controllato alla fine.
+                            if !self.outputs.contains(&passo.out) {
+                                check_edge_counts(&self.limiti, righe_out)?;
+                            }
+                            check_expansion(passo, &self.limiti, &righe_in, righe_out)?;
+                            // `conforma` ricostruisce l'uscita con
+                            // `plenora_core::batch_with_rows`, che valida
+                            // ogni colonna: entra fra le residenti gia'
+                            // validata e i passi che la leggono non lo
+                            // ripetono.
+                            let uscita = conforma(&uscita, contratto)?;
+                            Ok((uscita, effetti))
+                        })
+                },
+            )
+            .map_err(nel)?;
             let righe_out = righe(&uscita)?;
 
             let con_uscita = byte_vivi(vivi.values().chain(std::iter::once(&uscita)))?;
@@ -801,7 +815,7 @@ impl PipelineValidata {
                 vivi.remove(nome);
             }
             passi.push(ReportPasso {
-                parti_scartate_make_valid,
+                parti_scartate_make_valid: effetti.parti_scartate_make_valid,
                 effetti_localizzati: passo.effetti_localizzati.clone(),
                 out: passo.out.clone(),
                 op,

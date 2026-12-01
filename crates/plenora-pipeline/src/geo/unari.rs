@@ -506,7 +506,7 @@ fn distanza(
             extended::hausdorff_distance_validated(geometria, altra, MAX_COPPIE_COORDINATE)
                 .map_err(|e| del_kernel(op, &e))
         }
-        Distanza::Frechet => extended_algorithms::frechet_distance(
+        Distanza::Frechet => extended_algorithms::frechet_distance_validated(
             linea(op, geometria)?,
             linea(op, altra)?,
             MAX_COPPIE_COORDINATE,

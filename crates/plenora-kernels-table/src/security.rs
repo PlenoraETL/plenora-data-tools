@@ -1206,8 +1206,6 @@ fn mask(value: &str, config: &Masking) -> Result<String> {
 ///
 /// Come [`mask_data_con_limiti`].
 pub fn mask_data(batch: &RecordBatch, config: &MaskData) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
-    crate::require_geometry_support(&batch.schema())?;
     mask_data_con_limiti(batch, config, &crate::Limits::default())
 }
 

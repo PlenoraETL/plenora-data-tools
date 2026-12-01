@@ -381,8 +381,6 @@ fn equal_width_edges(numeric: &[Option<f64>], count: usize) -> Result<Vec<f64>> 
 ///   null); valore non convertibile in numero (gli errori di
 ///   `scalar_as_numero`); gli errori di `replace_or_append`.
 pub fn bin(batch: &RecordBatch, config: &Bin) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
-    crate::require_geometry_support(&batch.schema())?;
     bin_con_limiti(batch, config, &Limits::default())
 }
 

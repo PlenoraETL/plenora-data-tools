@@ -41,6 +41,17 @@ la cui versione non ha qui una voce datata.
   ripetevano fino a tre volte per passo. I buffer Arrow di ogni tabella si
   validano una volta, all'ingresso fra le residenti. Le facciate pubbliche
   che verificano da sole restano per i chiamanti esterni.
+- Kernel tabellari: gli helper comuni (`replace_or_append`, `batch_with_rows`,
+  `select_rows`, `validate_sortable`, `visit_key_ids`, `prendi_righe`,
+  `setops::validate_schema`) non rivalidano i buffer a ogni chiamata (prima
+  anche in ciclo, con costo quadratico); le guardie di schema e config stanno
+  nelle facciate pubbliche, i corpi `*_verificato` partono dal lavoro. La
+  formula nel percorso generico risolve le colonne una volta per passo.
+- Un solo canale degli effetti dal kernel al resoconto (divisioni per zero e
+  parti scartate di `make_valid`); un solo ciclo di riparazione e filtro per
+  `make_valid` (facciata e runner). Rimosse due facciate senza chiamanti:
+  `dissolve::gruppi_in_ordine` e `valori_arrow::verifica_tabella` (resta
+  `verifica_colonne`).
 
 ## [7.1.0] - 2026-11-30
 

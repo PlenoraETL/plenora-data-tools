@@ -217,19 +217,6 @@ pub fn dissolve_geometrie(
 ///
 /// # Errors
 /// Rifiuti di schema, chiavi non ordinabili o indici non rappresentabili.
-pub fn gruppi_in_ordine(
-    op: &str,
-    batch: &RecordBatch,
-    chiavi: &[usize],
-) -> Result<Vec<Vec<usize>>> {
-    plenora_core::valida_arrow::batch(batch)?;
-    gruppi_in_ordine_verificato(op, batch, chiavi)
-}
-
-/// [`gruppi_in_ordine`] su una tabella gia' validata dal chiamante.
-///
-/// # Errors
-/// Come [`gruppi_in_ordine`], senza il rifiuto dei buffer.
 pub fn gruppi_in_ordine_verificato(
     op: &str,
     batch: &RecordBatch,

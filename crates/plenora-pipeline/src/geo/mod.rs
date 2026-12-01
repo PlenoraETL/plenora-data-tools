@@ -47,7 +47,7 @@ use plenora_core::contract::{
 use plenora_core::crs::ResolvedCrs;
 use plenora_core::limits::Limits;
 use plenora_core::{PlenoraError, Result};
-use plenora_kernels_geo::arrow_adapter::{map_cells, map_nullable};
+use plenora_kernels_geo::arrow_adapter::map_cells;
 use plenora_kernels_geo::decoded_size::decoded_size_xy;
 use plenora_kernels_geo::geodetica::EllissoideGeodetico;
 use plenora_kernels_geo::margine::MargineMemoria;
@@ -225,7 +225,7 @@ fn byte_decodificate_previste(celle: &BinaryArray) -> u64 {
 /// Ogni cella non-null nel dominio di validita' del CRS, dopo la sola
 /// decodifica strutturale.
 fn verifica_dominio(op: &str, celle: &BinaryArray, crs: &ResolvedCrs) -> Result<()> {
-    map_nullable(celle, |cella| {
+    map_cells(celle, |cella| {
         let geometria = plenora_kernels_geo::wkb_decoder::decode_validated(cella)?;
         nel_dominio(op, &geometria, crs)?;
         Ok(None::<()>)
@@ -490,6 +490,9 @@ impl PassoGeo {
     /// che tengono vive le geometrie decodificate dei due lati, il margine
     /// si verifica dalle intestazioni del WKB prima di decodificare.
     ///
+    /// Rende la tabella montata e, per `make_valid` con `tipo_ingresso`, le
+    /// parti scartate: l'unico canale degli effetti verso il resoconto.
+    ///
     /// # Errors
     ///
     /// Gli errori della verifica degli ingressi, dei kernel e del montaggio.
@@ -498,8 +501,10 @@ impl PassoGeo {
         ingressi: &[&RecordBatch],
         uscita: &DataContract,
         margine: usize,
-        parti_scartate: &mut Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>,
-    ) -> Result<RecordBatch> {
+    ) -> Result<(
+        RecordBatch,
+        Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>,
+    )> {
         let margine = MargineMemoria::byte(u64::try_from(margine).unwrap_or(u64::MAX));
         if ingressi.len() != self.lati.len() {
             return Err(PlenoraError::Internal(format!(
@@ -538,6 +543,7 @@ impl PassoGeo {
             verifica_colonne(batch, &escluse)?;
         }
         let mut verificati = verificati.into_iter();
+        let mut parti_scartate = None;
         let (colonne, righe) = match &self.kernel {
             Kernel::Unario(kernel) => {
                 let [batch] = ingressi else {
@@ -564,14 +570,15 @@ impl PassoGeo {
                         self.op
                     )));
                 };
-                kernel.esegui(
+                let (colonne, righe, perse) = kernel.esegui(
                     self.op,
                     verificati.next().flatten(),
                     batch,
                     *righe_massime,
                     margine,
-                    parti_scartate,
-                )?
+                )?;
+                parti_scartate = perse;
+                (colonne, righe)
             }
             Kernel::Binario(kernel, righe_massime) => {
                 let ([sinistra, destra], Some(geo_left), Some(geo_right)) = (
@@ -593,7 +600,7 @@ impl PassoGeo {
                 )?
             }
         };
-        monta(self.op, uscita, colonne, righe)
+        monta(self.op, uscita, colonne, righe).map(|tabella| (tabella, parti_scartate))
     }
 }
 

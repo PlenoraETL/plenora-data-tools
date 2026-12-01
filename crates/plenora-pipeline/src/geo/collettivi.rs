@@ -315,8 +315,12 @@ impl KernelCollettivo {
         batch: &RecordBatch,
         righe_massime: u64,
         margine: MargineMemoria,
-        parti_scartate: &mut Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>,
-    ) -> Result<(Vec<ArrayRef>, usize)> {
+    ) -> Result<(
+        Vec<ArrayRef>,
+        usize,
+        Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>,
+    )> {
+        let senza_perdite = |(colonne, righe)| (colonne, righe, None);
         if let Self::Griglia {
             estensione,
             lato,
@@ -324,7 +328,7 @@ impl KernelCollettivo {
             centroidi,
         } = self
         {
-            return griglia(estensione, *lato, *forma, *centroidi);
+            return griglia(estensione, *lato, *forma, *centroidi).map(senza_perdite);
         }
         let (lato, verificate) = lato.ok_or_else(|| {
             PlenoraError::Internal(format!("{op}: operazione senza colonna geometria"))
@@ -333,26 +337,27 @@ impl KernelCollettivo {
         let righe = batch.num_rows();
         match self {
             Self::Espandi(espansione) => {
-                espandi(op, espansione, (lato, celle), batch, righe_massime)
+                espandi(op, espansione, (lato, celle), batch, righe_massime).map(senza_perdite)
             }
             Self::Ripara(precisione, mantieni) => {
                 let (riparate, perse) = make_valid_celle(celle, *precisione, *mantieni)?;
-                if *mantieni == plenora_kernels_geo::rust_backend::mantieni::Mantieni::TipoIngresso
-                {
-                    *parti_scartate = Some(perse);
-                }
+                let perse = (*mantieni
+                    == plenora_kernels_geo::rust_backend::mantieni::Mantieni::TipoIngresso)
+                    .then_some(perse);
                 let mut colonne = batch.columns().to_vec();
                 sostituisci(op, &mut colonne, lato.indice, vec![binaria(&riparate)?])?;
-                Ok((colonne, righe))
+                Ok((colonne, righe, perse))
             }
-            _ => self.esegui_decodificate(
-                op,
-                lato,
-                verificate.geometrie(op)?,
-                batch,
-                righe_massime,
-                margine,
-            ),
+            _ => self
+                .esegui_decodificate(
+                    op,
+                    lato,
+                    verificate.geometrie(op)?,
+                    batch,
+                    righe_massime,
+                    margine,
+                )
+                .map(senza_perdite),
         }
     }
 

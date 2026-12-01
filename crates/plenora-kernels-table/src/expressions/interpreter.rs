@@ -610,8 +610,6 @@ fn scalar_timestamp_ms(value: &Scalar, context: &str) -> Result<Option<i64>> {
 /// - `ResourceLimit`: `length` oltre `u32::MAX` caratteri;
 /// - `Internal`: invarianti interne violate.
 pub fn expression(batch: &RecordBatch, config: &ExpressionTransform) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
-    crate::require_geometry_support(&batch.schema())?;
     expression_con_effetti(batch, config, &crate::Limits::default()).map(|(uscita, _)| uscita)
 }
 

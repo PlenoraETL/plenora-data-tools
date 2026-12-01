@@ -426,22 +426,15 @@ impl ContrattoValore {
     }
 }
 
-/// Verifica i valori geometrici prima del kernel, in ordine di riga e campo.
-/// Il passaggio tabellare non decodifica i byte e non chiama questa funzione.
+/// Verifica i valori delle colonne geometria di una tabella gia' validata.
+///
+/// In ordine di riga e campo, saltando le colonne `escluse` (gli operandi,
+/// che la fase di verifica del runner percorre una volta insieme alla
+/// decodifica). Il passaggio tabellare non decodifica i byte e non chiama
+/// questa funzione.
 ///
 /// # Errors
 /// `DataMapping` per byte, tipi o dimensioni; `Crs` per SRID incoerenti.
-pub fn verifica_tabella(tabella: &RecordBatch) -> Result<()> {
-    plenora_core::valida_arrow::batch(tabella)?;
-    verifica_colonne(tabella, &[])
-}
-
-/// Come [`verifica_tabella`] su una tabella gia' validata, saltando le
-/// colonne `escluse` (gli operandi, che la fase di verifica del runner
-/// percorre una volta insieme alla decodifica).
-///
-/// # Errors
-/// Come [`verifica_tabella`].
 pub fn verifica_colonne(tabella: &RecordBatch, escluse: &[usize]) -> Result<()> {
     let schema = tabella.schema();
     let mut colonne = Vec::new();

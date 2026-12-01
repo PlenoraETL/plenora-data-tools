@@ -1046,8 +1046,6 @@ fn verifica_divisione(config: &Formula, expression: &Expr) -> Result<()> {
 /// - `Internal`: invarianti interne violate, fra cui un valore calcolato di
 ///   tipo diverso da quello statico, in ENTRAMBI i versi.
 pub fn formula(batch: &RecordBatch, config: &Formula) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
-    crate::require_geometry_support(&batch.schema())?;
     formula_con_effetti(batch, config, &crate::Limits::default()).map(|(uscita, _)| uscita)
 }
 
