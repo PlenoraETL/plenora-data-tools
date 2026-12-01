@@ -245,8 +245,9 @@ crate::kernel_verificato! {
 // Pipeline lineare wide->long: lunga per costruzione, spezzarla peggiora la
 // leggibilita'.
 #[allow(clippy::too_many_lines)]
-pub fn melt, melt_verificato(batch: &RecordBatch, config: &Melt, limits: &Limits) -> Result<RecordBatch>; [batch] {
+pub fn melt, melt_verificato(batch: &RecordBatch, config: &Melt, limits: &Limits) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let id_indices =
         plenora_core::avanzamento::con_iter(config.id_columns.iter(), |visite_controllate| {
             visite_controllate
@@ -984,8 +985,9 @@ crate::kernel_verificato! {
 // Pipeline lineare: lunga per costruzione, spezzarla peggiora la
 // leggibilita'.
 #[allow(clippy::too_many_lines)]
-pub fn pivot, pivot_verificato(batch: &RecordBatch, config: &Pivot, limits: &Limits) -> Result<RecordBatch>; [batch] {
+pub fn pivot, pivot_verificato(batch: &RecordBatch, config: &Pivot, limits: &Limits) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let index_names = config.nomi_indice();
     let index_indices =
         plenora_core::avanzamento::con_iter(index_names.iter(), |visite_controllate| {
@@ -1309,9 +1311,10 @@ crate::kernel_verificato! {
 // Pipeline lineare: lunga per costruzione, spezzarla peggiora la
 // leggibilita'.
 #[allow(clippy::too_many_lines)]
-pub fn transpose, transpose_verificato(batch: &RecordBatch, config: &Transpose, limits: &Limits) -> Result<RecordBatch>; [batch] {
+pub fn transpose, transpose_verificato(batch: &RecordBatch, config: &Transpose, limits: &Limits) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_nomi()?;
+} {
     let id_index = config
         .id_column
         .as_deref()
@@ -1568,13 +1571,14 @@ crate::kernel_verificato! {
 /// - `ResourceLimit`: righe di output oltre `max_rows`, indice elemento o
 ///   riga oltre `u32`;
 /// - `InvalidPlan`: nome di output non valido, `empty_policy=drop`.
-pub fn explode, explode_verificato(batch: &RecordBatch, config: &Explode, limits: &Limits) -> Result<RecordBatch>; [batch] {
+pub fn explode, explode_verificato(batch: &RecordBatch, config: &Explode, limits: &Limits) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     if matches!(config.empty_policy, EmptyListPolicy::Drop) {
         return Err(PlenoraError::InvalidPlan(
             "explode.empty_policy=drop e' remediation implicita; usare un nodo esplicito di selezione o partizione accepted/rejected".into(),
         ));
     }
+} {
     let index = column_index(batch, &config.column)?;
     crate::require_non_geometry(batch.schema().field(index))?;
     let list = plenora_core::colonna_tipizzata::<ListArray>(batch, index)
@@ -1662,8 +1666,9 @@ crate::kernel_verificato! {
 /// - `ResourceLimit`: colonne di output oltre `max_columns`, righe oltre
 ///   `u32::MAX`;
 /// - `InvalidPlan`: nome di colonna figlia non valido.
-pub fn unnest, unnest_verificato(batch: &RecordBatch, config: &Unnest, limits: &Limits) -> Result<RecordBatch>; [batch] {
+pub fn unnest, unnest_verificato(batch: &RecordBatch, config: &Unnest, limits: &Limits) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let index = column_index(batch, &config.column)?;
     crate::require_non_geometry(batch.schema().field(index))?;
     let structure = plenora_core::colonna_tipizzata::<StructArray>(batch, index)
@@ -2109,7 +2114,7 @@ pub fn table_diff, table_diff_verificato(
     right: &RecordBatch,
     config: &TableDiff,
     limits: &Limits,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     if config.left_keys.is_empty() || config.left_keys.len() != config.right_keys.len() {
@@ -2117,6 +2122,7 @@ pub fn table_diff, table_diff_verificato(
             "chiavi table_diff non valide".into(),
         ));
     }
+} {
     let left_keys =
         plenora_core::avanzamento::con_iter(config.left_keys.iter(), |visite_controllate| {
             visite_controllate

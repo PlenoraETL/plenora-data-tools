@@ -851,10 +851,11 @@ pub fn fuzzy_join, fuzzy_join_verificato(
     right: &RecordBatch,
     config: &FuzzyJoin,
     limits: &Limits,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     crate::require_join_geometry_support(&left.schema(), &right.schema())?;
+} {
     fuzzy_join_con_chunk(left, right, config, limits, CHUNK_PROBE_FUZZY)
 
 }

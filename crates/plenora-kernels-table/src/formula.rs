@@ -1073,8 +1073,9 @@ pub fn formula_con_effetti, formula_con_effetti_verificato(
     batch: &RecordBatch,
     config: &Formula,
     limits: &crate::Limits,
-) -> Result<(RecordBatch, crate::EffettiKernel)>; [batch] {
+) -> Result<(RecordBatch, crate::EffettiKernel)>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let expression = parse(&config.formula)?;
     verifica_divisione(config, &expression)?;
     // Tipo dallo schema, mai dai valori (vedi il doc sopra): una colonna

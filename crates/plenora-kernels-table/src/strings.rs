@@ -103,8 +103,9 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna assente o non `Utf8`;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn string_pad, string_pad_verificato(batch: &RecordBatch, config: &StringPad, limits: &Limits) -> Result<RecordBatch>; [batch] {
+pub fn string_pad, string_pad_verificato(batch: &RecordBatch, config: &StringPad, limits: &Limits) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let output_name = config.output_column.as_deref().unwrap_or(&config.column);
     validate_output_name(output_name)?;
     config.verifica_parametri()?;
@@ -179,8 +180,9 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna assente o non `Utf8`;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn string_length, string_length_verificato(batch: &RecordBatch, config: &StringLength) -> Result<RecordBatch>; [batch] {
+pub fn string_length, string_length_verificato(batch: &RecordBatch, config: &StringLength) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let output_name = config
         .output_column
         .clone()
@@ -304,13 +306,14 @@ pub fn string_extract, string_extract_verificato(
     batch: &RecordBatch,
     config: &StringExtract,
     limits: &Limits,
-) -> Result<RecordBatch>; [batch] {
+) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     if config.pattern.len() > limits.max_regex_bytes {
         return Err(PlenoraError::InvalidPlan(
             "pattern oltre max_regex_bytes".into(),
         ));
     }
+} {
     let regex = Regex::new(&config.pattern).map_err(|error| {
         PlenoraError::InvalidPlan(crate::motivo_regex_non_valida(&error).into())
     })?;
@@ -570,13 +573,14 @@ pub fn text_normalize, text_normalize_verificato(
     batch: &RecordBatch,
     config: &TextNormalize,
     limits: &Limits,
-) -> Result<RecordBatch>; [batch] {
+) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     if config.columns.is_empty() {
         return Err(PlenoraError::InvalidPlan(
             "text_normalize richiede almeno una colonna".into(),
         ));
     }
+} {
     let mut result = batch.clone();
     for name in &config.columns {
         plenora_core::avanzamento::checkpoint(1)?;

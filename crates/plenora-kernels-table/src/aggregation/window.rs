@@ -314,7 +314,7 @@ crate::kernel_verificato! {
 ///   schema; testo non numerico in `column`; in piu' gli errori di `sort`,
 ///   `scalar_as_string` (partizioni) e `replace_or_append`.
 #[allow(clippy::too_many_lines)] // Riduzione per finestra con checkpoint espliciti.
-pub fn rolling_window, rolling_window_verificato(batch: &RecordBatch, config: &RollingWindow) -> Result<RecordBatch>; [batch] {
+pub fn rolling_window, rolling_window_verificato(batch: &RecordBatch, config: &RollingWindow) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
     if config.window == 0 || config.min_periods == 0 || config.min_periods > config.window {
@@ -322,6 +322,7 @@ pub fn rolling_window, rolling_window_verificato(batch: &RecordBatch, config: &R
             "rolling_window: finestra non valida".into(),
         ));
     }
+} {
     let ordered = if let Some(column) = &config.order_column {
         sort_verificato(
             batch,
@@ -564,9 +565,10 @@ crate::kernel_verificato! {
 ///
 /// `cumcount` e `ntile` dipendono dalla posizione, ma il contratto numerico
 /// della colonna vale anche per loro.
-pub fn window_function, window_function_verificato(batch: &RecordBatch, config: &WindowFunction) -> Result<RecordBatch>; [batch] {
+pub fn window_function, window_function_verificato(batch: &RecordBatch, config: &WindowFunction) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_offset()?;
+} {
     if matches!(config.function, WindowKind::Ntile) {
         if config.buckets.is_none_or(|buckets| buckets == 0) {
             return Err(PlenoraError::InvalidPlan(

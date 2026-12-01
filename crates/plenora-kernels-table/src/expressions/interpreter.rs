@@ -639,9 +639,10 @@ pub fn expression_con_effetti, expression_con_effetti_verificato(
     batch: &RecordBatch,
     config: &ExpressionTransform,
     limits: &crate::Limits,
-) -> Result<(RecordBatch, crate::EffettiKernel)>; [batch] {
+) -> Result<(RecordBatch, crate::EffettiKernel)>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri(limits)?;
+} {
     // Tipo dallo SCHEMA, mai dai valori (vedi il doc sopra).
     let kind = static_output_kind(batch, config)?;
     let ctx = Contesto::new(config, limits);

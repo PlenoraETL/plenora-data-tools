@@ -76,9 +76,10 @@ crate::kernel_verificato! {
 ///   (`columns` vuoto, un nome ripetuto); un nome assente non toglie niente;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn drop_columns, drop_columns_verificato(batch: &RecordBatch, config: &DropColumns) -> Result<RecordBatch>; [batch] {
+pub fn drop_columns, drop_columns_verificato(batch: &RecordBatch, config: &DropColumns) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
+} {
     let removed: HashSet<&str> =
         plenora_core::avanzamento::con_iter(config.columns.iter(), |visite_controllate| {
             visite_controllate.map(String::as_str).collect()
@@ -122,7 +123,7 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna non trovata nello schema;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn select_columns, select_columns_verificato(batch: &RecordBatch, config: &SelectColumns) -> Result<RecordBatch>; [batch] {
+pub fn select_columns, select_columns_verificato(batch: &RecordBatch, config: &SelectColumns) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     crate::require_unique_names(&batch.schema())?;
     if config.columns.is_empty() {
@@ -130,6 +131,7 @@ pub fn select_columns, select_columns_verificato(batch: &RecordBatch, config: &S
             "select_columns richiede almeno una colonna".into(),
         ));
     }
+} {
     let schema = batch.schema();
     let mut seen = HashSet::new();
     let mut fields = Vec::with_capacity(config.columns.len());
@@ -461,7 +463,7 @@ crate::kernel_verificato! {
 ///   precisione/scala `Decimal128` (guardie interne, non attese);
 /// - `Internal`: colonna costruita con un tipo diverso da quello dichiarato
 ///   (guardia interna).
-pub fn align_schema, align_schema_verificato(batch: &RecordBatch, config: &AlignSchema) -> Result<RecordBatch>; [batch] {
+pub fn align_schema, align_schema_verificato(batch: &RecordBatch, config: &AlignSchema) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     crate::require_unique_names(&batch.schema())?;
     if config.columns.is_empty() {
@@ -469,6 +471,7 @@ pub fn align_schema, align_schema_verificato(batch: &RecordBatch, config: &Align
             "align_schema richiede almeno una colonna".into(),
         ));
     }
+} {
     let schema = batch.schema();
     let mut seen = HashSet::new();
     let mut fields = Vec::with_capacity(config.columns.len());
@@ -609,9 +612,10 @@ crate::kernel_verificato! {
 /// - `Schema`: la rinomina produce un nome duplicato;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn rename, rename_verificato(batch: &RecordBatch, config: &Rename) -> Result<RecordBatch>; [batch] {
+pub fn rename, rename_verificato(batch: &RecordBatch, config: &Rename) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
+} {
     let mapping: HashMap<&str, &str> =
         plenora_core::avanzamento::con_iter(config.renames.iter(), |visite_controllate| {
             visite_controllate
@@ -713,9 +717,10 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna non trovata nello schema;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn reorder_columns, reorder_columns_verificato(batch: &RecordBatch, config: &ReorderColumns) -> Result<RecordBatch>; [batch] {
+pub fn reorder_columns, reorder_columns_verificato(batch: &RecordBatch, config: &ReorderColumns) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     crate::require_unique_names(&batch.schema())?;
+} {
     let schema = batch.schema();
     let mut selected = Vec::with_capacity(batch.num_columns());
     let mut seen = HashSet::new();
@@ -839,7 +844,7 @@ pub fn concat_columns, concat_columns_verificato(
     batch: &RecordBatch,
     config: &ConcatColumns,
     limits: &Limits,
-) -> Result<RecordBatch>; [batch] {
+) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     if config.columns.is_empty() {
         return Err(PlenoraError::InvalidPlan(
@@ -848,6 +853,7 @@ pub fn concat_columns, concat_columns_verificato(
     }
     validate_output_name(&config.output_column)?;
     config.verifica_parametri()?;
+} {
     let separator = config.separatore();
     let arrays =
         plenora_core::avanzamento::con_iter(config.columns.iter(), |visite_controllate| {
@@ -982,7 +988,7 @@ pub fn split_column, split_column_verificato(
     batch: &RecordBatch,
     config: &SplitColumn,
     limits: &Limits,
-) -> Result<RecordBatch>; [batch] {
+) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     if config.delimitatore().is_empty() {
         return Err(PlenoraError::InvalidPlan("delimiter vuoto".into()));
@@ -997,6 +1003,7 @@ pub fn split_column, split_column_verificato(
             "split_column supera max_split_columns".into(),
         ));
     }
+} {
     let unique: HashSet<_> =
         plenora_core::avanzamento::con_iter(config.new_columns.iter(), |visite_controllate| {
             visite_controllate.collect()

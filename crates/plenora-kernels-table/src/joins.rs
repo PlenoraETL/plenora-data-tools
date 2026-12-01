@@ -382,10 +382,11 @@ pub fn join, join_verificato(
     right: &RecordBatch,
     config: &Join,
     limits: &Limits,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     crate::require_join_geometry_support(&left.schema(), &right.schema())?;
+} {
     join_impl(left, right, config, limits, true)
 
 }
@@ -1173,10 +1174,11 @@ pub fn concat, concat_verificato(
     right: &RecordBatch,
     config: &Concat,
     limits: &Limits,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     config.verifica_parametri()?;
+} {
     if left.num_columns() != right.num_columns()
         || left
             .schema()
@@ -1390,6 +1392,15 @@ pub fn concat_by_name(
         plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::valida_arrow::batch(batch_arrow)?;
     }
+    for input in inputs {
+        plenora_core::avanzamento::checkpoint(1)?;
+        crate::require_geometry_support(&input.schema())?;
+    }
+    if inputs.is_empty() {
+        return Err(PlenoraError::InvalidPlan(
+            "concat_by_name richiede almeno un input".into(),
+        ));
+    }
     concat_by_name_verificato(inputs, config, limits)
 }
 
@@ -1405,15 +1416,6 @@ pub fn concat_by_name_verificato(
     config: &ConcatByName,
     limits: &Limits,
 ) -> Result<RecordBatch> {
-    for input in inputs {
-        plenora_core::avanzamento::checkpoint(1)?;
-        crate::require_geometry_support(&input.schema())?;
-    }
-    if inputs.is_empty() {
-        return Err(PlenoraError::InvalidPlan(
-            "concat_by_name richiede almeno un input".into(),
-        ));
-    }
     let mut rows = 0_usize;
     for input in inputs {
         plenora_core::avanzamento::checkpoint(1)?;
@@ -1545,10 +1547,11 @@ pub fn cross_join, cross_join_verificato(
     right: &RecordBatch,
     _config: &CrossJoin,
     limits: &Limits,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     crate::require_join_geometry_support(&left.schema(), &right.schema())?;
+} {
     let rows = left
         .num_rows()
         .checked_mul(right.num_rows())
@@ -1797,9 +1800,10 @@ pub fn semi_join, semi_join_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     config: &MembershipJoin,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
+} {
     membership_join(left, right, config, true)
 
 }
@@ -1817,9 +1821,10 @@ pub fn anti_join, anti_join_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     config: &MembershipJoin,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
+} {
     membership_join(left, right, config, false)
 
 }
@@ -2202,11 +2207,12 @@ pub fn asof_join, asof_join_verificato(
     right: &RecordBatch,
     config: &AsOfJoin,
     limits: &Limits,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     crate::require_join_geometry_support(&left.schema(), &right.schema())?;
     config.verifica_parametri()?;
+} {
     let left_on = column_index(left, &config.left_on)?;
     let right_on = column_index(right, &config.right_on)?;
     if left.column(left_on).data_type() != right.column(right_on).data_type()

@@ -535,9 +535,10 @@ crate::kernel_verificato! {
 ///   colonna; `value` con `ffill`/`bfill`;
 /// - `DataMapping`: errore Arrow nella sostituzione (guardia interna, non
 ///   attesa).
-pub fn fill_na, fill_na_verificato(batch: &RecordBatch, config: &FillNa) -> Result<RecordBatch>; [batch] {
+pub fn fill_na, fill_na_verificato(batch: &RecordBatch, config: &FillNa) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
+} {
     let targets: Vec<usize> = if let Some(name) = &config.column {
         vec![column_index(batch, name)?]
     } else {
@@ -686,13 +687,14 @@ pub fn replace_con_limiti, replace_con_limiti_verificato(
     batch: &RecordBatch,
     config: &Replace,
     limits: &crate::Limits,
-) -> Result<RecordBatch>; [batch] {
+) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     if config.regex && config.old_value.len() > limits.max_regex_bytes {
         return Err(PlenoraError::InvalidPlan(
             "replace: pattern oltre max_regex_bytes".into(),
         ));
     }
+} {
     let index = column_index(batch, &config.column)?;
     let values = plenora_core::colonna_tipizzata::<StringArray>(batch, index)
         .ok_or_else(|| PlenoraError::Schema("replace safe profile richiede Utf8".into()))?;
@@ -1459,7 +1461,15 @@ crate::kernel_verificato! {
 /// - `InvalidPlan`: con `errors = ignore`, una cella non convertibile
 ///   (nessun tipo Arrow omogeneo garantibile); `decimal128` senza
 ///   `precision`/`scale`; `date_format` con un elemento non riconosciuto.
-pub fn type_cast, type_cast_verificato(batch: &RecordBatch, config: &TypeCast) -> Result<RecordBatch>; [batch] {
+pub fn type_cast, type_cast_verificato(batch: &RecordBatch, config: &TypeCast) -> Result<RecordBatch>; [batch] guardie {
+    crate::require_geometry_support(&batch.schema())?;
+    config.verifica_parametri()?;
+    // Un formato non riconosciuto non combacia con nessun valore: errore di
+    // piano, non righe rifiutate. Vuoto e' il parser di default.
+    if !config.date_format.is_empty() {
+        crate::dates::validate_format_items(&config.date_format, "date_format")?;
+    }
+} {
     type_cast_con_offset_verificato(batch, config, 0)
 
 }
@@ -1477,6 +1487,13 @@ pub fn type_cast_with_source_offset(
     source_offset: u64,
 ) -> Result<RecordBatch> {
     plenora_core::valida_arrow::batch(batch)?;
+    crate::require_geometry_support(&batch.schema())?;
+    config.verifica_parametri()?;
+    // Un formato non riconosciuto non combacia con nessun valore: errore di
+    // piano, non righe rifiutate. Vuoto e' il parser di default.
+    if !config.date_format.is_empty() {
+        crate::dates::validate_format_items(&config.date_format, "date_format")?;
+    }
     type_cast_con_offset_verificato(batch, config, source_offset)
 }
 
@@ -1486,13 +1503,6 @@ fn type_cast_con_offset_verificato(
     config: &TypeCast,
     source_offset: u64,
 ) -> Result<RecordBatch> {
-    crate::require_geometry_support(&batch.schema())?;
-    config.verifica_parametri()?;
-    // Un formato non riconosciuto non combacia con nessun valore: errore di
-    // piano, non righe rifiutate. Vuoto e' il parser di default.
-    if !config.date_format.is_empty() {
-        crate::dates::validate_format_items(&config.date_format, "date_format")?;
-    }
     let index = column_index(batch, &config.column)?;
     crate::require_non_geometry(batch.schema().field(index))?;
     let source = batch.column(index);

@@ -706,8 +706,9 @@ pub fn aggregate_con_limiti, aggregate_con_limiti_verificato(
     batch: &RecordBatch,
     config: &Aggregate,
     limits: &crate::Limits,
-) -> Result<RecordBatch>; [batch] {
+) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let group_indices =
         plenora_core::avanzamento::con_iter(config.group_by.iter(), |visite_controllate| {
             visite_controllate

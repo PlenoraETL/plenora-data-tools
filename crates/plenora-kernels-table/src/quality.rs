@@ -170,7 +170,7 @@ crate::kernel_verificato! {
 ///   assente, nome diverso in posizione (`ordered=true`), tipo o
 ///   nullabilita' diversi dall'atteso;
 /// - `InvalidPlan`: tipo atteso non supportato da `assert_schema`.
-pub fn assert_schema, assert_schema_verificato(batch: &RecordBatch, config: &AssertSchema) -> Result<RecordBatch>; [batch] {
+pub fn assert_schema, assert_schema_verificato(batch: &RecordBatch, config: &AssertSchema) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     if !config.allow_extra && batch.num_columns() != config.fields.len() {
         return Err(PlenoraError::Schema(format!(
@@ -179,6 +179,7 @@ pub fn assert_schema, assert_schema_verificato(batch: &RecordBatch, config: &Ass
             batch.num_columns()
         )));
     }
+} {
     for (position, expectation) in config.fields.iter().enumerate() {
         plenora_core::avanzamento::checkpoint(1)?;
         let index = if config.ordered {
@@ -243,8 +244,9 @@ crate::kernel_verificato! {
 /// - `DataMapping` con diagnostica per riga: righe con un null in una delle
 ///   colonne, causa `validation.required_value_missing`; ogni riga conta una
 ///   volta, con la prima colonna di `columns` in cui e' nulla.
-pub fn assert_not_null, assert_not_null_verificato(batch: &RecordBatch, config: &AssertNotNull) -> Result<RecordBatch>; [batch] {
+pub fn assert_not_null, assert_not_null_verificato(batch: &RecordBatch, config: &AssertNotNull) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let mut rejections = Vec::new();
     for name in &config.columns {
         plenora_core::avanzamento::checkpoint(1)?;
@@ -347,8 +349,9 @@ crate::kernel_verificato! {
 // La raccolta completa delle righe rifiutate rende la funzione una sequenza
 // lineare sopra il limite di linee: nessuna complessita' logica aggiunta.
 #[allow(clippy::too_many_lines)]
-pub fn assert_unique, assert_unique_verificato(batch: &RecordBatch, config: &AssertUnique) -> Result<RecordBatch>; [batch] {
+pub fn assert_unique, assert_unique_verificato(batch: &RecordBatch, config: &AssertUnique) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let indices =
         plenora_core::avanzamento::con_iter(config.columns.iter(), |visite_controllate| {
             visite_controllate
@@ -551,9 +554,10 @@ crate::kernel_verificato! {
 /// - `DataMapping` con diagnostica per riga: valore fuori intervallo o non
 ///   finito (causa `validation.value_out_of_range`), null con
 ///   `allow_null=false` (causa `validation.required_value_missing`).
-pub fn assert_range, assert_range_verificato(batch: &RecordBatch, config: &AssertRange) -> Result<RecordBatch>; [batch] {
+pub fn assert_range, assert_range_verificato(batch: &RecordBatch, config: &AssertRange) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
+} {
     let index = column_index(batch, &config.column)?;
     let array = batch.column(index).as_ref();
     let mut rejections = Vec::new();
@@ -642,8 +646,9 @@ crate::kernel_verificato! {
 /// - `DataMapping` con diagnostica per riga: valore che non corrisponde
 ///   (causa `validation.regex_mismatch`), null con `allow_null=false` (causa
 ///   `validation.required_value_missing`).
-pub fn assert_regex, assert_regex_verificato(batch: &RecordBatch, config: &AssertRegex) -> Result<RecordBatch>; [batch] {
+pub fn assert_regex, assert_regex_verificato(batch: &RecordBatch, config: &AssertRegex) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let index = column_index(batch, &config.column)?;
     if batch.column(index).data_type() != &DataType::Utf8 {
         return Err(PlenoraError::Schema(
@@ -715,7 +720,7 @@ crate::kernel_verificato! {
 /// - `DataMapping` (`arrow error`): errore Arrow nella concat/take del
 ///   percorso generico o nella costruzione del batch risultante (come
 ///   `replace_or_append`).
-pub fn coalesce, coalesce_verificato(batch: &RecordBatch, config: &Coalesce) -> Result<RecordBatch>; [batch] {
+pub fn coalesce, coalesce_verificato(batch: &RecordBatch, config: &Coalesce) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
     if config.columns.is_empty() {
@@ -723,6 +728,7 @@ pub fn coalesce, coalesce_verificato(batch: &RecordBatch, config: &Coalesce) -> 
             "coalesce richiede almeno una colonna".into(),
         ));
     }
+} {
     let indices =
         plenora_core::avanzamento::con_iter(config.columns.iter(), |visite_controllate| {
             visite_controllate

@@ -161,8 +161,9 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna `column` assente dallo schema; cella non
 ///   convertibile in testo (gli errori di `scalar_as_string`); gli errori
 ///   di `replace_or_append`.
-pub fn lookup, lookup_verificato(batch: &RecordBatch, config: &Lookup) -> Result<RecordBatch>; [batch] {
+pub fn lookup, lookup_verificato(batch: &RecordBatch, config: &Lookup) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let index = crate::text_column_index(batch, &config.column)?;
     let source = batch.column(index);
     let output = config.output_column.as_deref().unwrap_or(&config.column);
@@ -396,8 +397,9 @@ crate::kernel_verificato! {
 ///
 /// Come [`bin`], piu' `ResourceLimit` per un'etichetta oltre
 /// `limits.max_string_bytes`.
-pub fn bin_con_limiti, bin_con_limiti_verificato(batch: &RecordBatch, config: &Bin, limits: &Limits) -> Result<RecordBatch>; [batch] {
+pub fn bin_con_limiti, bin_con_limiti_verificato(batch: &RecordBatch, config: &Bin, limits: &Limits) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let index = column_index(batch, &config.column)?;
     let source = batch.column(index);
     // Il double calcola i bordi a larghezza uguale; la classe la decide il
@@ -1471,11 +1473,12 @@ pub fn flatten_json, flatten_json_verificato(
     batch: &RecordBatch,
     config: &FlattenJson,
     limits: &Limits,
-) -> Result<RecordBatch>; [batch] {
+) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     if config.max_level > 5 {
         return Err(PlenoraError::InvalidPlan("max_level oltre 5".into()));
     }
+} {
     let index = crate::text_column_index(batch, &config.column)?;
     let source = batch.column(index);
     let prefix = if config.prefix.is_empty() {
@@ -1878,9 +1881,10 @@ crate::kernel_verificato! {
 // Letture, statistiche per gruppo e colonne d'uscita per tipo: una passata
 // lineare, lunga per costruzione.
 #[allow(clippy::too_many_lines)]
-pub fn statistics, statistics_verificato(batch: &RecordBatch, config: &Statistics) -> Result<RecordBatch>; [batch] {
+pub fn statistics, statistics_verificato(batch: &RecordBatch, config: &Statistics) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
+} {
     let nomi = config.nomi_uscita()?;
     let value_index = column_index(batch, &config.column)?;
     let group_index = config
@@ -2149,9 +2153,10 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna `stratify_column` assente dallo schema; gli errori
 ///   di `scalar_as_string`;
 /// - `DataMapping` (`arrow error: …`): errore Arrow della `take` in `select_rows`.
-pub fn sample, sample_verificato(batch: &RecordBatch, config: &Sample) -> Result<RecordBatch>; [batch] {
+pub fn sample, sample_verificato(batch: &RecordBatch, config: &Sample) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
+} {
     if config.fraction.is_some() && (batch.num_rows() as u128) > (1_u128 << 53) {
         return Err(PlenoraError::ResourceLimit(
             "sample: conteggio oltre il dominio esatto della frazione".into(),

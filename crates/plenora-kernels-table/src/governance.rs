@@ -88,9 +88,10 @@ crate::kernel_verificato! {
 /// - `InvalidPlan`: le regole di [`AssertCardinality::verifica_parametri`];
 ///   righe diverse da `exact_rows`, oppure fuori dall'intervallo
 ///   `min_rows`/`max_rows`.
-pub fn assert_cardinality, assert_cardinality_verificato(batch: &RecordBatch, config: &AssertCardinality) -> Result<RecordBatch>; [batch] {
+pub fn assert_cardinality, assert_cardinality_verificato(batch: &RecordBatch, config: &AssertCardinality) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
+} {
     let valid = config.exact_rows.map_or_else(
         || {
             config.min_rows.is_none_or(|min| batch.num_rows() >= min)
@@ -140,8 +141,9 @@ crate::kernel_verificato! {
 ///
 /// - `Schema`: chiave attesa assente o con valore diverso; con
 ///   `allow_extra = false`, anche numero di metadati diverso da `expected`.
-pub fn assert_metadata, assert_metadata_verificato(batch: &RecordBatch, config: &AssertMetadata) -> Result<RecordBatch>; [batch] {
+pub fn assert_metadata, assert_metadata_verificato(batch: &RecordBatch, config: &AssertMetadata) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let schema = batch.schema();
     let metadata = schema.metadata();
     if (!config.allow_extra && metadata.len() != config.expected.len())
@@ -663,9 +665,10 @@ pub fn assert_foreign_key, assert_foreign_key_verificato(
     right: &RecordBatch,
     config: &ForeignKey,
     limits: &Limits,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
+} {
     let left_indices = key_indices(left, &config.left_keys)?;
     let right_indices = key_indices(right, &config.right_keys)?;
     validate_key_types(left, right, &left_indices, &right_indices)?;
@@ -833,9 +836,10 @@ pub fn reconcile, reconcile_verificato(
     right: &RecordBatch,
     config: &Reconcile,
     limits: &Limits,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
+} {
     let left_indices = key_indices(left, &config.left_keys)?;
     let right_indices = key_indices(right, &config.right_keys)?;
     validate_key_types(left, right, &left_indices, &right_indices)?;
@@ -1557,8 +1561,9 @@ crate::kernel_verificato! {
 /// - `DataMapping` (`arrow error`): errore Arrow nella costruzione
 ///   dell'output.
 #[allow(clippy::too_many_lines)] // Guardie cooperative nei rami del dispatch.
-pub fn validate_rules, validate_rules_verificato(batch: &RecordBatch, config: &ValidateRules) -> Result<RecordBatch>; [batch] {
+pub fn validate_rules, validate_rules_verificato(batch: &RecordBatch, config: &ValidateRules) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let rules = compile_rules(batch, config)?;
     let colonne = plenora_core::avanzamento::con_iter(rules.iter(), |visite_controllate| {
         visite_controllate

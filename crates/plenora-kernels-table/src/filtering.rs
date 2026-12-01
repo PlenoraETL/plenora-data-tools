@@ -627,9 +627,10 @@ crate::kernel_verificato! {
 ///   ([`select_rows`]);
 /// - `DataMapping`: errore Arrow nella selezione delle righe;
 /// - `Internal`: invariante interna violata.
-pub fn filter, filter_verificato(batch: &RecordBatch, config: &Filter) -> Result<RecordBatch>; [batch] {
+pub fn filter, filter_verificato(batch: &RecordBatch, config: &Filter) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     verifica_valore(&config.operator, config.value.as_ref())?;
+} {
     let index = column_index(batch, &config.column)?;
     if matches!(
         config.operator,
@@ -770,8 +771,9 @@ crate::kernel_verificato! {
 /// - `DataMapping`: errore Arrow nella sostituzione (guardia interna, non
 ///   attesa);
 /// - `Internal`: invariante interna violata.
-pub fn conditional, conditional_verificato(batch: &RecordBatch, config: &Conditional) -> Result<RecordBatch>; [batch] {
+pub fn conditional, conditional_verificato(batch: &RecordBatch, config: &Conditional) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     for condition in &config.conditions {
         plenora_core::avanzamento::checkpoint(1)?;
         verifica_valore(&condition.operator, condition.value.as_ref())?;

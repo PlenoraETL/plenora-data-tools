@@ -445,9 +445,10 @@ pub fn union_distinct, union_distinct_verificato(
     right: &RecordBatch,
     _config: &SetOperation,
     limits: &Limits,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
+} {
     // Equivale a concat + dedup senza copiare gli input: le chiavi si
     // accumulano in un solo set scandendo `left` poi `right`, quindi la prima
     // occorrenza e' quella del batch combinato; la concat avviene solo sulla
@@ -525,10 +526,11 @@ pub fn intersect, intersect_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     _config: &SetOperation,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     validate_schema(left, right)?;
+} {
     let right = right_keys(right)?;
     let encoder = CompactRowEncoder::try_new(left)?;
     let mut rows = Vec::with_capacity(left.num_rows().min(right.len()));
@@ -569,10 +571,11 @@ pub fn except, except_verificato(
     left: &RecordBatch,
     right: &RecordBatch,
     _config: &SetOperation,
-) -> Result<RecordBatch>; [left, right] {
+) -> Result<RecordBatch>; [left, right] guardie {
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     validate_schema(left, right)?;
+} {
     let right = right_keys(right)?;
     let rows = unique_rows(left, |key| right.cerca(key).is_none())?;
     select_rows(left, &rows)

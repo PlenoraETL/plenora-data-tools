@@ -153,8 +153,9 @@ crate::kernel_verificato! {
 /// - `ResourceLimit`: indice di riga oltre `u32::MAX` (`select_rows`);
 /// - `Internal`: un confronto fallito dopo la prevalidazione (invariante
 ///   nostra).
-pub fn sort, sort_verificato(batch: &RecordBatch, config: &Sort) -> Result<RecordBatch>; [batch] {
+pub fn sort, sort_verificato(batch: &RecordBatch, config: &Sort) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     select_rows(batch, &sort_permutation_verificato(batch, config)?)
 
 }
@@ -299,9 +300,10 @@ crate::kernel_verificato! {
 /// - `DataMapping` (`arrow error: …`): errore Arrow in `select_rows`;
 /// - `ResourceLimit`: indice di riga oltre `u32::MAX` (`select_rows`);
 /// - `Internal`: un confronto fallito dopo la prevalidazione.
-pub fn top_n, top_n_verificato(batch: &RecordBatch, config: &TopN) -> Result<RecordBatch>; [batch] {
+pub fn top_n, top_n_verificato(batch: &RecordBatch, config: &TopN) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
+} {
     let indices =
         plenora_core::avanzamento::con_iter(config.columns.iter(), |visite_controllate| {
             visite_controllate
@@ -534,9 +536,10 @@ crate::kernel_verificato! {
 /// - `InvalidPlan`: `ascending` senza `order_column`
 ///   ([`verifica_verso_dedup`]); `keep` e' [`Keep::False`];
 /// - gli errori di [`sort`] (se c'e' `order_column`) e di [`distinct`].
-pub fn dedup_advanced, dedup_advanced_verificato(batch: &RecordBatch, config: &DedupAdvanced) -> Result<RecordBatch>; [batch] {
+pub fn dedup_advanced, dedup_advanced_verificato(batch: &RecordBatch, config: &DedupAdvanced) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     verifica_verso_dedup(config)?;
+} {
     let ordered = if let Some(column) = &config.order_column {
         sort_verificato(
             batch,

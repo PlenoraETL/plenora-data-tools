@@ -530,9 +530,10 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna assente (come `column_index`) o valore non
 ///   convertibile in testo (come `scalar_as_string`); gli errori di
 ///   `replace_or_append`.
-pub fn date_format, date_format_verificato(batch: &RecordBatch, config: &DateFormat) -> Result<RecordBatch>; [batch] {
+pub fn date_format, date_format_verificato(batch: &RecordBatch, config: &DateFormat) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     verifica_politiche(config.invalid.as_ref(), None)?;
+} {
     let uscita = FormatoUscita::senza_fuso(&config.output_format)?;
     let index = text_column_index(batch, &config.column)?;
     let lettore = Lettore::new(batch.column(index), config.input_format.as_deref())?;
@@ -703,9 +704,10 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna assente (come `column_index`) o valore non
 ///   convertibile in testo (come `scalar_as_string`); gli errori di
 ///   `replace_or_append`.
-pub fn date_add, date_add_verificato(batch: &RecordBatch, config: &DateAdd) -> Result<RecordBatch>; [batch] {
+pub fn date_add, date_add_verificato(batch: &RecordBatch, config: &DateAdd) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     verifica_politiche(config.invalid.as_ref(), None)?;
+} {
     let uscita = FormatoUscita::senza_fuso(&config.output_format)?;
     let index = text_column_index(batch, &config.column)?;
     let lettore = Lettore::new(batch.column(index), config.input_format.as_deref())?;
@@ -859,9 +861,10 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna assente (come `column_index`) o valore non
 ///   convertibile in testo (come `scalar_as_string`); gli errori di
 ///   `replace_or_append`.
-pub fn date_diff, date_diff_verificato(batch: &RecordBatch, config: &DateDiff) -> Result<RecordBatch>; [batch] {
+pub fn date_diff, date_diff_verificato(batch: &RecordBatch, config: &DateDiff) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     verifica_politiche(config.invalid.as_ref(), None)?;
+} {
     let start_index = text_column_index(batch, &config.start_column)?;
     let end_index = text_column_index(batch, &config.end_column)?;
     verifica_generi_date_diff(
@@ -1051,9 +1054,10 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna assente (come `column_index`) o valore non
 ///   convertibile in testo (come `scalar_as_string`); gli errori di
 ///   `replace_or_append`.
-pub fn timezone_convert, timezone_convert_verificato(batch: &RecordBatch, config: &TimezoneConvert) -> Result<RecordBatch>; [batch] {
+pub fn timezone_convert, timezone_convert_verificato(batch: &RecordBatch, config: &TimezoneConvert) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     verifica_politiche(config.invalid.as_ref(), config.ambiguous.as_ref())?;
+} {
     let index = text_column_index(batch, &config.column)?;
     let source_tz: Tz = config
         .source_timezone

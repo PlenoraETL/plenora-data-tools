@@ -112,14 +112,19 @@ impl Default for Limits {
 macro_rules! kernel_verificato {
     ($(#[$meta:meta])* pub fn $nome:ident, $interno:ident(
         $($arg:ident: $tipo:ty),* $(,)?
-    ) -> $risultato:ty; [$($batch:ident),+] $corpo:block) => {
+    ) -> $risultato:ty; [$($batch:ident),+] $(guardie $guardie:block)? $corpo:block) => {
+        // La facciata pubblica: buffer validati, poi le guardie di schema e
+        // config (che la preparazione del runner ha gia' fatto: il runner
+        // entra da `$interno`), poi il corpo su dati verificati.
         $(#[$meta])*
         pub fn $nome($($arg: $tipo),*) -> $risultato {
             $(plenora_core::valida_arrow::batch($batch)?;)+
+            $($guardie)?
             $interno($($arg),*)
         }
         $(#[$meta])*
         #[allow(clippy::redundant_pub_crate, reason = "La macro serve moduli pubblici e privati; i corpi restano interni al crate")]
+        #[allow(unused_variables, reason = "La firma e' quella della facciata: un argomento puo' servire solo alle guardie")]
         pub(crate) fn $interno($($arg: $tipo),*) -> $risultato {
             if $($batch.num_columns() > 0)||+ {
                 plenora_core::avanzamento::checkpoint(0)?;

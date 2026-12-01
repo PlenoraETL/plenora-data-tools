@@ -144,7 +144,7 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna assente dal batch, valore non rappresentabile come
 ///   testo o tipo non coperto dal profilo scalare (gli errori di
 ///   `scalar_as_string`).
-pub fn md5_hash, md5_hash_verificato(batch: &RecordBatch, config: &Md5Hash) -> Result<RecordBatch>; [batch] {
+pub fn md5_hash, md5_hash_verificato(batch: &RecordBatch, config: &Md5Hash) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
     verifica_null_literal(&config.null_policy, config.null_literal.as_ref())?;
@@ -153,6 +153,7 @@ pub fn md5_hash, md5_hash_verificato(batch: &RecordBatch, config: &Md5Hash) -> R
             "md5_hash richiede colonne".into(),
         ));
     }
+} {
     let mut columns = config.columns.clone();
     columns.sort();
     columns.dedup();
@@ -265,10 +266,11 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna assente dal batch, valore non rappresentabile come
 ///   testo o tipo non coperto dal profilo scalare (gli errori di
 ///   `scalar_as_string`).
-pub fn sha256_hash, sha256_hash_verificato(batch: &RecordBatch, config: &Sha256Hash) -> Result<RecordBatch>; [batch] {
+pub fn sha256_hash, sha256_hash_verificato(batch: &RecordBatch, config: &Sha256Hash) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
     verifica_null_literal(&config.null_policy, config.null_literal.as_ref())?;
+} {
     let mut names = config.columns.clone();
     names.sort();
     let indices = plenora_core::avanzamento::con_iter(names.iter(), |visite_controllate| {
@@ -702,9 +704,10 @@ crate::kernel_verificato! {
 /// - `Schema`: colonna assente dal batch, valore non rappresentabile come
 ///   testo o tipo non coperto dal profilo scalare (gli errori di
 ///   `scalar_as_string`).
-pub fn stable_fingerprint, stable_fingerprint_verificato(batch: &RecordBatch, config: &StableFingerprint) -> Result<RecordBatch>; [batch] {
+pub fn stable_fingerprint, stable_fingerprint_verificato(batch: &RecordBatch, config: &StableFingerprint) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
+} {
     let names: Vec<String> = if config.columns.is_empty() {
         plenora_core::avanzamento::con_iter(batch.schema().fields().iter(), |visite_controllate| {
             visite_controllate
@@ -892,7 +895,7 @@ crate::kernel_verificato! {
 ///   testo o tipo non coperto dal profilo scalare (gli errori di
 ///   `scalar_as_string`, per le colonne lette: con `null` quelle dopo la
 ///   prima nulla di una riga non si leggono).
-pub fn hmac_sha256, hmac_sha256_verificato(batch: &RecordBatch, config: &HmacSha256) -> Result<RecordBatch>; [batch] {
+pub fn hmac_sha256, hmac_sha256_verificato(batch: &RecordBatch, config: &HmacSha256) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
     if config.key_env.trim().is_empty() {
@@ -905,6 +908,7 @@ pub fn hmac_sha256, hmac_sha256_verificato(batch: &RecordBatch, config: &HmacSha
             "hmac_sha256 richiede almeno una colonna".into(),
         ));
     }
+} {
     let mut seen = HashSet::new();
     for name in &config.columns {
         plenora_core::avanzamento::checkpoint(1)?;
@@ -1228,8 +1232,9 @@ pub fn mask_data_con_limiti, mask_data_con_limiti_verificato(
     batch: &RecordBatch,
     config: &MaskData,
     limits: &crate::Limits,
-) -> Result<RecordBatch>; [batch] {
+) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
+} {
     let mascherato = |value: &str, masking: &Masking| -> Result<String> {
         let testo = mask(value, masking)?;
         crate::verifica_testo_prodotto("mask_data", testo.len(), limits)?;

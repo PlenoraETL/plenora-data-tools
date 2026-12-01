@@ -96,13 +96,14 @@ crate::kernel_verificato! {
 ///   che non si legge come testo;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn add_row_number, add_row_number_verificato(batch: &RecordBatch, config: &AddRowNumber) -> Result<RecordBatch>; [batch] {
+pub fn add_row_number, add_row_number_verificato(batch: &RecordBatch, config: &AddRowNumber) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
     if config.order_column.is_some() {
         return Err(PlenoraError::InvalidPlan("add_row_number con ordinamento verra' eseguito dal kernel blocking sort; profilo corrente richiede order_column nullo".into()));
     }
     verifica_ascending(config)?;
+} {
     let values = if let Some(partition) = &config.partition_column {
         let index = column_index(batch, partition)?;
         let source = batch.column(index);
@@ -341,10 +342,11 @@ crate::kernel_verificato! {
 // Sequenza lineare, parsing poi estrazione: lunga per costruzione. I due
 // bracci del parser sono blocchi completi, troppo grandi per `map_or_else`.
 #[allow(clippy::too_many_lines, clippy::option_if_let_else)]
-pub fn date_extract, date_extract_verificato(batch: &RecordBatch, config: &DateExtract) -> Result<RecordBatch>; [batch] {
+pub fn date_extract, date_extract_verificato(batch: &RecordBatch, config: &DateExtract) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     crate::dates::verifica_politiche(config.invalid.as_ref(), None)?;
     config.verifica_parti()?;
+} {
     if let Some(format) = &config.date_format {
         crate::dates::validate_format_items(format, "date_format")?;
     }
@@ -509,9 +511,10 @@ crate::kernel_verificato! {
 /// - `InvalidPlan`: `offset` senza effetto ([`Limit::verifica_parametri`]);
 /// - `ResourceLimit`: numero di righe non rappresentabile come `u64`,
 ///   `offset` o `n` non rappresentabili come `usize`.
-pub fn limit, limit_verificato(batch: &RecordBatch, config: &Limit) -> Result<RecordBatch>; [batch] {
+pub fn limit, limit_verificato(batch: &RecordBatch, config: &Limit) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
+} {
     let rows = u64::try_from(batch.num_rows())
         .map_err(|_| PlenoraError::ResourceLimit("limit: righe oltre u64".into()))?;
     let start = config.offset.min(rows);
@@ -561,9 +564,10 @@ crate::kernel_verificato! {
 /// - `InvalidPlan`: nome della colonna d'uscita non valido;
 /// - `DataMapping`: errore Arrow nella costruzione del batch (guardia
 ///   interna, non attesa).
-pub fn uuid_generator, uuid_generator_verificato(batch: &RecordBatch, config: &UuidGenerator) -> Result<RecordBatch>; [batch] {
+pub fn uuid_generator, uuid_generator_verificato(batch: &RecordBatch, config: &UuidGenerator) -> Result<RecordBatch>; [batch] guardie {
     crate::require_geometry_support(&batch.schema())?;
     validate_output_name(&config.output_column)?;
+} {
     let values = plenora_core::avanzamento::con_iter(0..batch.num_rows(), |visite_controllate| {
         visite_controllate
             .map(|_| Uuid::new_v4().hyphenated().to_string())
