@@ -160,6 +160,20 @@ impl PassoPreparato {
         limits: &Limits,
     ) -> Result<(RecordBatch, EffettiKernel)> {
         plenora_core::valida_arrow::batch(batch)?;
+        self.esegui_unario_con_effetti_verificato(batch, limits)
+    }
+
+    /// [`Self::esegui_unario_con_effetti`] su un batch gia' validato dal
+    /// chiamante (il runner valida ogni tabella una volta).
+    ///
+    /// # Errors
+    ///
+    /// Come [`Self::esegui_unario_con_effetti`], senza il rifiuto dei buffer.
+    pub fn esegui_unario_con_effetti_verificato(
+        &self,
+        batch: &RecordBatch,
+        limits: &Limits,
+    ) -> Result<(RecordBatch, EffettiKernel)> {
         match self {
             Self::Formula(config) => formula::formula_con_effetti_verificato(batch, config, limits),
             Self::Expression(config) => {
@@ -183,8 +197,14 @@ impl PassoPreparato {
         self.esegui_unario_verificato(batch, limits)
     }
 
+    /// [`Self::esegui_unario`] su un batch gia' validato dal chiamante (il
+    /// runner valida ogni tabella una volta).
+    ///
+    /// # Errors
+    ///
+    /// Come [`Self::esegui_unario`], senza il rifiuto dei buffer.
     #[allow(clippy::too_many_lines)]
-    fn esegui_unario_verificato(
+    pub fn esegui_unario_verificato(
         &self,
         batch: &RecordBatch,
         limits: &Limits,
@@ -303,6 +323,21 @@ impl PassoPreparato {
     ) -> Result<RecordBatch> {
         plenora_core::valida_arrow::batch(left)?;
         plenora_core::valida_arrow::batch(right)?;
+        self.esegui_binario_verificato(left, right, limits)
+    }
+
+    /// [`Self::esegui_binario`] su batch gia' validati dal chiamante (il
+    /// runner valida ogni tabella una volta).
+    ///
+    /// # Errors
+    ///
+    /// Come [`Self::esegui_binario`], senza il rifiuto dei buffer.
+    pub fn esegui_binario_verificato(
+        &self,
+        left: &RecordBatch,
+        right: &RecordBatch,
+        limits: &Limits,
+    ) -> Result<RecordBatch> {
         match self {
             Self::Join(config) => joins::join_verificato(left, right, config, limits),
             Self::Concat(config) => joins::concat_verificato(left, right, config, limits),

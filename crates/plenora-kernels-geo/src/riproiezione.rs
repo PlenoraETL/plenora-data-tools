@@ -52,7 +52,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::arrow_adapter::{
-    batch_geometry_cells, decode_geometry_cell, encode_geometry, map_nullable,
+    batch_geometry_cells, decode_geometry_cell, encode_geometry, map_cells, map_nullable,
 };
 
 /// Livelli massimi di divisione di un lato: 48 bastano a ridurre un lato
@@ -197,6 +197,23 @@ impl ReprojectParams {
         self.piano.destinazione()
     }
 
+    /// La tolleranza della riproiezione: meta' della precisione delle
+    /// coordinate del CRS d'arrivo.
+    ///
+    /// # Errors
+    ///
+    /// `PlenoraError::Crs` se il CRS d'arrivo non dichiara una precisione.
+    pub fn tolleranza(&self) -> Result<f64, PlenoraError> {
+        self.target()
+            .precisione_coordinate()
+            .map(|p| p / 2.0)
+            .ok_or_else(|| {
+                PlenoraError::Crs(
+                    "geo.reproject: precisione del CRS d'arrivo non definita".to_owned(),
+                )
+            })
+    }
+
     /// Legge le griglie e prepara il riproiettore.
     ///
     /// # Errors
@@ -210,6 +227,29 @@ impl ReprojectParams {
         }
         Riproiettore::nuovo(self.piano.clone(), griglie).map_err(PlenoraError::from)
     }
+}
+
+/// Le celle riproiettate di una colonna gia' verificata dal runner.
+///
+/// La fase di verifica ha controllato struttura WKB, contratto del campo e
+/// validita' OGC; il riproiettore e' costruito una volta per passo
+/// ([`ReprojectParams::riproiettore`]) con la tolleranza di
+/// [`ReprojectParams::tolleranza`]. I null restano null; il primo errore in
+/// ordine di riga vince.
+///
+/// # Errors
+///
+/// Per cella, gli errori di [`riproietta_geometria`] e di codifica.
+pub fn reproject_cells(
+    cells: &BinaryArray,
+    riproiettore: &Riproiettore,
+    tolleranza: f64,
+) -> Result<Vec<Option<Vec<u8>>>, PlenoraError> {
+    map_cells(cells, |payload| {
+        let geometria = crate::wkb_decoder::decode_validated(payload)?;
+        let uscita = riproietta_geometria(&geometria, riproiettore, tolleranza)?;
+        encode_geometry(&uscita).map(Some)
+    })
 }
 
 fn leggi_griglia(file: &Path) -> Result<GrigliaNtv2, PlenoraError> {

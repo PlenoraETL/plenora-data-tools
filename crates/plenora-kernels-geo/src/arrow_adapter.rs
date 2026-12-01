@@ -136,6 +136,20 @@ pub fn map_nullable<T: Send>(
     f: impl Fn(&[u8]) -> Result<Option<T>, PlenoraError> + Sync,
 ) -> Result<Vec<Option<T>>, PlenoraError> {
     plenora_core::valida_arrow::array(cells)?;
+    map_cells(cells, f)
+}
+
+/// Come [`map_nullable`], su una colonna che il chiamante ha gia' validato
+/// (il runner valida ogni tabella una volta, all'ingresso: i kernel non
+/// ripetono il controllo dei buffer).
+///
+/// # Errors
+///
+/// Come [`map_nullable`], senza il rifiuto dei buffer Arrow malformati.
+pub fn map_cells<T: Send>(
+    cells: &BinaryArray,
+    f: impl Fn(&[u8]) -> Result<Option<T>, PlenoraError> + Sync,
+) -> Result<Vec<Option<T>>, PlenoraError> {
     // Determinismo: il collect parallelo di `Result` sceglie
     // l'errore in modo non deterministico. Qui i `Result` sono raccolti per
     // riga e il collect sequenziale seleziona il primo errore in ordine di

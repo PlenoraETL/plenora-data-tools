@@ -457,10 +457,36 @@ pub fn dbscan_column(
     min_points: usize,
 ) -> Result<Vec<Option<u64>>, PlenoraError> {
     plenora_core::valida_arrow::array(cells)?;
-    check_eps(eps).map_err(|error| cluster_error(&error))?;
-    check_min_points(min_points).map_err(|error| cluster_error(&error))?;
+    verifica_parametri_dbscan(eps, min_points)?;
     let geometries = map_nullable(cells, |payload| decode_geometry_cell(payload).map(Some))?;
-    dbscan_nullable(&geometries, eps, min_points).map_err(|error| cluster_error(&error))
+    dbscan_geometrie(&geometries, eps, min_points)
+}
+
+/// I parametri di `geo.cluster_dbscan`, da verificare una volta in
+/// preparazione.
+///
+/// # Errors
+///
+/// `PlenoraError::InvalidPlan` per `eps` non finito o non positivo, o
+/// `min_points` nullo.
+pub fn verifica_parametri_dbscan(eps: f64, min_points: usize) -> Result<(), PlenoraError> {
+    check_eps(eps).map_err(|error| cluster_error(&error))?;
+    check_min_points(min_points).map_err(|error| cluster_error(&error))
+}
+
+/// [`dbscan_column`] su geometrie **gia' decodificate e verificate** dal
+/// chiamante (la fase di verifica del runner), con i parametri gia'
+/// verificati.
+///
+/// # Errors
+///
+/// Come [`dbscan_column`], senza i rifiuti delle celle.
+pub fn dbscan_geometrie(
+    geometries: &[Option<Geometry<f64>>],
+    eps: f64,
+    min_points: usize,
+) -> Result<Vec<Option<u64>>, PlenoraError> {
+    dbscan_nullable(geometries, eps, min_points).map_err(|error| cluster_error(&error))
 }
 
 #[deny(clippy::disallowed_methods)]

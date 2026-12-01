@@ -10,6 +10,38 @@ voce è «non rilasciata» finché il tag non esiste; prima di pubblicare la
 release si sostituisce con la data, e `release.yml` rifiuta una release
 la cui versione non ha qui una voce datata.
 
+## [8.0.0] - non rilasciata
+
+### Incompatibile
+
+- **Verifica unica dei passi geo e precedenza degli errori.** Prima del
+  kernel ogni colonna geometria operando si verifica prima nel contratto del campo
+  su tutte le celle (buona forma, SRID, tipi, dimensioni: l'ordine dei vettori
+  di famiglia) e poi in una sola passata di decodifica in ordine di riga, per
+  cella: struttura WKB, tipi dichiarati, dominio del CRS, validità OGC (tranne
+  `make_valid` e `geometry_diagnostics`). La precedenza dichiarata è: errori di piano e
+  config, poi schema/tipi/CRS/limiti sullo stato preparato, poi i rifiuti
+  delle celle di tutte le righe, poi il calcolo con i suoi errori per riga.
+  Codici e testi degli errori sono quelli di prima; cambia **quale esce per
+  primo** quando un ingresso ha più difetti: una geometria non valida alla
+  riga 0 precede ora un errore di tipo dichiarato alla riga N e un errore di
+  parametro del calcolo (per esempio la tolleranza di `simplify` non
+  rappresentabile per la geometria di una riga). I parametri di `snap`,
+  `subdivide`, `cluster_dbscan`, `dissolve` e la lama di `split` si verificano
+  in validazione, prima dei dati, come gli altri; le griglie NTv2 di
+  `reproject` si leggono in validazione, non a ogni esecuzione. Vale da CLI,
+  SDK Python e Rust (`PipelineValidata`). Nessun cambiamento per i piani
+  senza difetti nei dati.
+
+### Manutenzione
+
+- I kernel geometrici espongono le varianti `*_validated`, `*_geometrie` e
+  `*_celle` su dati già verificati; il runner le usa e non ripete i controlli
+  comuni (buffer Arrow, schema, config, validità OGC), che prima si
+  ripetevano fino a tre volte per passo. I buffer Arrow di ogni tabella si
+  validano una volta, all'ingresso fra le residenti. Le facciate pubbliche
+  che verificano da sole restano per i chiamanti esterni.
+
 ## [7.1.0] - 2026-11-30
 
 - Contratti di famiglia letti dal checkout verificato del pin; eliminate le copie

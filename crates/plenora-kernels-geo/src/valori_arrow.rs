@@ -6,6 +6,7 @@
 //! Nessun dato del valore entra nei messaggi.
 
 use plenora_core::arrow::array::{Array, BinaryArray, RecordBatch};
+use plenora_core::arrow::Field;
 use plenora_core::contract::{arrow_metadata::read_geometry_contract_keys, GeometryEncoding};
 use plenora_core::{ErrorCategory, ErrorPhase, PlenoraError, Result};
 
@@ -373,6 +374,58 @@ impl Header {
     }
 }
 
+/// Cio' che un campo geometria dichiara dei propri valori, letto una volta
+/// in preparazione (chiavi canoniche e metadati): la verifica per cella non
+/// rilegge lo schema.
+#[derive(Debug, Clone)]
+pub struct ContrattoValore {
+    ewkb: Option<bool>,
+    srid: Option<u32>,
+    types: Option<String>,
+    dimensions: Option<String>,
+}
+
+impl ContrattoValore {
+    /// Il contratto dei valori del campo geometria `field`.
+    ///
+    /// # Errors
+    /// Quelli di `read_geometry_contract_keys` (chiavi canoniche non valide).
+    pub fn da_campo(field: &Field) -> Result<Self> {
+        let keys = read_geometry_contract_keys(field)?;
+        Ok(Self {
+            ewkb: keys.encoding.map(|e| e == GeometryEncoding::Ewkb),
+            srid: keys.srid.map(|v| u32::from_ne_bytes(v.to_ne_bytes())),
+            types: field.metadata().get("plenora.geometry.types").cloned(),
+            dimensions: field.metadata().get("plenora.geometry.dimensions").cloned(),
+        })
+    }
+
+    fn come_riferimento(&self) -> ValueContract<'_> {
+        ValueContract {
+            ewkb: self.ewkb,
+            srid: self.srid,
+            types: self.types.as_deref(),
+            dimensions: self.dimensions.as_deref(),
+        }
+    }
+
+    /// Verifica un valore non-null del campo come lo legge chi lo riceve in
+    /// ingresso (fase `Read`): buona forma, SRID, tipi e dimensioni.
+    ///
+    /// # Errors
+    /// `DataMapping` per byte, tipi o dimensioni; `Crs` per SRID incoerenti.
+    pub fn verifica(&self, bytes: &[u8]) -> Result<()> {
+        verify_value(
+            self.come_riferimento(),
+            bytes,
+            u64::MAX,
+            33,
+            ErrorPhase::Read,
+        )
+        .map(|_| ())
+    }
+}
+
 /// Verifica i valori geometrici prima del kernel, in ordine di riga e campo.
 /// Il passaggio tabellare non decodifica i byte e non chiama questa funzione.
 ///
@@ -380,40 +433,42 @@ impl Header {
 /// `DataMapping` per byte, tipi o dimensioni; `Crs` per SRID incoerenti.
 pub fn verifica_tabella(tabella: &RecordBatch) -> Result<()> {
     plenora_core::valida_arrow::batch(tabella)?;
+    verifica_colonne(tabella, &[])
+}
+
+/// Come [`verifica_tabella`] su una tabella gia' validata, saltando le
+/// colonne `escluse` (gli operandi, che la fase di verifica del runner
+/// percorre una volta insieme alla decodifica).
+///
+/// # Errors
+/// Come [`verifica_tabella`].
+pub fn verifica_colonne(tabella: &RecordBatch, escluse: &[usize]) -> Result<()> {
     let schema = tabella.schema();
     let mut colonne = Vec::new();
     for (i, field) in schema.fields().iter().enumerate() {
-        if field
-            .metadata()
-            .get("ARROW:extension:name")
-            .is_none_or(|v| v != "geoarrow.wkb")
+        if escluse.contains(&i)
+            || field
+                .metadata()
+                .get("ARROW:extension:name")
+                .is_none_or(|v| v != "geoarrow.wkb")
         {
             continue;
         }
-        let keys = read_geometry_contract_keys(field)?;
+        let contratto = ContrattoValore::da_campo(field)?;
         let cells = tabella
             .column(i)
             .as_any()
             .downcast_ref::<BinaryArray>()
             .ok_or_else(|| PlenoraError::Schema("storage geometrico non Binary".to_owned()))?;
-        let contract = ValueContract {
-            ewkb: keys.encoding.map(|e| e == GeometryEncoding::Ewkb),
-            srid: keys.srid.map(|v| u32::from_ne_bytes(v.to_ne_bytes())),
-            types: field
-                .metadata()
-                .get("plenora.geometry.types")
-                .map(String::as_str),
-            dimensions: field
-                .metadata()
-                .get("plenora.geometry.dimensions")
-                .map(String::as_str),
-        };
-        colonne.push((cells, contract));
+        colonne.push((cells, contratto));
+    }
+    if colonne.is_empty() {
+        return Ok(());
     }
     for row in 0..tabella.num_rows() {
-        for (cells, contract) in &colonne {
+        for (cells, contratto) in &colonne {
             if !cells.is_null(row) {
-                verify_value(*contract, cells.value(row), u64::MAX, 33, ErrorPhase::Read)?;
+                contratto.verifica(cells.value(row))?;
             }
         }
     }

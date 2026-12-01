@@ -98,14 +98,31 @@ pub fn spatial_join_complete(
     margin: MargineMemoria,
 ) -> Result<Vec<SpatialMatch>> {
     validate_config(config)?;
-    if max_rows == 0 {
-        return Err(PlenoraError::InvalidPlan("geo.sjoin: limite nullo".into()));
-    }
     for geometry in left.iter().chain(right) {
         plenora_core::avanzamento::checkpoint(1)?;
         if let Some(geometry) = geometry {
             crate::valida_ogc(geometry)?;
         }
+    }
+    spatial_join_complete_validated(left, right, config, max_rows, margin)
+}
+
+/// [`spatial_join_complete`] su geometrie **gia' verificate OGC** e config
+/// gia' validata ([`validate_config`]) dal chiamante: la fase di verifica
+/// del runner.
+///
+/// # Errors
+///
+/// Come [`spatial_join_complete`], senza i rifiuti di config e OGC.
+pub fn spatial_join_complete_validated(
+    left: &[Option<Geometry<f64>>],
+    right: &[Option<Geometry<f64>>],
+    config: &SJoinConfig,
+    max_rows: u64,
+    margin: MargineMemoria,
+) -> Result<Vec<SpatialMatch>> {
+    if max_rows == 0 {
+        return Err(PlenoraError::InvalidPlan("geo.sjoin: limite nullo".into()));
     }
     let pair_limit = max_rows;
     let pairs = match config.predicate {

@@ -477,16 +477,45 @@ validazione rifiuta esattamente ciò che l'analisi rifiuta (test
 `la_validazione_rifiuta_esattamente_cio_che_l_analisi_rifiuta`); in più
 solo `Unsupported` per le operazioni senza dispatch.
 
-**Prima del kernel**, per ogni colonna geometria d'ingresso: ogni cella
-si decodifica (contratto WKB strutturale) e ogni coordinata deve stare nel
-dominio di validità del CRS della colonna (`Crs`, [«CRS
-integrati»](crs.md#crs-integrati): i kernel non ricevono un CRS); se il
-contratto dichiara i tipi geometrici con un elenco (`exact`, o `mixed`
-con elenco), ogni cella deve essere di un tipo dichiarato (`Schema`). La
-validazione OGC la fa il kernel, una volta per geometria; la decodifica
-strutturale del controllo di dominio è quindi una seconda passata sui
-byte, il prezzo di un controllo in un posto solo. Le geometrie prodotte
-da `from_coords` e `from_wkt` stanno nel dominio del CRS dell'uscita.
+**Prima del kernel: la verifica unica** (dalla 8.0.0). I buffer Arrow di
+ogni tabella li valida il runner una volta, quando la tabella entra fra le
+residenti (gli input all'avvio, le uscite dopo il controllo del
+contratto); i kernel non ripetono il controllo. Poi, per ogni colonna
+geometria operando, nell'ordine degli ingressi:
+
+1. il contratto del campo su tutte le celle (buona forma WKB, SRID, tipi e
+   dimensioni dichiarati nei metadati: `DataMapping`, `Crs`), l'ordine dei
+   vettori di famiglia (GEO-011/REJ-002);
+2. **una passata di decodifica** in ordine di riga; per ogni cella non-null:
+   la struttura WKB (`InvalidPlan`, `Unsupported` per Z/M e SRID non
+   preservabili nel protocollo 2D), i tipi dichiarati dal contratto con un
+   elenco (`exact`, o `mixed` con elenco: `Schema`), il dominio di validità
+   del CRS della colonna per le operazioni che dipendono dagli assi (`Crs`,
+   [«CRS integrati»](crs.md#crs-integrati): i kernel non ricevono un CRS)
+   e la validità OGC (`InvalidPlan`), per ogni operazione tranne
+   `make_valid` e `geometry_diagnostics`, che lavorano anche su geometrie
+   non valide.
+
+Dentro ogni passata il primo errore in ordine di riga vince; un lato si
+verifica per intero prima del successivo. Dopo i lati, le altre colonne geometria degli
+ingressi, che il kernel non tocca, si verificano nella sola forma del
+contratto del campo (punto 1). I kernel ricevono dati verificati, nelle
+varianti `*_validated` dei kernel geometrici, e non ripetono i controlli:
+la validazione OGC è una per geometria. Le geometrie prodotte da
+`from_coords` e `from_wkt` stanno nel dominio del CRS dell'uscita.
+
+**Precedenza degli errori** (dalla 8.0.0): (a) gli errori di piano e di
+configurazione, in validazione, prima dei dati; (b) gli errori di schema,
+tipi, CRS e limiti sullo stato preparato; (c) i rifiuti delle celle di
+tutte le righe dell'ingresso, nell'ordine sopra (contratto del campo su
+tutta la colonna, poi decodifica e validità per riga); (d) solo poi il calcolo,
+con i suoi errori per riga in ordine di riga. Fino alla 7.x ogni
+controllo percorreva l'intera colonna prima del successivo (un errore di
+tipo alla riga N batteva un errore di dominio alla riga 0) e la validità
+OGC la decideva il kernel, dopo i propri controlli dei parametri: un
+parametro non rappresentabile per la geometria di una riga usciva prima
+di una geometria non valida alla riga successiva. Ora la validità precede
+sempre il calcolo.
 
 **Precisione.** I kernel che la chiedono (`buffer`, `subdivide`, `split`,
 `make_valid`, `dissolve`, `polygonize`, `voronoi`, `clean_topology`,

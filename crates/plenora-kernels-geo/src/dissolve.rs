@@ -38,34 +38,72 @@ pub fn dissolve_by_fields(
     limits: &plenora_kernels_table::Limits,
 ) -> Result<(Vec<ArrayRef>, usize)> {
     plenora_core::valida_arrow::batch(batch)?;
-    valida_config(&batch.schema(), config, limits)?;
-    let keys = config
-        .group_by
-        .iter()
-        .map(|name| batch.schema().index_of(name).map_err(PlenoraError::from))
-        .collect::<Result<Vec<_>>>()?;
-    if keys.contains(&geometry_index)
-        || config.aggregations.iter().any(|aggregation| {
-            batch.schema().index_of(&aggregation.column).ok() == Some(geometry_index)
-        })
-    {
-        return Err(PlenoraError::InvalidPlan(
-            "dissolve: la geometria non e' un attributo aggregabile".into(),
-        ));
-    }
-    let groups = if keys.is_empty() {
-        vec![(0..batch.num_rows()).collect()]
-    } else {
-        gruppi_in_ordine("geo.dissolve", batch, &keys)?
-    };
+    let keys = prepara_chiavi(&batch.schema(), geometry_index, config, limits)?;
     let cells = batch
         .columns()
         .get(geometry_index)
         .and_then(|column| column.as_any().downcast_ref::<BinaryArray>())
         .ok_or_else(|| PlenoraError::Schema("dissolve: geometria WKB assente".into()))?;
-    let mut decoded = crate::arrow_adapter::map_nullable(cells, |cell| {
+    let decoded = crate::arrow_adapter::map_nullable(cells, |cell| {
         crate::arrow_adapter::decode_geometry_cell(cell).map(Some)
     })?;
+    dissolve_geometrie(batch, &keys, config, precision, limits, decoded)
+}
+
+/// La preparazione di `geo.dissolve`, una volta per passo: config validata
+/// contro lo schema e indici delle chiavi risolti; la geometria non e' una
+/// chiave ne' un aggregato.
+///
+/// # Errors
+/// Quelli di [`valida_config`]; `InvalidPlan` se la geometria e' fra le
+/// chiavi o gli aggregati.
+pub fn prepara_chiavi(
+    schema: &Schema,
+    geometry_index: usize,
+    config: &DissolveConfig,
+    limits: &plenora_kernels_table::Limits,
+) -> Result<Vec<usize>> {
+    valida_config(schema, config, limits)?;
+    let keys = config
+        .group_by
+        .iter()
+        .map(|name| schema.index_of(name).map_err(PlenoraError::from))
+        .collect::<Result<Vec<_>>>()?;
+    if keys.contains(&geometry_index)
+        || config
+            .aggregations
+            .iter()
+            .any(|aggregation| schema.index_of(&aggregation.column).ok() == Some(geometry_index))
+    {
+        return Err(PlenoraError::InvalidPlan(
+            "dissolve: la geometria non e' un attributo aggregabile".into(),
+        ));
+    }
+    Ok(keys)
+}
+
+/// [`dissolve_by_fields`] su dati gia' verificati dal runner.
+///
+/// Chiavi gia' preparate ([`prepara_chiavi`]) e geometrie gia' decodificate
+/// e verificate OGC dalla fase di verifica; `decoded` ha una voce per riga
+/// di `batch`.
+///
+/// # Errors
+/// Come [`dissolve_by_fields`], senza i rifiuti di config e delle celle.
+#[allow(clippy::too_many_lines)] // Unione e attributi condividono la stessa partizione delle righe.
+pub fn dissolve_geometrie(
+    batch: &RecordBatch,
+    keys: &[usize],
+    config: &DissolveConfig,
+    precision: Precision,
+    limits: &plenora_kernels_table::Limits,
+    mut decoded: Vec<Option<Geometry<f64>>>,
+) -> Result<(Vec<ArrayRef>, usize)> {
+    let groups = if keys.is_empty() {
+        vec![(0..batch.num_rows()).collect()]
+    } else {
+        gruppi_in_ordine_verificato("geo.dissolve", batch, keys)?
+    };
     let mut output = Vec::with_capacity(groups.len());
     let mut representatives = Vec::with_capacity(groups.len());
     for rows in &groups {
@@ -105,7 +143,7 @@ pub fn dissolve_by_fields(
     let mut columns: Vec<ArrayRef> = vec![Arc::new(
         output.iter().map(Option::as_deref).collect::<BinaryArray>(),
     )];
-    for &key in &keys {
+    for &key in keys {
         columns.push(take(batch.column(key).as_ref(), &indices, None)?);
     }
     if !config.aggregations.is_empty() {
@@ -184,8 +222,20 @@ pub fn gruppi_in_ordine(
     batch: &RecordBatch,
     chiavi: &[usize],
 ) -> Result<Vec<Vec<usize>>> {
-    const INDICE: &str = "__plenora_riga";
     plenora_core::valida_arrow::batch(batch)?;
+    gruppi_in_ordine_verificato(op, batch, chiavi)
+}
+
+/// [`gruppi_in_ordine`] su una tabella gia' validata dal chiamante.
+///
+/// # Errors
+/// Come [`gruppi_in_ordine`], senza il rifiuto dei buffer.
+pub fn gruppi_in_ordine_verificato(
+    op: &str,
+    batch: &RecordBatch,
+    chiavi: &[usize],
+) -> Result<Vec<Vec<usize>>> {
+    const INDICE: &str = "__plenora_riga";
     let mut campi = Vec::with_capacity(chiavi.len() + 1);
     let mut colonne: Vec<ArrayRef> = Vec::with_capacity(chiavi.len() + 1);
     let mut nomi = Vec::with_capacity(chiavi.len());

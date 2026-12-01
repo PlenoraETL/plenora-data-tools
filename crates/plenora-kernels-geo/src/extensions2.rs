@@ -25,7 +25,7 @@ use plenora_core::PlenoraError;
 use rstar::RTree;
 use serde::{Deserialize, Serialize};
 
-use crate::arrow_adapter::{decode_geometry_cell, encode_geometry, map_nullable};
+use crate::arrow_adapter::{decode_geometry_cell, encode_geometry, map_cells};
 use crate::extensions::{
     check_tolerance, ensure_valid, invalid_parameter, protetto, u64_len, validate_output,
     ExtensionError,
@@ -654,9 +654,33 @@ pub fn subdivide_wkb(
     max_vertices: usize,
     precision: Precision,
 ) -> Result<Vec<Vec<u8>>, PlenoraError> {
-    check_max_vertices(max_vertices).map_err(|error| subdivide_error(&error))?;
+    verifica_max_vertices(max_vertices)?;
     let geometry = decode_geometry_cell(payload)?;
-    let parts = subdivide_validated(&geometry, max_vertices, precision)
+    subdivide_geometria_validated(&geometry, max_vertices, precision)
+}
+
+/// Il parametro `max_vertices` di `geo.subdivide`, da verificare una volta
+/// in preparazione (errore con prefisso `geo.subdivide:`).
+///
+/// # Errors
+///
+/// `PlenoraError::InvalidPlan` per un valore non ammesso.
+pub fn verifica_max_vertices(max_vertices: usize) -> Result<(), PlenoraError> {
+    check_max_vertices(max_vertices).map_err(|error| subdivide_error(&error))
+}
+
+/// Le parti WKB di una geometria **gia' verificata OGC** dal chiamante, con
+/// `max_vertices` gia' verificato ([`verifica_max_vertices`]).
+///
+/// # Errors
+///
+/// Come [`subdivide_wkb`], senza i rifiuti del parametro e dell'ingresso.
+pub fn subdivide_geometria_validated(
+    geometry: &Geometry<f64>,
+    max_vertices: usize,
+    precision: Precision,
+) -> Result<Vec<Vec<u8>>, PlenoraError> {
+    let parts = subdivide_validated(geometry, max_vertices, precision)
         .map_err(|error| subdivide_error(&error))?;
     plenora_core::avanzamento::con_iter(parts.iter(), |visite_controllate| {
         visite_controllate.map(encode_geometry).collect()
@@ -763,8 +787,39 @@ pub fn snap_column(
     tolerance: f64,
 ) -> Result<Vec<Option<Vec<u8>>>, PlenoraError> {
     plenora_core::valida_arrow::array(cells)?;
+    verifica_parametri_snap(reference, tolerance)?;
+    snap_column_validated(cells, reference, tolerance, decode_geometry_cell)
+}
+
+/// I parametri di `geo.snap` (riferimento valido OGC, tolleranza finita e
+/// non negativa), da verificare una volta in preparazione.
+///
+/// # Errors
+///
+/// `PlenoraError::InvalidPlan` con prefisso `geo.snap:`.
+pub fn verifica_parametri_snap(
+    reference: &Geometry<f64>,
+    tolerance: f64,
+) -> Result<(), PlenoraError> {
     ensure_valid(reference).map_err(|error| snap_error(&error))?;
-    check_tolerance(tolerance).map_err(|error| snap_error(&error))?;
+    check_tolerance(tolerance).map_err(|error| snap_error(&error))
+}
+
+/// [`snap_column`] su parametri e colonna gia' verificati dal chiamante.
+///
+/// I parametri passano da [`verifica_parametri_snap`]; `decodifica` e' la
+/// decodifica di una cella non-null che il chiamante sceglie (strutturale
+/// se la colonna e' gia' verificata OGC dalla fase di verifica del runner).
+///
+/// # Errors
+///
+/// Come [`snap_column`], senza i rifiuti dei parametri e dei buffer.
+pub fn snap_column_validated(
+    cells: &BinaryArray,
+    reference: &Geometry<f64>,
+    tolerance: f64,
+    decodifica: impl Fn(&[u8]) -> Result<Geometry<f64>, PlenoraError> + Sync,
+) -> Result<Vec<Option<Vec<u8>>>, PlenoraError> {
     // L'R-tree del riferimento e' costruito una volta per colonna, non per
     // cella: il riferimento non cambia tra le righe.
     let reference_vertices: Vec<[f64; 2]> = reference
@@ -774,15 +829,15 @@ pub fn snap_column(
     if reference_vertices.is_empty() {
         // Come `snap_validated` con riferimento vuoto: geometria invariata
         // (decode + encode, nessuna validazione OGC aggiuntiva).
-        return map_nullable(cells, |payload| {
-            let geometry = decode_geometry_cell(payload)?;
+        return map_cells(cells, |payload| {
+            let geometry = decodifica(payload)?;
             encode_geometry(&geometry).map(Some)
         });
     }
     let tree =
         protetto(|| RTree::bulk_load(reference_vertices)).map_err(|error| snap_error(&error))?;
-    map_nullable(cells, |payload| {
-        let geometry = decode_geometry_cell(payload)?;
+    map_cells(cells, |payload| {
+        let geometry = decodifica(payload)?;
         let snapped =
             snap_with_tree(&geometry, &tree, tolerance).map_err(|error| snap_error(&error))?;
         encode_geometry(&snapped).map(Some)

@@ -366,24 +366,24 @@ fn esegui_kernel(
     plenora_core::avanzamento::checkpoint_kernel(passo.descrittore.id)?;
     let nessuno = |uscita| (uscita, EffettiKernel::default());
     let mut parti_scartate = None;
+    // Gli ingressi sono tabelle gia' validate come buffer Arrow dal runner
+    // (gli input all'avvio, le uscite dopo `conforma`): i kernel ricevono
+    // dati verificati e non ripetono il controllo. Le geometrie le verifica
+    // il passo geo, una volta (`PassoGeo::esegui`).
     let chiamata = || match (&passo.kernel, ingressi) {
-        (KernelPasso::Geo(geo), _) => {
-            for tabella in ingressi {
-                plenora_kernels_geo::valori_arrow::verifica_tabella(tabella)?;
-            }
-            geo.esegui(
+        (KernelPasso::Geo(geo), _) => geo
+            .esegui(
                 ingressi,
                 contratto,
                 limiti.max_governed_memory_bytes,
                 &mut parti_scartate,
             )
-            .map(nessuno)
-        }
+            .map(nessuno),
         (KernelPasso::Tabellare(preparato), [unico]) => {
-            preparato.esegui_unario_con_effetti(unico, limiti)
+            preparato.esegui_unario_con_effetti_verificato(unico, limiti)
         }
         (KernelPasso::Tabellare(preparato), [sinistra, destra]) => preparato
-            .esegui_binario(sinistra, destra, limiti)
+            .esegui_binario_verificato(sinistra, destra, limiti)
             .map(nessuno),
         (KernelPasso::Tabellare(_), _) => Err(PlenoraError::Internal(
             "numero di input diverso da quello validato".to_owned(),
@@ -535,9 +535,6 @@ impl PipelineValidata {
     /// - gli errori dei kernel, con il nome del passo dove la variante porta
     ///   un messaggio.
     pub fn run(self, tables: Vec<(String, RecordBatch)>) -> Result<Esito> {
-        for (_, batch_arrow) in &tables {
-            plenora_core::valida_arrow::batch(batch_arrow)?;
-        }
         self.run_interrompibile(tables, &Interruzione::default())
     }
 
@@ -768,7 +765,12 @@ impl PipelineValidata {
                                     check_edge_counts(&self.limiti, righe_out)?;
                                 }
                                 check_expansion(passo, &self.limiti, &righe_in, righe_out)?;
-                                conforma(&uscita, contratto).map(|uscita| (uscita, effetti, perse))
+                                let uscita = conforma(&uscita, contratto)?;
+                                // L'uscita entra fra le tabelle residenti gia'
+                                // validata: i passi che la leggono non lo
+                                // ripetono.
+                                plenora_core::valida_arrow::batch(&uscita)?;
+                                Ok((uscita, effetti, perse))
                             })
                     },
                 )

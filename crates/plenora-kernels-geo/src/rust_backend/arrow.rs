@@ -21,7 +21,7 @@ use super::{
     MAX_CLEAN_VERTICES, MAX_NODING_WORK, MAX_SPLIT_WORK,
 };
 use crate::arrow_adapter::{
-    batch_geometry_cells, decode_geometry_cell, encode_geometry, map_nullable,
+    batch_geometry_cells, decode_geometry_cell, encode_geometry, map_cells, map_nullable,
 };
 use crate::extended_algorithms::{split_line, ExtendedAlgorithmError};
 
@@ -104,6 +104,57 @@ pub fn make_valid_batches(
         )?);
     }
     Ok(output)
+}
+
+/// Le celle riparate da `geo.make_valid` e le parti scartate dal filtro.
+pub type CelleRiparate = (Vec<Option<Vec<u8>>>, super::mantieni::PartiScartate);
+
+/// `geo.make_valid` su una colonna gia' verificata dal runner, senza schema.
+///
+/// La fase di verifica ha controllato struttura WKB e contratto del campo;
+/// qui le celle riparate, con il filtro `mantieni` e i conteggi delle parti
+/// scartate. I null restano null.
+///
+/// # Errors
+/// Come [`make_valid_batches_con_mantieni`], senza i rifiuti di schema e
+/// buffer.
+pub fn make_valid_celle(
+    cells: &BinaryArray,
+    precision: Precision,
+    mantieni: super::mantieni::Mantieni,
+) -> Result<CelleRiparate, PlenoraError> {
+    let riparate = map_cells(cells, |payload| {
+        make_valid_wkb(payload, RepairMethod::Linework, true, precision)
+            .map(Some)
+            .map_err(PlenoraError::from)
+    })?;
+    let mut perse = super::mantieni::PartiScartate::default();
+    if mantieni == super::mantieni::Mantieni::Tutte {
+        return Ok((riparate, perse));
+    }
+    let mut filtrate = Vec::with_capacity(riparate.len());
+    for (riga, cella_riparata) in riparate.into_iter().enumerate() {
+        plenora_core::avanzamento::checkpoint(0)?;
+        let originale = (!cells.is_null(riga)).then(|| cells.value(riga));
+        match (originale, cella_riparata) {
+            (Some(originale), Some(cella_riparata)) => {
+                let ingresso = crate::wkb_decoder::decode_validated(originale)?;
+                let esito = crate::wkb_decoder::decode_validated(&cella_riparata)?;
+                let (geometria, scarti) = super::mantieni::filtra(&ingresso, esito)?;
+                crate::valida_ogc(&geometria)?;
+                perse.aggiungi(scarti)?;
+                filtrate.push(Some(encode_geometry(&geometria)?));
+            }
+            (None, None) => filtrate.push(None),
+            _ => {
+                return Err(PlenoraError::Internal(
+                    "make_valid: null incoerenti dopo riparazione".into(),
+                ))
+            }
+        }
+    }
+    plenora_core::avanzamento::checkpoint(cells.len())?;
+    Ok((filtrate, perse))
 }
 
 /// Riparazione con filtro dimensionale e conteggi per il resoconto esistente.
@@ -205,29 +256,7 @@ pub fn polygonize_batches(
             lines.push(decode_geometry_cell(cells.value(row))?);
         }
     }
-    let linework = Geometry::GeometryCollection(lines.into());
-    let result = polygonize_linework(
-        &linework,
-        params.node_input.unwrap_or(true),
-        params.require_complete.unwrap_or(false),
-        MAX_CLEAN_VERTICES,
-        MAX_NODING_WORK,
-        max_output_rows,
-        MAX_CLEAN_VERTICES,
-        precision,
-    )?;
-    let mut geometries: Vec<Vec<u8>> = Vec::new();
-    let mut classes: Vec<&'static str> = Vec::new();
-    for polygon in &result.polygons {
-        geometries.push(encode_geometry(&Geometry::Polygon(polygon.clone()))?);
-        classes.push("polygon");
-    }
-    for (class, lines) in residual_classes(&result) {
-        for line in lines {
-            geometries.push(encode_geometry(&Geometry::LineString(line.clone()))?);
-            classes.push(class);
-        }
-    }
+    let (geometries, classes) = polygonize_geometrie(lines, params, max_output_rows, precision)?;
     // Lo schema ridotto conserva la primaria solo se era l'operando.
     let mut metadata = schema.metadata().clone();
     let primary = plenora_core::contract::arrow_schema::primary_geometry_position(schema)?;
@@ -256,6 +285,77 @@ pub fn polygonize_batches(
     ];
     let batch = RecordBatch::try_new(output_schema.clone(), columns)?;
     Ok((output_schema, vec![batch]))
+}
+
+/// `geo.polygonize` sulle linee gia' decodificate e verificate dal runner.
+///
+/// Rende le geometrie WKB prodotte e la classe di ciascuna (`polygon`,
+/// `cut_edge`, `dangle`, `invalid_ring`), nell'ordine di
+/// [`polygonize_batches`].
+///
+/// # Errors
+/// Come [`polygonize_batches`], senza i rifiuti di schema e delle celle.
+pub fn polygonize_geometrie(
+    lines: Vec<Geometry<f64>>,
+    params: PolygonizeParams,
+    max_output_rows: u64,
+    precision: Precision,
+) -> Result<(Vec<Vec<u8>>, Vec<&'static str>), PlenoraError> {
+    let linework = Geometry::GeometryCollection(lines.into());
+    let result = polygonize_linework(
+        &linework,
+        params.node_input.unwrap_or(true),
+        params.require_complete.unwrap_or(false),
+        MAX_CLEAN_VERTICES,
+        MAX_NODING_WORK,
+        max_output_rows,
+        MAX_CLEAN_VERTICES,
+        precision,
+    )?;
+    let mut geometries: Vec<Vec<u8>> = Vec::new();
+    let mut classes: Vec<&'static str> = Vec::new();
+    for polygon in &result.polygons {
+        geometries.push(encode_geometry(&Geometry::Polygon(polygon.clone()))?);
+        classes.push("polygon");
+    }
+    for (class, lines) in residual_classes(&result) {
+        for line in lines {
+            geometries.push(encode_geometry(&Geometry::LineString(line.clone()))?);
+            classes.push(class);
+        }
+    }
+    Ok((geometries, classes))
+}
+
+/// `geo.split` sulle sorgenti gia' decodificate e verificate dal runner.
+///
+/// La lama della config e' verificata una volta in preparazione. Rende la
+/// colonna `Binary` delle parti e la riga sorgente di ciascuna; le righe
+/// null non producono parti.
+///
+/// # Errors
+/// Come [`split_batches`], senza i rifiuti di schema e delle celle.
+pub fn split_geometrie(
+    sources: &[Option<Geometry<f64>>],
+    splitter: &Geometry<f64>,
+    tolerance: Option<f64>,
+    max_output_rows: u64,
+    precision: Precision,
+) -> Result<(ArrayRef, Vec<u64>), PlenoraError> {
+    let tolerance = tolerance.unwrap_or(0.0);
+    let mut pieces = SplitPieces::default();
+    for (index, source) in sources.iter().enumerate() {
+        let Some(source) = source else {
+            continue;
+        };
+        let parts = split_row(source, splitter, tolerance, max_output_rows, precision)?;
+        pieces.push(index, &parts, max_output_rows)?;
+    }
+    let SplitPieces {
+        mut encoded,
+        parents,
+    } = pieces;
+    Ok((Arc::new(encoded.finish()), parents))
 }
 
 /// Il campo geometria dell'uscita di `make_valid`, `polygonize` e `split`: quello

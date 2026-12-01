@@ -4,10 +4,12 @@
 //! `from_wkt`.
 //!
 //! Le misure aggiungono una colonna; la diagnostica sostituisce la geometria con le
-//! sue dieci colonne. Ogni cella si decodifica (struttura WKB, dominio del
-//! CRS) e passa al kernel che valida la geometria: la validazione OGC e'
-//! una per geometria. Righe indipendenti: `map_nullable` le calcola in
-//! parallelo e rende il primo errore in ordine di riga.
+//! sue dieci colonne. Le celle arrivano dalla verifica unica del passo
+//! (`Lato::verifica`: struttura, contratto del campo, dominio del CRS e
+//! validita' OGC, tranne che per la diagnostica): qui si decodificano una
+//! volta e passano ai kernel nelle varianti su dati verificati. Righe
+//! indipendenti: `map_cells` le calcola in parallelo e rende il primo errore
+//! in ordine di riga.
 
 use std::sync::Arc;
 
@@ -19,6 +21,7 @@ use plenora_core::arrow::array::{
 use plenora_core::arrow::DataType;
 use plenora_core::contract::arrow_metadata::MAX_CELL_COORDINATES;
 use plenora_core::contract::DataContract;
+use plenora_core::crs::riproiezione::Riproiettore;
 use plenora_core::crs::ResolvedCrs;
 use plenora_core::{PlenoraError, Result};
 use plenora_kernels_geo::analyze::config::{
@@ -29,7 +32,7 @@ use plenora_kernels_geo::analyze::config::{
     TranslateConfig,
 };
 use plenora_kernels_geo::analyze::{DEFAULT_X_COLUMN, DEFAULT_Y_COLUMN};
-use plenora_kernels_geo::arrow_adapter::{encode_geometry, map_nullable};
+use plenora_kernels_geo::arrow_adapter::{encode_geometry, map_cells};
 use plenora_kernels_geo::extensions::OnWktError;
 use plenora_kernels_geo::geodetica::EllissoideGeodetico;
 use plenora_kernels_geo::margine::{byte_heap_geometria, MargineMemoria};
@@ -44,7 +47,7 @@ use plenora_kernels_geo::{
 use serde_json::Value;
 
 use super::errori::del_kernel;
-use super::{binaria, config, nel_dominio, sostituisci, Lato};
+use super::{binaria, config, nel_dominio, sostituisci, Esigenza, Lato};
 
 /// Tetto delle coppie di coordinate di Hausdorff e Frechet (lavoro
 /// quadratico per riga): lo stesso ordine di `MAX_NODING_WORK` e
@@ -128,11 +131,19 @@ pub(super) enum Misura {
     },
 }
 
+/// `geo.reproject` pronto: le griglie lette e il riproiettore costruito una
+/// volta per passo, con la tolleranza del CRS d'arrivo.
+#[derive(Debug)]
+pub(super) struct Riproiezione {
+    riproiettore: Riproiettore,
+    tolleranza: f64,
+}
+
 /// Il kernel di un'operazione 1:1, con la config letta.
 #[derive(Debug)]
 pub(super) enum KernelUnario {
     Trasforma(Trasformazione),
-    Riproietta(Box<ReprojectParams>),
+    Riproietta(Box<Riproiezione>),
     Aggancia {
         riferimento: Geometry<f64>,
         tolleranza: f64,
@@ -290,22 +301,22 @@ impl Trasformazione {
         margine: MargineMemoria,
     ) -> Result<Option<Geometry<f64>>> {
         Ok(match self {
-            Self::Canonica(operazione) => Some(plenora_kernels_geo::transform_geometry(
+            Self::Canonica(operazione) => Some(plenora_kernels_geo::transform_geometry_validated(
                 *operazione,
                 geometria,
             )?),
             Self::Contorno => {
-                Some(operations::boundary(geometria).map_err(|e| del_kernel(op, &e))?)
+                Some(operations::boundary_validated(geometria).map_err(|e| del_kernel(op, &e))?)
             }
             Self::PuntoInterno => {
-                operations::point_on_surface(geometria).map_err(|e| del_kernel(op, &e))?
+                operations::point_on_surface_validated(geometria).map_err(|e| del_kernel(op, &e))?
             }
             Self::Buffer {
                 distanza,
                 estremita,
                 precisione,
             } => Some(
-                operations::buffer_with_cap_con_margine(
+                operations::buffer_with_cap_con_margine_validated(
                     geometria,
                     *distanza,
                     *estremita,
@@ -318,27 +329,32 @@ impl Trasformazione {
                 tolleranza,
                 politica,
             } => Some(
-                operations::simplify_with_policy(geometria, *tolleranza, *politica)
+                operations::simplify_with_policy_validated(geometria, *tolleranza, *politica)
                     .map_err(|e| del_kernel(op, &e))?,
             ),
             Self::Affine(coefficienti) => Some(
-                extended::affine_transform(geometria, *coefficienti)
+                extended::affine_transform_validated(geometria, *coefficienti)
                     .map_err(|e| del_kernel(op, &e))?,
             ),
-            Self::Trasla { x, y } => {
-                Some(extended::translate(geometria, *x, *y).map_err(|e| del_kernel(op, &e))?)
-            }
+            Self::Trasla { x, y } => Some(
+                extended::translate_validated(geometria, *x, *y).map_err(|e| del_kernel(op, &e))?,
+            ),
             Self::Scala { x, y, origine } => Some(
-                extended::scale_about(geometria, *x, *y, *origine)
+                extended::scale_about_validated(geometria, *x, *y, *origine)
                     .map_err(|e| del_kernel(op, &e))?,
             ),
             Self::Ruota { gradi, origine } => Some(
-                extended::rotate_about(geometria, *gradi, *origine)
+                extended::rotate_about_validated(geometria, *gradi, *origine)
                     .map_err(|e| del_kernel(op, &e))?,
             ),
             Self::InviluppoConcavo { concavita, soglia } => Some(
-                extended::concave_hull(geometria, *concavita, *soglia, MAX_CELL_COORDINATES)
-                    .map_err(|e| del_kernel(op, &e))?,
+                extended::concave_hull_validated(
+                    geometria,
+                    *concavita,
+                    *soglia,
+                    MAX_CELL_COORDINATES,
+                )
+                .map_err(|e| del_kernel(op, &e))?,
             ),
             Self::Densifica(lunghezza) => Some(
                 extended_algorithms::densify(geometria, *lunghezza, MAX_CELL_COORDINATES)
@@ -424,12 +440,12 @@ impl Misura {
         };
         Ok(match self {
             Self::Area => reale(&|g| {
-                operations::area(g)
+                operations::area_validated(g)
                     .map(Some)
                     .map_err(|e| del_kernel(op, &e))
             })?,
             Self::Lunghezza => reale(&|g| {
-                operations::length(g)
+                operations::length_validated(g)
                     .map(Some)
                     .map_err(|e| del_kernel(op, &e))
             })?,
@@ -447,22 +463,23 @@ impl Misura {
                     .map_err(|e| del_kernel(op, &e))
             })?,
             Self::PosizioneSullaLinea(riferimento) => reale(&|g| {
-                extensions::line_locate_point(g, riferimento).map_err(|e| del_kernel(op, &e))
+                extensions::line_locate_point_validated(g, riferimento)
+                    .map_err(|e| del_kernel(op, &e))
             })?,
             Self::Distanza { tipo, altra } => reale(&|g| distanza(op, tipo, g, altra))?,
             Self::Vertici => Arc::new(UInt64Array::from(per_cella(celle, |g| {
-                operations::vertex_count(g)
+                operations::vertex_count_validated(g)
                     .map(Some)
                     .map_err(|e| del_kernel(op, &e))
             })?)),
             Self::Wkt => Arc::new(StringArray::from(per_cella(celle, |g| {
-                operations::to_wkt(g)
+                operations::to_wkt_validated(g)
                     .map(Some)
                     .map_err(|e| del_kernel(op, &e))
             })?)),
             Self::Predicato { predicato, altra } => {
                 Arc::new(BooleanArray::from(per_cella(celle, |g| {
-                    predicates::evaluate(g, altra, *predicato)
+                    predicates::evaluate_validated(g, altra, *predicato)
                         .map(Some)
                         .map_err(|e| del_kernel(op, &e))
                 })?))
@@ -480,10 +497,10 @@ fn distanza(
 ) -> Result<Option<f64>> {
     match tipo {
         Distanza::Euclidea => {
-            operations::distance(geometria, altra).map_err(|e| del_kernel(op, &e))
+            operations::distance_validated(geometria, altra).map_err(|e| del_kernel(op, &e))
         }
         Distanza::Hausdorff => {
-            extended::hausdorff_distance(geometria, altra, MAX_COPPIE_COORDINATE)
+            extended::hausdorff_distance_validated(geometria, altra, MAX_COPPIE_COORDINATE)
                 .map_err(|e| del_kernel(op, &e))
         }
         Distanza::Frechet => extended_algorithms::frechet_distance(
@@ -512,14 +529,14 @@ fn distanza(
     }
 }
 
-/// `f` su ogni cella non-null dopo la decodifica strutturale (dominio del
-/// CRS e tipi sono gia' verificati dal passo, la validazione OGC e' del
-/// kernel che `f` chiama); i null restano null.
+/// `f` su ogni cella non-null dopo la decodifica strutturale (contratto,
+/// dominio del CRS, tipi e validita' OGC sono gia' verificati dal passo);
+/// i null restano null.
 fn per_cella<T: Send>(
     celle: &plenora_core::arrow::array::BinaryArray,
     f: impl Fn(&Geometry<f64>) -> Result<Option<T>> + Sync,
 ) -> Result<Vec<Option<T>>> {
-    map_nullable(celle, |cella| {
+    map_cells(celle, |cella| {
         let geometria = plenora_kernels_geo::wkb_decoder::decode_validated(cella)?;
         f(&geometria)
     })
@@ -568,7 +585,7 @@ fn celle_nel_margine(
         let fine = (inizio + RIGHE_IN_VOLO).min(righe);
         let per_riga = (margine.byte_disponibili() - usati) / RIGHE_IN_VOLO as u64;
         let fetta = celle.slice(inizio, fine - inizio);
-        let blocco = map_nullable(&fetta, |payload| {
+        let blocco = map_cells(&fetta, |payload| {
             // Prima di decodificare, dalle intestazioni del WKB.
             MargineMemoria::byte(per_riga)
                 .verifica(plenora_kernels_geo::decoded_size::decoded_size_xy(payload).unwrap_or(0))
@@ -667,15 +684,19 @@ impl KernelUnario {
             return Ok(Some(Self::Misura(misura)));
         }
         Ok(Some(match op {
-            "geo.reproject" => Self::Riproietta(Box::new(ReprojectParams::da_config(
-                op,
-                valore,
-                &geometria.crs,
-            )?)),
+            "geo.reproject" => {
+                let parametri = ReprojectParams::da_config(op, valore, &geometria.crs)?;
+                Self::Riproietta(Box::new(Riproiezione {
+                    tolleranza: parametri.tolleranza()?,
+                    riproiettore: parametri.riproiettore()?,
+                }))
+            }
             "geo.snap" => {
                 let letta: SnapConfig = config(op, valore)?;
+                let riferimento = geometria_di_config(op, "reference_wkb", &letta.reference_wkb)?;
+                extensions2::verifica_parametri_snap(&riferimento, letta.tolerance)?;
                 Self::Aggancia {
-                    riferimento: geometria_di_config(op, "reference_wkb", &letta.reference_wkb)?,
+                    riferimento,
                     tolleranza: letta.tolerance,
                 }
             }
@@ -699,6 +720,16 @@ impl KernelUnario {
             }
             _ => return Ok(None),
         }))
+    }
+
+    /// Che cosa chiede delle celle: la diagnostica riporta anche le
+    /// geometrie OGC-invalide, ogni altra operazione le vuole valide. Le
+    /// righe si lavorano una alla volta: nessuna colonna decodificata.
+    pub(super) const fn esigenza(&self) -> (Esigenza, bool) {
+        match self {
+            Self::Diagnostica => (Esigenza::Struttura, false),
+            _ => (Esigenza::Valide, false),
+        }
     }
 
     /// Le colonne dell'uscita, nell'ordine del contratto, e le righe.
@@ -747,43 +778,32 @@ impl KernelUnario {
                 };
                 sostituisci(op, &mut colonne, lato.indice, vec![binaria(&celle)?])?;
             }
-            Self::Riproietta(parametri) => {
-                // L'adapter dei kernel: stesse righe, geometria riproiettata
-                // (dominio sorgente e target, densificazione).
-                let (_, uscite) = riproiezione::reproject_batches(
-                    &batch.schema(),
-                    std::slice::from_ref(batch),
-                    &lato.nome,
-                    &lato.crs,
-                    parametri,
+            Self::Riproietta(riproiezione) => {
+                // Stesse righe, geometria riproiettata (dominio sorgente e
+                // target, densificazione), con il riproiettore gia' pronto.
+                let celle = riproiezione::reproject_cells(
+                    celle,
+                    &riproiezione.riproiettore,
+                    riproiezione.tolleranza,
                 )?;
-                let [riproiettata] = uscite.as_slice() else {
-                    return Err(PlenoraError::Internal(format!(
-                        "{op}: l'adapter non ha reso un batch per l'ingresso"
-                    )));
-                };
-                let geometrie = riproiettata
-                    .columns()
-                    .get(lato.indice)
-                    .cloned()
-                    .ok_or_else(|| {
-                        PlenoraError::Internal(format!(
-                            "{op}: colonna geometria riproiettata assente"
-                        ))
-                    })?;
-                sostituisci(op, &mut colonne, lato.indice, vec![geometrie])?;
+                sostituisci(op, &mut colonne, lato.indice, vec![binaria(&celle)?])?;
             }
             Self::Aggancia {
                 riferimento,
                 tolleranza,
             } => {
-                let celle = extensions2::snap_column(celle, riferimento, *tolleranza)?;
+                let celle = extensions2::snap_column_validated(
+                    celle,
+                    riferimento,
+                    *tolleranza,
+                    plenora_kernels_geo::wkb_decoder::decode_validated,
+                )?;
                 sostituisci(op, &mut colonne, lato.indice, vec![binaria(&celle)?])?;
             }
             Self::Misura(misura) => colonne.push(misura.colonna(op, celle)?),
             Self::Limiti => {
                 let limiti = per_cella(celle, |g| {
-                    operations::bounds(g).map_err(|e| del_kernel(op, &e))
+                    operations::bounds_validated(g).map_err(|e| del_kernel(op, &e))
                 })?;
                 for asse in 0..4 {
                     plenora_core::avanzamento::checkpoint(1)?;
@@ -798,7 +818,7 @@ impl KernelUnario {
             }
             Self::Accessori(scelti) => {
                 let accessori = per_cella(celle, |g| {
-                    extensions::geometry_accessors(g)
+                    extensions::geometry_accessors_validated(g)
                         .map(Some)
                         .map_err(|e| del_kernel(op, &e))
                 })?;

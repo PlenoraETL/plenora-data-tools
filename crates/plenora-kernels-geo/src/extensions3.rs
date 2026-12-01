@@ -518,13 +518,29 @@ pub fn coverage_validate_rows_con_margine(
 ) -> Result<Vec<CoverageIssueRow>, PlenoraError> {
     plenora_core::valida_arrow::array(cells)?;
     let geometries = map_nullable(cells, |payload| decode_geometry_cell(payload).map(Some))?;
+    coverage_validate_geometrie_con_margine(&geometries, tolerance, max_issues, precision, margine)
+}
+
+/// [`coverage_validate_rows_con_margine`] su geometrie **gia' decodificate e
+/// verificate OGC** dal chiamante (la fase di verifica del runner).
+///
+/// # Errors
+///
+/// Come [`coverage_validate_rows_con_margine`], senza i rifiuti delle celle.
+pub fn coverage_validate_geometrie_con_margine(
+    geometries: &[Option<Geometry<f64>>],
+    tolerance: f64,
+    max_issues: usize,
+    precision: Precision,
+    margine: MargineMemoria,
+) -> Result<Vec<CoverageIssueRow>, PlenoraError> {
     // Le geometrie decodificate restano vive per tutto il kernel.
     let decodificate =
         plenora_core::avanzamento::con_iter(geometries.iter(), |visite_controllate| {
             visite_controllate.fold(
                 u64::try_from(
                     geometries
-                        .capacity()
+                        .len()
                         .saturating_mul(std::mem::size_of::<Option<Geometry<f64>>>()),
                 )
                 .unwrap_or(u64::MAX),
@@ -542,11 +558,7 @@ pub fn coverage_validate_rows_con_margine(
         .map_err(|superato| coverage_error(&ExtensionError::MargineMemoria(superato)))?;
     let margine = margine.con_byte(margine.byte_disponibili() - decodificate);
     let issues = coverage_validate_nullable_con_margine(
-        &geometries,
-        tolerance,
-        max_issues,
-        precision,
-        margine,
+        geometries, tolerance, max_issues, precision, margine,
     )
     .map_err(|error| coverage_error(&error))?;
     plenora_core::avanzamento::con_iter(issues.iter(), |visite_controllate| {
@@ -776,7 +788,21 @@ pub fn shared_paths_rows(
 ) -> Result<Vec<SharedPathRow>, PlenoraError> {
     plenora_core::valida_arrow::array(cells)?;
     let geometries = map_nullable(cells, |payload| decode_geometry_cell(payload).map(Some))?;
-    let paths = shared_paths_nullable(&geometries, tolerance, min_length)
+    shared_paths_geometrie(&geometries, tolerance, min_length)
+}
+
+/// [`shared_paths_rows`] su geometrie **gia' decodificate e verificate OGC**
+/// dal chiamante (la fase di verifica del runner).
+///
+/// # Errors
+///
+/// Come [`shared_paths_rows`], senza i rifiuti delle celle.
+pub fn shared_paths_geometrie(
+    geometries: &[Option<Geometry<f64>>],
+    tolerance: f64,
+    min_length: f64,
+) -> Result<Vec<SharedPathRow>, PlenoraError> {
+    let paths = shared_paths_nullable(geometries, tolerance, min_length)
         .map_err(|error| shared_paths_error(&error))?;
     plenora_core::avanzamento::con_iter(paths.iter(), |visite_controllate| {
         visite_controllate

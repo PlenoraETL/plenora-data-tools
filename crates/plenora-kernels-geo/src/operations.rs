@@ -142,6 +142,16 @@ fn validate_output(geometry: Geometry<f64>) -> Result<Geometry<f64>, OperationEr
 ///   calcolo di `geo` vanno in panico dentro la barriera.
 pub fn area(geometry: &Geometry<f64>) -> Result<f64, OperationError> {
     ensure_valid(geometry)?;
+    area_validated(geometry)
+}
+
+/// Variante di [`area`] su ingressi **gia' verificati OGC** dal chiamante
+/// (la fase di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`area`], senza il rifiuto dell'ingresso.
+pub fn area_validated(geometry: &Geometry<f64>) -> Result<f64, OperationError> {
     protetto(|| geometry.unsigned_area())
 }
 
@@ -163,6 +173,16 @@ fn protetto<T>(calcolo: impl FnOnce() -> T) -> Result<T, OperationError> {
 ///   calcolo di `geo` vanno in panico dentro la barriera.
 pub fn length(geometry: &Geometry<f64>) -> Result<f64, OperationError> {
     ensure_valid(geometry)?;
+    length_validated(geometry)
+}
+
+/// Variante di [`length`] su ingressi **gia' verificati OGC** dal chiamante
+/// (la fase di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`length`], senza il rifiuto dell'ingresso.
+pub fn length_validated(geometry: &Geometry<f64>) -> Result<f64, OperationError> {
     protetto(|| length_unchecked(geometry))
 }
 
@@ -216,6 +236,19 @@ pub fn distance(
 ) -> Result<Option<f64>, OperationError> {
     ensure_valid(left)?;
     ensure_valid(right)?;
+    distance_validated(left, right)
+}
+
+/// Variante di [`distance`] su ingressi **gia' verificati OGC** dal chiamante
+/// (la fase di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`distance`], senza il rifiuto dell'ingresso.
+pub fn distance_validated(
+    left: &Geometry<f64>,
+    right: &Geometry<f64>,
+) -> Result<Option<f64>, OperationError> {
     if left.coords_count() == 0 || right.coords_count() == 0 {
         return Ok(None);
     }
@@ -233,6 +266,16 @@ pub fn distance(
 ///   barriera.
 pub fn bounds(geometry: &Geometry<f64>) -> Result<Option<[f64; 4]>, OperationError> {
     ensure_valid(geometry)?;
+    bounds_validated(geometry)
+}
+
+/// Variante di [`bounds`] su ingressi **gia' verificati OGC** dal chiamante
+/// (la fase di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`bounds`], senza il rifiuto dell'ingresso.
+pub fn bounds_validated(geometry: &Geometry<f64>) -> Result<Option<[f64; 4]>, OperationError> {
     Ok(geometry.bounding_rect().map(|rect| {
         let min = rect.min();
         let max = rect.max();
@@ -252,6 +295,16 @@ pub fn bounds(geometry: &Geometry<f64>) -> Result<Option<[f64; 4]>, OperationErr
 ///   `u64`; mai sui target supportati).
 pub fn vertex_count(geometry: &Geometry<f64>) -> Result<u64, OperationError> {
     ensure_valid(geometry)?;
+    vertex_count_validated(geometry)
+}
+
+/// Variante di [`vertex_count`] su ingressi **gia' verificati OGC** dal chiamante
+/// (la fase di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`vertex_count`], senza il rifiuto dell'ingresso.
+pub fn vertex_count_validated(geometry: &Geometry<f64>) -> Result<u64, OperationError> {
     u64::try_from(geometry.coords_count())
         .map_err(|_| OperationError::Internal("usize always fits in u64 on supported targets"))
 }
@@ -305,6 +358,18 @@ fn is_negative_zero(value: f64) -> bool {
 pub fn point_on_surface(geometry: &Geometry<f64>) -> Result<Option<Geometry<f64>>, OperationError> {
     ensure_valid(geometry)?;
 
+    point_on_surface_validated(geometry)
+}
+
+/// Variante di [`point_on_surface`] su ingressi **gia' verificati OGC** dal chiamante
+/// (la fase di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`point_on_surface`], senza il rifiuto dell'ingresso.
+pub fn point_on_surface_validated(
+    geometry: &Geometry<f64>,
+) -> Result<Option<Geometry<f64>>, OperationError> {
     // Con `-0.0` e `0.0` presenti insieme la sweep line di `interior_point`
     // (`geo` 0.33.1, `algorithm/sweep/mod.rs:169`) viola la propria
     // invariante sugli intervalli: e' un `debug_assert!`, quindi in release
@@ -345,6 +410,16 @@ pub fn point_on_surface(geometry: &Geometry<f64>) -> Result<Option<Geometry<f64>
 ///   interno orfano) — testo statico, nessun dettaglio della dipendenza.
 pub fn to_wkt(geometry: &Geometry<f64>) -> Result<String, OperationError> {
     ensure_valid(geometry)?;
+    to_wkt_validated(geometry)
+}
+
+/// Variante di [`to_wkt`] su ingressi **gia' verificati OGC** dal chiamante
+/// (la fase di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`to_wkt`], senza il rifiuto dell'ingresso.
+pub fn to_wkt_validated(geometry: &Geometry<f64>) -> Result<String, OperationError> {
     geometry
         .try_wkt_string()
         .map_err(|_| OperationError::WktSerialization("geometria non serializzabile".to_string()))
@@ -425,6 +500,22 @@ pub fn buffer_with_cap_con_margine(
     margine: MargineMemoria,
 ) -> Result<Geometry<f64>, OperationError> {
     ensure_valid(geometry)?;
+    buffer_with_cap_con_margine_validated(geometry, distance, cap_style, precision, margine)
+}
+
+/// Variante di [`buffer_with_cap_con_margine`] su ingressi **gia' verificati OGC** dal chiamante
+/// (la fase di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`buffer_with_cap_con_margine`], senza il rifiuto dell'ingresso.
+pub fn buffer_with_cap_con_margine_validated(
+    geometry: &Geometry<f64>,
+    distance: f64,
+    cap_style: BufferCapStyle,
+    precision: Precision,
+    margine: MargineMemoria,
+) -> Result<Geometry<f64>, OperationError> {
     if !distance.is_finite() {
         return Err(OperationError::InvalidParameter {
             name: "distance",
@@ -504,6 +595,25 @@ pub fn simplify_with_policy(
         verifica_indici_simplify(geometry.coords_count())?;
     }
     ensure_valid(geometry)?;
+    simplify_with_policy_validated(geometry, tolerance, policy)
+}
+
+/// [`simplify_with_policy`] su una geometria **gia' verificata OGC**.
+///
+/// Nessun controllo OGC sull'ingresso (la fase di verifica del runner lo ha
+/// fatto); i membri di una collezione valida sono validi.
+///
+/// # Errors
+///
+/// Come [`simplify_with_policy`], senza `InvalidInput`.
+pub fn simplify_with_policy_validated(
+    geometry: &Geometry<f64>,
+    tolerance: f64,
+    policy: SimplifyPolicy,
+) -> Result<Geometry<f64>, OperationError> {
+    if policy == SimplifyPolicy::PreserveTopology {
+        verifica_indici_simplify(geometry.coords_count())?;
+    }
     if !tolerance.is_finite() || tolerance < 0.0 {
         return Err(OperationError::InvalidParameter {
             name: "tolerance",
@@ -514,7 +624,7 @@ pub fn simplify_with_policy(
         return validate_output(Geometry::GeometryCollection(
             values
                 .iter()
-                .map(|value| simplify_with_policy(value, tolerance, policy))
+                .map(|value| simplify_with_policy_validated(value, tolerance, policy))
                 .collect::<Result<Vec<_>, _>>()?
                 .into(),
         ));
@@ -615,6 +725,16 @@ pub fn simplify_with_policy(
 ///   barriera.
 pub fn explode(geometry: &Geometry<f64>) -> Result<Vec<Geometry<f64>>, OperationError> {
     ensure_valid(geometry)?;
+    explode_validated(geometry)
+}
+
+/// Variante di [`explode`] su ingressi **gia' verificati OGC** dal chiamante
+/// (la fase di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`explode`], senza il rifiuto dell'ingresso.
+pub fn explode_validated(geometry: &Geometry<f64>) -> Result<Vec<Geometry<f64>>, OperationError> {
     Ok(match geometry {
         Geometry::MultiPoint(values) => values.iter().copied().map(Geometry::Point).collect(),
         Geometry::MultiLineString(values) => {
@@ -641,6 +761,16 @@ pub fn explode(geometry: &Geometry<f64>) -> Result<Vec<Geometry<f64>>, Operation
 ///   barriera.
 pub fn boundary(geometry: &Geometry<f64>) -> Result<Geometry<f64>, OperationError> {
     ensure_valid(geometry)?;
+    boundary_validated(geometry)
+}
+
+/// Variante di [`boundary`] su ingressi **gia' verificati OGC** dal chiamante
+/// (la fase di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`boundary`], senza il rifiuto dell'ingresso.
+pub fn boundary_validated(geometry: &Geometry<f64>) -> Result<Geometry<f64>, OperationError> {
     let output = boundary_unchecked(geometry);
     validate_output(output)
 }

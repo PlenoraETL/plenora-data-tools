@@ -1,8 +1,10 @@
 //! Operazioni geo bloccanti: espansioni 1:N, aggregazioni e operazioni
 //! collettive, coperture e griglia generativa.
 //!
-//! I kernel collettivi vedono tutte le righe della tabella del passo.
-//! `make_valid`, `polygonize` e `split` usano gli adapter `rust_backend::arrow`.
+//! I kernel collettivi vedono tutte le righe della tabella del passo: la
+//! verifica unica del passo (`Lato::verifica`) consegna loro le geometrie
+//! gia' decodificate e verificate; `make_valid` lavora sui byte (ripara
+//! anche geometrie OGC-invalide) e le espansioni 1:N riga per riga.
 
 // Singolare e plurale (`cella`/`celle`, `madre`/`madri`) sono i nomi
 // giusti, non refusi.
@@ -23,10 +25,10 @@ use plenora_kernels_geo::analyze::config::{
     GenerateGridConfig, PolygonizeConfig, SharedPathsConfig, SplitConfig, SubdivideConfig,
     VoronoiConfig,
 };
-use plenora_kernels_geo::arrow_adapter::{decode_geometry_cell, encode_geometry, map_nullable};
+use plenora_kernels_geo::arrow_adapter::{encode_geometry, map_cells};
 use plenora_kernels_geo::extensions2::{GridExtent, GridShape};
 use plenora_kernels_geo::rust_backend::arrow::{
-    make_valid_batches_con_mantieni, polygonize_batches, split_batches, PolygonizeParams,
+    make_valid_celle, polygonize_geometrie, split_geometrie, PolygonizeParams,
 };
 use plenora_kernels_geo::rust_backend::precision::Precision;
 use plenora_kernels_geo::rust_backend::MAX_CLEAN_VERTICES;
@@ -44,7 +46,7 @@ use super::errori::del_kernel;
 /// (che il kernel conta): tipo (offset e testo), due indici, area, con le
 /// validita'.
 const BYTE_RIGA_PROBLEMA: u64 = 64;
-use super::{binaria, config, sostituisci, Lato};
+use super::{binaria, config, sostituisci, Esigenza, Lato, Verificate};
 
 /// Punti massimi di `voronoi` senza `max_points` in config.
 const VORONOI_PUNTI_PREDEFINITI: u64 = 100_000;
@@ -68,23 +70,26 @@ pub(super) enum Espansione {
 pub(super) enum KernelCollettivo {
     /// Righe per parte, attributi della riga madre, `__parent_index`.
     Espandi(Espansione),
-    /// `split`: l'adapter dei kernel, con la lama della config su ogni riga.
+    /// `split`: la lama della config, decodificata e verificata una volta,
+    /// su ogni riga.
     Dividi {
-        lama: Vec<u8>,
+        lama: Geometry<f64>,
         tolleranza: Option<f64>,
         precisione: Precision,
     },
-    /// `make_valid`: l'adapter dei kernel, in place.
+    /// `make_valid`: in place, sui byte.
     Ripara(
         Precision,
         plenora_kernels_geo::rust_backend::mantieni::Mantieni,
     ),
-    /// Una riga con l'aggregato di tutte le geometrie.
-    Dissolvi(
-        Precision,
-        plenora_kernels_geo::analyze::config::DissolveConfig,
-        plenora_kernels_table::Limits,
-    ),
+    /// Una riga per gruppo con l'aggregato delle geometrie: config validata
+    /// e chiavi risolte in preparazione.
+    Dissolvi {
+        precisione: Precision,
+        config: plenora_kernels_geo::analyze::config::DissolveConfig,
+        limiti: plenora_kernels_table::Limits,
+        chiavi: Vec<usize>,
+    },
     Linea,
     Poligono,
     /// Una riga per linea fusa.
@@ -172,6 +177,7 @@ impl KernelCollettivo {
             "geo.delaunay" => Self::Espandi(Espansione::Triangola),
             "geo.subdivide" => {
                 let letta: SubdivideConfig = config(op, valore)?;
+                extensions2::verifica_max_vertices(letta.max_vertices)?;
                 Self::Espandi(Espansione::Suddividi {
                     vertici: letta.max_vertices,
                     precisione: geometria.precisione()?,
@@ -179,14 +185,12 @@ impl KernelCollettivo {
             }
             "geo.split" => {
                 let letta: SplitConfig = config(op, valore)?;
+                let byte =
+                    plenora_kernels_geo::wkb_hex_to_bytes(&letta.other_wkb).ok_or_else(|| {
+                        PlenoraError::InvalidPlan(format!("{op}: parametro `other_wkb` non valido"))
+                    })?;
                 Self::Dividi {
-                    lama: plenora_kernels_geo::wkb_hex_to_bytes(&letta.other_wkb).ok_or_else(
-                        || {
-                            PlenoraError::InvalidPlan(format!(
-                                "{op}: parametro `other_wkb` non valido"
-                            ))
-                        },
-                    )?,
+                    lama: plenora_kernels_geo::geometry_from_wkb(&byte)?,
                     tolleranza: letta.tolerance,
                     precisione: geometria.precisione()?,
                 }
@@ -199,8 +203,18 @@ impl KernelCollettivo {
             "geo.dissolve" => {
                 let parsed = config(op, valore)?;
                 let limits = crate::validazione::limiti_dei_kernel_tabellari(limiti)?;
-                plenora_kernels_geo::dissolve::valida_config(&contratto.schema, &parsed, &limits)?;
-                Self::Dissolvi(geometria.precisione()?, parsed, limits)
+                let chiavi = plenora_kernels_geo::dissolve::prepara_chiavi(
+                    &contratto.schema,
+                    geometria.indice,
+                    &parsed,
+                    &limits,
+                )?;
+                Self::Dissolvi {
+                    precisione: geometria.precisione()?,
+                    config: parsed,
+                    limiti: limits,
+                    chiavi,
+                }
             }
             "geo.line_builder" => Self::Linea,
             "geo.polygon_builder" => Self::Poligono,
@@ -255,6 +269,7 @@ impl KernelCollettivo {
             }
             "geo.cluster_dbscan" => {
                 let letta: ClusterDbscanConfig = config(op, valore)?;
+                cluster::verifica_parametri_dbscan(letta.eps, letta.min_points)?;
                 Self::Raggruppa {
                     eps: letta.eps,
                     punti: letta.min_points,
@@ -279,12 +294,24 @@ impl KernelCollettivo {
         }))
     }
 
+    /// Che cosa chiede delle celle e se vuole tutta la colonna decodificata:
+    /// `make_valid` ripara anche geometrie OGC-invalide e lavora sui byte; le
+    /// espansioni 1:N vanno riga per riga; gli altri kernel vedono tutte le
+    /// geometrie insieme.
+    pub(super) const fn esigenza(&self) -> (Esigenza, bool) {
+        match self {
+            Self::Ripara(..) => (Esigenza::Struttura, false),
+            Self::Espandi(_) | Self::Griglia { .. } => (Esigenza::Valide, false),
+            _ => (Esigenza::Valide, true),
+        }
+    }
+
     /// Le colonne dell'uscita, nell'ordine del contratto, e le righe.
     #[allow(clippy::too_many_lines)] // Un braccio per operazione.
     pub(super) fn esegui(
         &self,
         op: &str,
-        lato: Option<(&Lato, &BinaryArray)>,
+        lato: Option<(&Lato, Verificate<'_>)>,
         batch: &RecordBatch,
         righe_massime: u64,
         margine: MargineMemoria,
@@ -299,83 +326,99 @@ impl KernelCollettivo {
         {
             return griglia(estensione, *lato, *forma, *centroidi);
         }
-        let (lato, celle) = lato.ok_or_else(|| {
+        let (lato, verificate) = lato.ok_or_else(|| {
             PlenoraError::Internal(format!("{op}: operazione senza colonna geometria"))
         })?;
+        let celle = verificate.celle;
         let righe = batch.num_rows();
         match self {
             Self::Espandi(espansione) => {
                 espandi(op, espansione, (lato, celle), batch, righe_massime)
             }
+            Self::Ripara(precisione, mantieni) => {
+                let (riparate, perse) = make_valid_celle(celle, *precisione, *mantieni)?;
+                if *mantieni == plenora_kernels_geo::rust_backend::mantieni::Mantieni::TipoIngresso
+                {
+                    *parti_scartate = Some(perse);
+                }
+                let mut colonne = batch.columns().to_vec();
+                sostituisci(op, &mut colonne, lato.indice, vec![binaria(&riparate)?])?;
+                Ok((colonne, righe))
+            }
+            _ => self.esegui_decodificate(
+                op,
+                lato,
+                verificate.geometrie(op)?,
+                batch,
+                righe_massime,
+                margine,
+            ),
+        }
+    }
+
+    /// I kernel che vedono tutte le geometrie decodificate insieme.
+    #[allow(clippy::too_many_lines)] // Un braccio per operazione.
+    fn esegui_decodificate(
+        &self,
+        op: &str,
+        lato: &Lato,
+        geometrie: Vec<Option<Geometry<f64>>>,
+        batch: &RecordBatch,
+        righe_massime: u64,
+        margine: MargineMemoria,
+    ) -> Result<(Vec<ArrayRef>, usize)> {
+        let righe = batch.num_rows();
+        match self {
             Self::Dividi {
                 lama,
                 tolleranza,
                 precisione,
             } => {
-                let lame: BinaryArray =
-                    plenora_core::avanzamento::con_iter(0..righe, |visite_controllate| {
-                        visite_controllate.map(|_| Some(lama.as_slice())).collect()
-                    })?;
-                let (_, uscite) = split_batches(
-                    &batch.schema(),
-                    std::slice::from_ref(batch),
-                    &lato.nome,
-                    &lame,
-                    *tolleranza,
-                    righe_massime,
-                    *precisione,
-                )?;
-                un_batch(op, &uscite)
-            }
-            Self::Ripara(precisione, mantieni) => {
-                let (uscite, perse) = make_valid_batches_con_mantieni(
-                    &batch.schema(),
-                    std::slice::from_ref(batch),
-                    &lato.nome,
-                    *precisione,
-                    *mantieni,
-                )?;
-                if *mantieni == plenora_kernels_geo::rust_backend::mantieni::Mantieni::TipoIngresso
-                {
-                    *parti_scartate = Some(perse);
+                let (parti, madri) =
+                    split_geometrie(&geometrie, lama, *tolleranza, righe_massime, *precisione)?;
+                let indici = UInt64Array::from(madri);
+                let mut colonne = Vec::with_capacity(batch.num_columns() + 1);
+                for (indice, colonna) in batch.columns().iter().enumerate() {
+                    plenora_core::avanzamento::checkpoint(1)?;
+                    if indice == lato.indice {
+                        colonne.push(parti.clone());
+                    } else {
+                        colonne.push(take(colonna.as_ref(), &indici, None)?);
+                    }
                 }
-                let riparate = uscite
-                    .first()
-                    .and_then(|uscita| uscita.columns().get(lato.indice))
-                    .cloned()
-                    .ok_or_else(|| {
-                        PlenoraError::Internal(format!("{op}: l'adapter non ha reso la colonna"))
-                    })?;
-                let mut colonne = batch.columns().to_vec();
-                sostituisci(op, &mut colonne, lato.indice, vec![riparate])?;
+                let righe = indici.len();
+                colonne.push(Arc::new(indici));
                 Ok((colonne, righe))
             }
-            Self::Dissolvi(precisione, config, limiti) => {
-                plenora_kernels_geo::dissolve::dissolve_by_fields(
-                    batch,
-                    lato.indice,
-                    config,
-                    *precisione,
-                    &plenora_kernels_table::Limits {
-                        max_governed_memory_bytes: usize::try_from(margine.byte_disponibili())
-                            .unwrap_or(usize::MAX),
-                        ..limiti.clone()
-                    },
-                )
-            }
+            Self::Dissolvi {
+                precisione,
+                config,
+                limiti,
+                chiavi,
+            } => plenora_kernels_geo::dissolve::dissolve_geometrie(
+                batch,
+                chiavi,
+                config,
+                *precisione,
+                &plenora_kernels_table::Limits {
+                    max_governed_memory_bytes: usize::try_from(margine.byte_disponibili())
+                        .unwrap_or(usize::MAX),
+                    ..limiti.clone()
+                },
+                geometrie,
+            ),
             Self::Linea => {
-                let linea = construction::line_from_ordered_points(&decodifica(celle)?)
+                let linea = construction::line_from_ordered_points(&geometrie)
                     .map_err(|e| del_kernel(op, &e))?;
                 una_geometria(linea.as_ref())
             }
             Self::Poligono => {
-                let poligono = construction::polygon_from_ordered_points(&decodifica(celle)?)
+                let poligono = construction::polygon_from_ordered_points(&geometrie)
                     .map_err(|e| del_kernel(op, &e))?;
                 una_geometria(poligono.as_ref())
             }
             Self::FondiLinee => {
-                let linee: GeometryCollection<f64> =
-                    decodifica(celle)?.into_iter().flatten().collect();
+                let linee: GeometryCollection<f64> = geometrie.into_iter().flatten().collect();
                 let fuse = extended_algorithms::line_merge(
                     &Geometry::GeometryCollection(linee),
                     MAX_CLEAN_VERTICES,
@@ -391,19 +434,19 @@ impl KernelCollettivo {
                 Ok((vec![binaria(&celle)?], righe))
             }
             Self::Poligonizza(parametri, precisione) => {
-                let (_, uscite) = polygonize_batches(
-                    &batch.schema(),
-                    std::slice::from_ref(batch),
-                    &lato.nome,
-                    *parametri,
-                    righe_massime,
-                    *precisione,
-                )?;
-                un_batch(op, &uscite)
+                let linee: Vec<Geometry<f64>> = geometrie.into_iter().flatten().collect();
+                let (poligoni, classi) =
+                    polygonize_geometrie(linee, *parametri, righe_massime, *precisione)?;
+                let righe = poligoni.len();
+                let celle: Vec<Option<Vec<u8>>> = poligoni.into_iter().map(Some).collect();
+                Ok((
+                    vec![binaria(&celle)?, Arc::new(StringArray::from(classi))],
+                    righe,
+                ))
             }
-            Self::Raccogli(chiavi) => raccogli(op, celle, batch, chiavi),
+            Self::Raccogli(chiavi) => raccogli(op, &geometrie, batch, chiavi),
             Self::Voronoi { punti, precisione } => {
-                allineate_alle_righe(op, (lato, celle), batch, |geometrie| {
+                allineate_alle_righe(op, (lato, geometrie), batch, |geometrie| {
                     advanced::voronoi_cells(geometrie, *punti, *precisione)
                         .map(|celle| celle.into_iter().map(Some).collect())
                         .map_err(|e| del_kernel(op, &e))
@@ -414,7 +457,7 @@ impl KernelCollettivo {
                 sovrapposizioni,
                 buchi,
                 precisione,
-            } => allineate_alle_righe(op, (lato, celle), batch, |geometrie| {
+            } => allineate_alle_righe(op, (lato, geometrie), batch, |geometrie| {
                 topology::clean_valid_polygon_topology_validated(
                     geometrie,
                     *aggancio,
@@ -427,7 +470,7 @@ impl KernelCollettivo {
                 .map_err(|e| del_kernel(op, &e))
             }),
             Self::Raggruppa { eps, punti } => {
-                let etichette = cluster::dbscan_column(celle, *eps, *punti)?;
+                let etichette = cluster::dbscan_geometrie(&geometrie, *eps, *punti)?;
                 let mut colonne = batch.columns().to_vec();
                 colonne.push(Arc::new(UInt64Array::from(etichette)));
                 Ok((colonne, righe))
@@ -438,8 +481,8 @@ impl KernelCollettivo {
                 precisione,
             } => {
                 // Una riga d'uscita per problema: tipo, due indici, area.
-                let problemi = extensions3::coverage_validate_rows_con_margine(
-                    celle,
+                let problemi = extensions3::coverage_validate_geometrie_con_margine(
+                    &geometrie,
                     *tolleranza,
                     *problemi,
                     *precisione,
@@ -479,7 +522,8 @@ impl KernelCollettivo {
                 tolleranza,
                 lunghezza,
             } => {
-                let tratti = extensions3::shared_paths_rows(celle, *tolleranza, *lunghezza)?;
+                let tratti =
+                    extensions3::shared_paths_geometrie(&geometrie, *tolleranza, *lunghezza)?;
                 let righe = tratti.len();
                 Ok((
                     vec![
@@ -504,32 +548,19 @@ impl KernelCollettivo {
                     righe,
                 ))
             }
-            Self::Griglia { .. } => Err(PlenoraError::Internal(format!(
-                "{op}: griglia sul percorso delle geometrie"
-            ))),
+            Self::Griglia { .. } | Self::Espandi(_) | Self::Ripara(..) => {
+                Err(PlenoraError::Internal(format!(
+                    "{op}: kernel riga per riga sul percorso delle geometrie decodificate"
+                )))
+            }
         }
     }
-}
-
-/// Tutte le celle decodificate e validate (OGC), null compresi.
-pub(super) fn decodifica(celle: &BinaryArray) -> Result<Vec<Option<Geometry<f64>>>> {
-    map_nullable(celle, |cella| decode_geometry_cell(cella).map(Some))
 }
 
 /// Una riga con una sola colonna geometria (null se non c'e').
 fn una_geometria(geometria: Option<&Geometry<f64>>) -> Result<(Vec<ArrayRef>, usize)> {
     let cella = geometria.map(encode_geometry).transpose()?;
     Ok((vec![binaria(&[cella])?], 1))
-}
-
-/// Le colonne dell'unico batch reso da un adapter dei kernel.
-fn un_batch(op: &str, uscite: &[RecordBatch]) -> Result<(Vec<ArrayRef>, usize)> {
-    let [uscita] = uscite else {
-        return Err(PlenoraError::Internal(format!(
-            "{op}: l'adapter non ha reso un solo batch"
-        )));
-    };
-    Ok((uscita.columns().to_vec(), uscita.num_rows()))
 }
 
 /// Espansione 1:N: una riga per parte con gli attributi della riga madre e
@@ -543,22 +574,19 @@ fn espandi(
     batch: &RecordBatch,
     righe_massime: u64,
 ) -> Result<(Vec<ArrayRef>, usize)> {
-    let parti = map_nullable(celle, |cella| {
+    let parti = map_cells(celle, |cella| {
+        let geometria = plenora_kernels_geo::wkb_decoder::decode_validated(cella)?;
         let parti: Vec<Vec<u8>> = match espansione {
             Espansione::Suddividi {
                 vertici,
                 precisione,
-            } => extensions2::subdivide_wkb(cella, *vertici, *precisione)?,
-            Espansione::Esplodi => {
-                let geometria = plenora_kernels_geo::wkb_decoder::decode_validated(cella)?;
-                operations::explode(&geometria)
-                    .map_err(|e| del_kernel(op, &e))?
-                    .iter()
-                    .map(encode_geometry)
-                    .collect::<Result<_>>()?
-            }
+            } => extensions2::subdivide_geometria_validated(&geometria, *vertici, *precisione)?,
+            Espansione::Esplodi => operations::explode_validated(&geometria)
+                .map_err(|e| del_kernel(op, &e))?
+                .iter()
+                .map(encode_geometry)
+                .collect::<Result<_>>()?,
             Espansione::Triangola => {
-                let geometria = plenora_kernels_geo::wkb_decoder::decode_validated(cella)?;
                 extended_algorithms::delaunay(&geometria, MAX_CELL_COORDINATES, righe_massime)
                     .map_err(|e| del_kernel(op, &e))?
                     .into_iter()
@@ -617,11 +645,10 @@ fn espandi(
 /// attributi invariati.
 fn allineate_alle_righe(
     op: &str,
-    (lato, celle): (&Lato, &BinaryArray),
+    (lato, tutte): (&Lato, Vec<Option<Geometry<f64>>>),
     batch: &RecordBatch,
     kernel: impl FnOnce(&[Geometry<f64>]) -> Result<Vec<Option<Geometry<f64>>>>,
 ) -> Result<(Vec<ArrayRef>, usize)> {
-    let tutte = decodifica(celle)?;
     let mut posizioni = Vec::new();
     let mut presenti = Vec::new();
     for (riga, geometria) in tutte.into_iter().enumerate() {
@@ -663,12 +690,11 @@ fn allineate_alle_righe(
 /// una chiave differisce per lo stesso comparatore.
 fn raccogli(
     op: &str,
-    celle: &BinaryArray,
+    geometrie: &[Option<Geometry<f64>>],
     batch: &RecordBatch,
     chiavi: &[usize],
 ) -> Result<(Vec<ArrayRef>, usize)> {
-    let geometrie = decodifica(celle)?;
-    let gruppi = plenora_kernels_geo::dissolve::gruppi_in_ordine(op, batch, chiavi)?;
+    let gruppi = plenora_kernels_geo::dissolve::gruppi_in_ordine_verificato(op, batch, chiavi)?;
     let mut raccolte: Vec<Option<Vec<u8>>> = Vec::with_capacity(gruppi.len());
     let mut rappresentanti: Vec<u64> = Vec::with_capacity(gruppi.len());
     for righe in &gruppi {

@@ -403,6 +403,18 @@ fn point_wkt(point: Point<f64>) -> String {
 ///   interni) non e' rappresentabile come `u64`.
 pub fn geometry_accessors(geometry: &Geometry<f64>) -> Result<GeometryAccessors, ExtensionError> {
     ensure_valid(geometry)?;
+    geometry_accessors_validated(geometry)
+}
+
+/// Variante di [`geometry_accessors`] su una geometria **gia' verificata
+/// OGC** dal chiamante (la fase di verifica del runner).
+///
+/// # Errors
+///
+/// Come [`geometry_accessors`], senza il rifiuto dell'ingresso.
+pub fn geometry_accessors_validated(
+    geometry: &Geometry<f64>,
+) -> Result<GeometryAccessors, ExtensionError> {
     let num_geometries = match geometry {
         Geometry::MultiPoint(values) => u64_len(values.0.len())?,
         Geometry::MultiLineString(values) => u64_len(values.0.len())?,
@@ -558,6 +570,19 @@ pub fn line_locate_point(
     point: &Point<f64>,
 ) -> Result<Option<f64>, ExtensionError> {
     ensure_valid(geometry)?;
+    line_locate_point_validated(geometry, point)
+}
+
+/// Variante di [`line_locate_point`] su una geometria **gia' verificata
+/// OGC** dal chiamante (la fase di verifica del runner).
+///
+/// # Errors
+///
+/// Come [`line_locate_point`], senza il rifiuto dell'ingresso.
+pub fn line_locate_point_validated(
+    geometry: &Geometry<f64>,
+    point: &Point<f64>,
+) -> Result<Option<f64>, ExtensionError> {
     // `geo` dietro la barriera: un suo panico e' `Internal`, con la sola
     // forma del payload.
     let fraction = crate::calcolo_protetto(|| match geometry {

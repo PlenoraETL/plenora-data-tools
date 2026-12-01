@@ -8,18 +8,22 @@
 //! del contratto e le monta sul suo schema. Nessuna fusione, nessuno
 //! streaming: una tabella intera per ingresso, come per le tabellari.
 //!
-//! Per ogni colonna geometria d'ingresso, prima del kernel:
-//! - le celle si decodificano (contratto WKB strutturale) e ogni coordinata
-//!   deve stare nel **dominio di validita'** del CRS della colonna
-//!   (`validate_geometry_domain`): i kernel non ricevono un CRS, il
-//!   controllo e' del chiamante (docs/crs.md, «CRS integrati»);
-//! - se il contratto dichiara i tipi geometrici con un elenco, ogni cella
-//!   deve essere di uno di quei tipi (`Schema`): la dichiarazione di un
-//!   ingresso non si prende sulla parola.
+//! **Verifica unica** ([`Lato::verifica`]): per ogni colonna geometria
+//! operando, il contratto del campo su tutte le celle (buona forma, SRID,
+//! tipi, dimensioni: `valori_arrow`, l'ordine dei vettori di famiglia), poi
+//! una passata di decodifica in ordine di riga con, per cella, struttura
+//! WKB, tipi dichiarati dal contratto, dominio di validita' del CRS
+//! (`validate_geometry_domain`, per le operazioni che dipendono dagli assi)
+//! e validita' OGC, quando il kernel la richiede ([`Esigenza`]). Il primo
+//! errore in ordine di riga vince; un lato si verifica per intero prima del
+//! successivo. Le altre
+//! colonne geometria degli ingressi, che il kernel non tocca, si verificano
+//! dopo nella sola forma del contratto del campo. I kernel ricevono dati
+//! verificati e non ripetono i controlli: la validazione OGC e' una per
+//! geometria, qui. La precisione dei kernel che la chiedono e' 1 cm a terra
+//! nelle unita' del CRS (`Precision::from_crs`), calcolata in validazione.
 //!
-//! La validazione OGC la fanno i kernel, una volta per geometria. La
-//! precisione dei kernel che la chiedono e' 1 cm a terra nelle unita' del CRS
-//! (`Precision::from_crs`), calcolata in validazione.
+//! I buffer Arrow degli ingressi li valida il runner, una volta per tabella.
 //!
 //! Sull'uscita: una geometria null in una colonna che il contratto dichiara
 //! non nullable e' un errore esplicito del passo (una geometria vuota in
@@ -43,10 +47,12 @@ use plenora_core::contract::{
 use plenora_core::crs::ResolvedCrs;
 use plenora_core::limits::Limits;
 use plenora_core::{PlenoraError, Result};
-use plenora_kernels_geo::arrow_adapter::{batch_geometry_cells, map_nullable};
+use plenora_kernels_geo::arrow_adapter::{map_cells, map_nullable};
+use plenora_kernels_geo::decoded_size::decoded_size_xy;
 use plenora_kernels_geo::geodetica::EllissoideGeodetico;
 use plenora_kernels_geo::margine::MargineMemoria;
 use plenora_kernels_geo::rust_backend::precision::Precision;
+use plenora_kernels_geo::valori_arrow::{verifica_colonne, ContrattoValore};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -63,6 +69,38 @@ pub struct Lato {
     crs: ResolvedCrs,
     /// Tipi dichiarati con un elenco (`exact` o `mixed`), se ci sono.
     tipi: Option<Vec<GeometryType>>,
+    /// Il dominio del CRS si verifica per le operazioni che dipendono dagli
+    /// assi (`richiede_ordine_assi`).
+    dominio: bool,
+}
+
+/// Che cosa il kernel chiede delle celle della colonna, deciso in
+/// preparazione.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Esigenza {
+    /// Struttura WKB, contratto del campo e dominio del CRS: `make_valid` e
+    /// `geometry_diagnostics` lavorano anche su geometrie OGC-invalide.
+    Struttura,
+    /// Anche la validita' OGC, una volta per geometria.
+    Valide,
+}
+
+/// Una colonna geometria dopo la verifica: i byte e, se il kernel lavora su
+/// tutta la colonna insieme, le geometrie decodificate (una voce per riga).
+pub struct Verificate<'a> {
+    pub celle: &'a BinaryArray,
+    pub geometrie: Option<Vec<Option<Geometry<f64>>>>,
+}
+
+impl Verificate<'_> {
+    /// Le geometrie decodificate: `Internal` se il kernel non le ha chieste.
+    fn geometrie(self, op: &str) -> Result<Vec<Option<Geometry<f64>>>> {
+        self.geometrie.ok_or_else(|| {
+            PlenoraError::Internal(format!(
+                "{op}: kernel collettivo senza le geometrie decodificate"
+            ))
+        })
+    }
 }
 
 impl Lato {
@@ -83,6 +121,17 @@ impl Lato {
             nome: geometria.name.clone(),
             crs,
             tipi: tipi_con_elenco(geometria),
+            dominio: plenora_kernels_geo::analyze::richiede_ordine_assi(op),
+        })
+    }
+
+    /// La colonna `Binary` del lato nel batch (lo schema e' quello validato).
+    fn celle<'a>(&self, op: &str, batch: &'a RecordBatch) -> Result<&'a BinaryArray> {
+        plenora_core::colonna_tipizzata::<BinaryArray>(batch, self.indice).ok_or_else(|| {
+            PlenoraError::Internal(format!(
+                "{op}: la colonna geometria `{}` non e' Binary dopo la validazione",
+                self.nome
+            ))
         })
     }
 
@@ -100,26 +149,77 @@ impl Lato {
             .map_err(|errore| PlenoraError::from(errore).con_contesto(op))
     }
 
-    /// Dominio di validita' e tipi dichiarati di ogni cella non-null, dopo la
-    /// sola decodifica strutturale (la validazione OGC resta ai kernel).
-    /// Restituisce la colonna risolta, condivisa da tutti gli adattatori del passo.
-    fn verifica<'a>(&self, op: &str, batch: &'a RecordBatch) -> Result<&'a BinaryArray> {
-        plenora_core::contract::geometry_metadata_policy::require_planar(
-            batch.schema().field(self.indice),
-        )?;
-        let celle = batch_geometry_cells(batch, self.indice, &self.nome)?;
-        verifica_tipi_dichiarati(celle, self.tipi.as_deref())?.map_err(|()| {
-            PlenoraError::Schema(format!(
-                "{op}: una geometria della colonna `{}` ha un tipo che il contratto \
-                 dell'ingresso non dichiara",
-                self.nome
-            ))
-        })?;
-        if plenora_kernels_geo::analyze::richiede_ordine_assi(op) {
-            verifica_dominio(op, celle, &self.crs)?;
-        }
-        Ok(celle)
+    /// La verifica unica della colonna: il contratto del campo (buona forma,
+    /// SRID, tipi, dimensioni) su tutte le celle, poi per ogni cella non-null
+    /// in ordine di riga la struttura WKB con la decodifica, i tipi dichiarati
+    /// dal contratto, il dominio del CRS e, se il kernel la chiede, la
+    /// validita' OGC. Con `materializza` restituisce anche le geometrie
+    /// decodificate.
+    fn verifica<'a>(
+        &self,
+        op: &str,
+        batch: &'a RecordBatch,
+        esigenza: Esigenza,
+        materializza: bool,
+    ) -> Result<Verificate<'a>> {
+        let schema = batch.schema();
+        let campo = schema.field(self.indice);
+        plenora_core::contract::geometry_metadata_policy::require_planar(campo)?;
+        // Il contratto dei valori e' quello del campo della tabella (encoding,
+        // SRID, tipi, dimensioni dichiarati), letto una volta per passo: lo
+        // schema canonico del contratto normalizza l'encoding e non basta.
+        let chiavi = ContrattoValore::da_campo(campo)?;
+        let celle = self.celle(op, batch)?;
+        // Prima il contratto del campo su tutta la colonna (buona forma, SRID,
+        // tipi, dimensioni dichiarati: l'ordine GEO-011/REJ-002 dei vettori di
+        // famiglia), poi la decodifica: un SRID EWKB diverso dal campo alla
+        // riga N si dice prima del protocollo 2D che rifiuta ogni SRID alla
+        // riga 0.
+        map_cells(celle, |payload| chiavi.verifica(payload).map(|()| Some(())))?;
+        let verifica_una = |payload: &[u8]| -> Result<Geometry<f64>> {
+            let geometria = plenora_kernels_geo::wkb_decoder::decode_validated(payload)?;
+            if let Some(ammessi) = self.tipi.as_deref() {
+                if !tipo_wkb(payload).is_some_and(|tipo| ammessi.contains(&tipo)) {
+                    return Err(PlenoraError::Schema(format!(
+                        "{op}: una geometria della colonna `{}` ha un tipo che il contratto \
+                         dell'ingresso non dichiara",
+                        self.nome
+                    )));
+                }
+            }
+            if self.dominio {
+                nel_dominio(op, &geometria, &self.crs)?;
+            }
+            if esigenza == Esigenza::Valide {
+                plenora_kernels_geo::verifica_ogc(&geometria)?;
+            }
+            Ok(geometria)
+        };
+        let geometrie = if materializza {
+            Some(map_cells(celle, |payload| verifica_una(payload).map(Some))?)
+        } else {
+            map_cells(celle, |payload| verifica_una(payload).map(|_| Some(())))?;
+            None
+        };
+        Ok(Verificate { celle, geometrie })
     }
+}
+
+/// I byte delle geometrie decodificate di una colonna, dalle intestazioni
+/// del WKB e senza decodificare: il posto di ogni riga piu' l'heap che il
+/// decoder costruirebbe ([`decoded_size_xy`], esatto per il nostro
+/// decoder). Una cella che la camminata rifiuta conta solo il suo posto: la
+/// verifica la rifiutera'.
+fn byte_decodificate_previste(celle: &BinaryArray) -> u64 {
+    let posto = std::mem::size_of::<Option<Geometry<f64>>>() as u64;
+    (0..celle.len()).fold(0_u64, |totale, riga| {
+        let heap = if celle.is_null(riga) {
+            0
+        } else {
+            decoded_size_xy(celle.value(riga)).unwrap_or(0)
+        };
+        totale.saturating_add(posto).saturating_add(heap)
+    })
 }
 
 /// Ogni cella non-null nel dominio di validita' del CRS, dopo la sola
@@ -285,6 +385,18 @@ enum Kernel {
     Binario(Box<KernelBinario>, u64),
 }
 
+impl Kernel {
+    /// Che cosa il kernel chiede delle celle e se vuole le geometrie
+    /// decodificate di tutta la colonna.
+    fn esigenza(&self) -> (Esigenza, bool) {
+        match self {
+            Self::Unario(kernel) => kernel.esigenza(),
+            Self::Collettivo(kernel, _) => kernel.esigenza(),
+            Self::Binario(..) => (Esigenza::Valide, true),
+        }
+    }
+}
+
 /// Un passo geo validato: il kernel e le colonne geometria degli ingressi.
 #[derive(Debug)]
 pub struct PassoGeo {
@@ -364,17 +476,23 @@ impl PassoGeo {
             .unwrap_or(0)
     }
 
-    /// Esegue il passo sugli ingressi e monta l'uscita sul contratto.
+    /// Esegue il passo sugli ingressi, gia' validati come buffer Arrow dal
+    /// runner (una volta per tabella), e monta l'uscita sul contratto.
+    ///
+    /// Prima del kernel la **verifica unica** degli ingressi: i lati
+    /// operandi ([`Lato::verifica`]), nell'ordine degli ingressi, poi le
+    /// altre colonne geometria nella forma del contratto del campo.
     ///
     /// `margine` sono i byte che il passo puo' ancora occupare (budget meno
     /// byte vivi, come per i kernel tabellari): i kernel geo che crescono
     /// con i dati lo ricevono ([`plenora_kernels_geo::margine`]) e si
-    /// fermano con `ResourceLimit` prima di superarlo.
+    /// fermano con `ResourceLimit` prima di superarlo. Per i kernel binari,
+    /// che tengono vive le geometrie decodificate dei due lati, il margine
+    /// si verifica dalle intestazioni del WKB prima di decodificare.
     ///
     /// # Errors
     ///
-    /// Gli errori dei controlli sugli ingressi (dominio del CRS, tipi
-    /// dichiarati), dei kernel e del montaggio.
+    /// Gli errori della verifica degli ingressi, dei kernel e del montaggio.
     pub fn esegui(
         &self,
         ingressi: &[&RecordBatch],
@@ -382,10 +500,6 @@ impl PassoGeo {
         margine: usize,
         parti_scartate: &mut Option<plenora_kernels_geo::rust_backend::mantieni::PartiScartate>,
     ) -> Result<RecordBatch> {
-        for batch_arrow in ingressi {
-            plenora_core::avanzamento::checkpoint(1)?;
-            plenora_core::valida_arrow::batch(batch_arrow)?;
-        }
         let margine = MargineMemoria::byte(u64::try_from(margine).unwrap_or(u64::MAX));
         if ingressi.len() != self.lati.len() {
             return Err(PlenoraError::Internal(format!(
@@ -393,15 +507,37 @@ impl PassoGeo {
                 self.op
             )));
         }
-        let mut lati = Vec::with_capacity(self.lati.len());
+        let (esigenza, materializza) = self.kernel.esigenza();
+        if let Kernel::Binario(..) = &self.kernel {
+            plenora_core::avanzamento::checkpoint(0)?;
+            let mut previsti = 0_u64;
+            for (lato, batch) in self.lati.iter().zip(ingressi) {
+                if let Some(lato) = lato {
+                    previsti = previsti
+                        .saturating_add(byte_decodificate_previste(lato.celle(self.op, batch)?));
+                }
+            }
+            margine.verifica(previsti).map_err(|superato| {
+                PlenoraError::ResourceLimit(format!("{}: {superato}", self.op))
+            })?;
+        }
+        let mut verificati = Vec::with_capacity(self.lati.len());
         for (lato, batch) in self.lati.iter().zip(ingressi) {
             plenora_core::avanzamento::checkpoint(1)?;
-            lati.push(
+            verificati.push(
                 lato.as_ref()
-                    .map(|lato| lato.verifica(self.op, batch).map(|celle| (lato, celle)))
+                    .map(|lato| {
+                        lato.verifica(self.op, batch, esigenza, materializza)
+                            .map(|verificate| (lato, verificate))
+                    })
                     .transpose()?,
             );
         }
+        for (lato, batch) in self.lati.iter().zip(ingressi) {
+            let escluse: Vec<usize> = lato.iter().map(|lato| lato.indice).collect();
+            verifica_colonne(batch, &escluse)?;
+        }
+        let mut verificati = verificati.into_iter();
         let (colonne, righe) = match &self.kernel {
             Kernel::Unario(kernel) => {
                 let [batch] = ingressi else {
@@ -410,9 +546,12 @@ impl PassoGeo {
                         self.op
                     )));
                 };
+                let operando = verificati.next().flatten();
                 kernel.esegui(
                     self.op,
-                    lati.first().copied().flatten(),
+                    operando
+                        .as_ref()
+                        .map(|(lato, verificate)| (*lato, verificate.celle)),
                     batch,
                     uscita,
                     margine,
@@ -427,7 +566,7 @@ impl PassoGeo {
                 };
                 kernel.esegui(
                     self.op,
-                    lati.first().copied().flatten(),
+                    verificati.next().flatten(),
                     batch,
                     *righe_massime,
                     margine,
@@ -435,9 +574,11 @@ impl PassoGeo {
                 )?
             }
             Kernel::Binario(kernel, righe_massime) => {
-                let ([sinistra, destra], [Some(geo_left), Some(geo_right)]) =
-                    (ingressi, lati.as_slice())
-                else {
+                let ([sinistra, destra], Some(geo_left), Some(geo_right)) = (
+                    ingressi,
+                    verificati.next().flatten(),
+                    verificati.next().flatten(),
+                ) else {
                     return Err(PlenoraError::Internal(format!(
                         "{}: operazione binaria senza due ingressi geometrici",
                         self.op
@@ -445,7 +586,7 @@ impl PassoGeo {
                 };
                 kernel.esegui(
                     self.op,
-                    (*geo_left, *geo_right),
+                    (geo_left, geo_right),
                     (sinistra, destra),
                     *righe_massime,
                     margine,

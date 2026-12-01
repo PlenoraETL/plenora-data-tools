@@ -187,6 +187,17 @@ where
     }
 }
 
+/// Validazione OGC di una geometria decodificata, per chi verifica una
+/// colonna una volta sola prima dei kernel (la fase di verifica del runner).
+///
+/// # Errors
+///
+/// Come [`geometry_from_wkb`] per la sola parte OGC: `InvalidPlan` se la
+/// geometria non e' valida, `Internal` se la validazione non conclude.
+pub fn verifica_ogc(geometria: &Geometry<f64>) -> Result<(), PlenoraError> {
+    valida_ogc(geometria)
+}
+
 /// Perche' una geometria non e' utilizzabile, in **vocabolario nostro**.
 ///
 /// I messaggi di `geo` interpolano indici dell'ingresso, cioe' fatti sui dati
@@ -1106,7 +1117,14 @@ pub fn transform_geometry(
     transform_geometry_validated(operation, geometry)
 }
 
-fn transform_geometry_validated(
+/// Variante di [`transform_geometry`] su una geometria **gia' verificata
+/// OGC** dal chiamante (la fase di verifica del runner): nessun controllo
+/// sull'ingresso, l'uscita resta validata.
+///
+/// # Errors
+///
+/// Come [`transform_geometry`], senza il rifiuto dell'ingresso.
+pub fn transform_geometry_validated(
     operation: Operation,
     geometry: &Geometry<f64>,
 ) -> Result<Geometry<f64>, PlenoraError> {
