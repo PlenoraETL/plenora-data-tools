@@ -1390,6 +1390,21 @@ pub fn concat_by_name(
         plenora_core::avanzamento::checkpoint(1)?;
         plenora_core::valida_arrow::batch(batch_arrow)?;
     }
+    concat_by_name_verificato(inputs, config, limits)
+}
+
+/// [`concat_by_name`] su batch gia' validati dal chiamante (il runner valida
+/// ogni tabella una volta).
+///
+/// # Errors
+///
+/// Come [`concat_by_name`], senza il rifiuto dei buffer.
+#[allow(clippy::too_many_lines)] // Guardie cooperative nei rami del dispatch.
+pub fn concat_by_name_verificato(
+    inputs: &[&RecordBatch],
+    config: &ConcatByName,
+    limits: &Limits,
+) -> Result<RecordBatch> {
     for input in inputs {
         plenora_core::avanzamento::checkpoint(1)?;
         crate::require_geometry_support(&input.schema())?;

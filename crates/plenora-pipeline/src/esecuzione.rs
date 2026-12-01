@@ -765,11 +765,12 @@ impl PipelineValidata {
                                     check_edge_counts(&self.limiti, righe_out)?;
                                 }
                                 check_expansion(passo, &self.limiti, &righe_in, righe_out)?;
-                                let uscita = conforma(&uscita, contratto)?;
-                                // L'uscita entra fra le tabelle residenti gia'
-                                // validata: i passi che la leggono non lo
+                                // `conforma` ricostruisce l'uscita con
+                                // `plenora_core::batch_with_rows`, che valida
+                                // ogni colonna: entra fra le residenti gia'
+                                // validata e i passi che la leggono non lo
                                 // ripetono.
-                                plenora_core::valida_arrow::batch(&uscita)?;
+                                let uscita = conforma(&uscita, contratto)?;
                                 Ok((uscita, effetti, perse))
                             })
                     },

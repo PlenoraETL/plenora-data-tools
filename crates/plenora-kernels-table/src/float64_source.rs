@@ -430,7 +430,6 @@ impl<'a> ColonnaEsatta<'a> {
 ///
 /// `ResourceLimit` per un indice oltre `u32`; gli errori Arrow di `take`.
 pub fn prendi_righe(array: &ArrayRef, righe: &[Option<usize>]) -> Result<ArrayRef> {
-    plenora_core::valida_arrow::array(array.as_ref())?;
     let indici = plenora_core::avanzamento::con_iter(righe.iter(), |visite_controllate| {
         visite_controllate
             .map(|riga| {

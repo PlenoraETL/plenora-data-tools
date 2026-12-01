@@ -12,7 +12,7 @@ use crate::{column_index, replace_or_append};
 
 use super::aggregate::default_ddof;
 use super::grouping::{build_partitions, scatter_partitions};
-use super::sort::{sort, Sort};
+use super::sort::{sort_verificato, Sort};
 use crate::float64_source::{
     intero_in_f64, prendi_righe, tipo_estremo, tipo_somma, valida_valori_numerici, varianza_intera,
     ColonnaEsatta, ColonnaIntera, Float64Source, OrdineNumerico, SommaEsatta,
@@ -323,7 +323,7 @@ pub fn rolling_window, rolling_window_verificato(batch: &RecordBatch, config: &R
         ));
     }
     let ordered = if let Some(column) = &config.order_column {
-        sort(
+        sort_verificato(
             batch,
             &Sort {
                 columns: vec![column.clone()],
@@ -580,7 +580,7 @@ pub fn window_function, window_function_verificato(batch: &RecordBatch, config: 
     }
     let source_index = column_index(batch, &config.column)?;
     let ordered = if let Some(column) = &config.order_column {
-        sort(
+        sort_verificato(
             batch,
             &Sort {
                 columns: vec![column.clone()],

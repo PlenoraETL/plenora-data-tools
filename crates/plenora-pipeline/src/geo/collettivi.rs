@@ -419,7 +419,7 @@ impl KernelCollettivo {
             }
             Self::FondiLinee => {
                 let linee: GeometryCollection<f64> = geometrie.into_iter().flatten().collect();
-                let fuse = extended_algorithms::line_merge(
+                let fuse = extended_algorithms::line_merge_validated(
                     &Geometry::GeometryCollection(linee),
                     MAX_CLEAN_VERTICES,
                     righe_massime,
@@ -586,13 +586,15 @@ fn espandi(
                 .iter()
                 .map(encode_geometry)
                 .collect::<Result<_>>()?,
-            Espansione::Triangola => {
-                extended_algorithms::delaunay(&geometria, MAX_CELL_COORDINATES, righe_massime)
-                    .map_err(|e| del_kernel(op, &e))?
-                    .into_iter()
-                    .map(|triangolo| encode_geometry(&Geometry::Polygon(triangolo)))
-                    .collect::<Result<_>>()?
-            }
+            Espansione::Triangola => extended_algorithms::delaunay_validated(
+                &geometria,
+                MAX_CELL_COORDINATES,
+                righe_massime,
+            )
+            .map_err(|e| del_kernel(op, &e))?
+            .into_iter()
+            .map(|triangolo| encode_geometry(&Geometry::Polygon(triangolo)))
+            .collect::<Result<_>>()?,
         };
         Ok(Some(parti))
     })?;
@@ -704,7 +706,8 @@ fn raccogli(
             plenora_core::avanzamento::checkpoint(1)?;
             gruppo.push(geometrie.get(riga).cloned().flatten());
         }
-        let raccolta = extensions::collect_geometries(&gruppo).map_err(|e| del_kernel(op, &e))?;
+        let raccolta =
+            extensions::collect_geometries_validated(&gruppo).map_err(|e| del_kernel(op, &e))?;
         raccolte.push(raccolta.as_ref().map(encode_geometry).transpose()?);
         let prima = righe
             .first()

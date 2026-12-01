@@ -477,14 +477,26 @@ pub fn geometry_accessors_validated(
 pub fn collect_geometries(
     geometries: &[Option<Geometry<f64>>],
 ) -> Result<Option<Geometry<f64>>, ExtensionError> {
+    for geometry in geometries.iter().flatten() {
+        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
+        ensure_valid(geometry)?;
+    }
+    collect_geometries_validated(geometries)
+}
+
+/// [`collect_geometries`] su geometrie **gia' verificate OGC** dal chiamante
+/// (la fase di verifica del runner).
+///
+/// # Errors
+///
+/// Come [`collect_geometries`], senza il rifiuto degli ingressi.
+pub fn collect_geometries_validated(
+    geometries: &[Option<Geometry<f64>>],
+) -> Result<Option<Geometry<f64>>, ExtensionError> {
     let present: Vec<&Geometry<f64>> =
         plenora_core::avanzamento::con_iter(geometries.iter(), |visite_controllate| {
             visite_controllate.flatten().collect()
         })?;
-    for geometry in &present {
-        plenora_core::avanzamento::checkpoint_tipizzato(1)?;
-        ensure_valid(geometry)?;
-    }
     match present.as_slice() {
         [] => Ok(None),
         [single] => Ok(Some((*single).clone())),

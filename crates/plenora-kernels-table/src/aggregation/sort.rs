@@ -538,7 +538,7 @@ pub fn dedup_advanced, dedup_advanced_verificato(batch: &RecordBatch, config: &D
     crate::require_geometry_support(&batch.schema())?;
     verifica_verso_dedup(config)?;
     let ordered = if let Some(column) = &config.order_column {
-        sort(
+        sort_verificato(
             batch,
             &Sort {
                 columns: vec![column.clone()],
@@ -548,7 +548,7 @@ pub fn dedup_advanced, dedup_advanced_verificato(batch: &RecordBatch, config: &D
     } else {
         batch.clone()
     };
-    distinct(
+    distinct_verificato(
         &ordered,
         &Distinct {
             subset: config.subset.clone(),

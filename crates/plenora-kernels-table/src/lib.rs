@@ -499,8 +499,6 @@ pub fn replace_keeping_field_metadata(
     nullable: bool,
     array: ArrayRef,
 ) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
-    plenora_core::valida_arrow::array(array.as_ref())?;
     let metadata = batch
         .schema()
         .field_with_name(name)
@@ -552,8 +550,6 @@ pub fn replace_or_append(
     nullable: bool,
     array: ArrayRef,
 ) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
-    plenora_core::valida_arrow::array(array.as_ref())?;
     require_unique_names(&batch.schema())?;
     if array.len() != batch.num_rows() {
         return Err(PlenoraError::Schema(format!(
@@ -816,10 +812,7 @@ pub fn batch_with_rows(
     columns: Vec<ArrayRef>,
     rows_if_empty: usize,
 ) -> Result<RecordBatch> {
-    for array_arrow in &columns {
-        plenora_core::avanzamento::checkpoint(1)?;
-        plenora_core::valida_arrow::array(array_arrow.as_ref())?;
-    }
+    // `plenora_core::batch_with_rows` valida gia' ogni colonna costruita.
     plenora_core::batch_with_rows(schema, columns, rows_if_empty)
 }
 
@@ -2273,7 +2266,6 @@ pub fn scalar_compare(
 /// Precondizione: gli indici stanno dentro il batch. La `take` e' chiamata
 /// senza controllo dei limiti, quindi a garantirlo e' il chiamante.
 pub fn select_rows(batch: &RecordBatch, rows: &[usize]) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(batch)?;
     let indices: UInt32Array =
         plenora_core::avanzamento::con_iter(rows.iter(), |visite_controllate| {
             visite_controllate

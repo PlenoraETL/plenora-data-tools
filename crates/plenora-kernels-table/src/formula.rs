@@ -353,12 +353,43 @@ enum Evaluated {
     Text(String),
 }
 
-fn evaluate(expression: &Expr, batch: &RecordBatch, row: usize) -> Result<Evaluated> {
+/// Gli indici delle colonne riferite da `expression`, risolti una volta
+/// (ogni riferimento una sola voce; l'ordine non conta).
+fn indici_riferiti<'a>(
+    expression: &'a Expr,
+    batch: &RecordBatch,
+    indici: &mut std::collections::BTreeMap<&'a str, usize>,
+) -> Result<()> {
+    match expression {
+        Expr::Column(name) => {
+            if !indici.contains_key(name.as_str()) {
+                indici.insert(name.as_str(), column_index(batch, name)?);
+            }
+        }
+        Expr::Neg(value) => indici_riferiti(value, batch, indici)?,
+        Expr::Binary(left, _, right) => {
+            indici_riferiti(left, batch, indici)?;
+            indici_riferiti(right, batch, indici)?;
+        }
+        Expr::Number(_) | Expr::Text(_) => {}
+    }
+    Ok(())
+}
+
+fn evaluate(
+    expression: &Expr,
+    batch: &RecordBatch,
+    row: usize,
+    indici: &std::collections::BTreeMap<&str, usize>,
+) -> Result<Evaluated> {
     Ok(match expression {
         Expr::Number(value) => Evaluated::Number(*value),
         Expr::Text(value) => Evaluated::Text(value.clone()),
         Expr::Column(name) => {
-            let index = column_index(batch, name)?;
+            let index = match indici.get(name.as_str()) {
+                Some(index) => *index,
+                None => column_index(batch, name)?,
+            };
             // Null LOGICO: senza, una cella dictionary nulla entrerebbe
             // nella formula come stringa vuota invece che come null.
             if crate::is_logically_null(batch.column(index).as_ref(), row) {
@@ -376,14 +407,14 @@ fn evaluate(expression: &Expr, batch: &RecordBatch, row: usize) -> Result<Evalua
                 )
             }
         }
-        Expr::Neg(value) => match evaluate(value, batch, row)? {
+        Expr::Neg(value) => match evaluate(value, batch, row, indici)? {
             Evaluated::Number(value) => Evaluated::Number(-value),
             Evaluated::Null => Evaluated::Null,
             Evaluated::Text(_) => return Err(PlenoraError::Schema("negazione di testo".into())),
         },
         Expr::Binary(left, operator, right) => {
-            let left = evaluate(left, batch, row)?;
-            let right = evaluate(right, batch, row)?;
+            let left = evaluate(left, batch, row, indici)?;
+            let right = evaluate(right, batch, row, indici)?;
             match (left, right, operator) {
                 (Evaluated::Null, _, _) | (_, Evaluated::Null, _) => Evaluated::Null,
                 (Evaluated::Number(left), Evaluated::Number(right), '+') => {
@@ -1104,9 +1135,11 @@ fn formula_generic(
 ) -> Result<RecordBatch> {
     let mut values = Vec::with_capacity(batch.num_rows());
     let mut rejections = Vec::new();
+    let mut indici = std::collections::BTreeMap::new();
+    indici_riferiti(expression, batch, &mut indici)?;
     for row in 0..batch.num_rows() {
         plenora_core::avanzamento::checkpoint(1)?;
-        match evaluate(expression, batch, row) {
+        match evaluate(expression, batch, row, &indici) {
             Ok(value) => {
                 if let Evaluated::Text(testo) = &value {
                     esecuzione.verifica_testo(testo)?;

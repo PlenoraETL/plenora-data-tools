@@ -356,7 +356,6 @@ pub const fn is_sortable(data_type: &DataType) -> bool {
 /// incoerente con il proprio schema o se una chiave dictionary non e'
 /// risolvibile.
 pub fn validate_sortable(array: &ArrayRef, rows: usize) -> Result<()> {
-    plenora_core::valida_arrow::array(array.as_ref())?;
     // Stessa tabella del comparatore.
     let Some(family) = comparison_family(array.data_type()) else {
         return Err(PlenoraError::Schema(format!(

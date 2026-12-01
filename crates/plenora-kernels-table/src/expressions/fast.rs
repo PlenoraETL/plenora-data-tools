@@ -1172,7 +1172,6 @@ impl<'a> FastProgram<'a> {
         ctx: &Contesto<'_>,
         effetti: &mut crate::EffettiKernel,
     ) -> Result<RecordBatch> {
-        plenora_core::valida_arrow::batch(batch)?;
         crate::require_geometry_support(&batch.schema())?;
         let mut values = Vec::with_capacity(batch.num_rows());
         let mut rejections = Vec::new();

@@ -41,7 +41,7 @@ fn window_function_riferimento(
     }
     let source_index = column_index(batch, &config.column)?;
     let ordered = if let Some(column) = &config.order_column {
-        sort(
+        crate::aggregation::sort(
             batch,
             &Sort {
                 columns: vec![column.clone()],

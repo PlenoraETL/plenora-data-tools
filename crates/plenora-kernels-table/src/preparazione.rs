@@ -341,7 +341,9 @@ impl PassoPreparato {
         match self {
             Self::Join(config) => joins::join_verificato(left, right, config, limits),
             Self::Concat(config) => joins::concat_verificato(left, right, config, limits),
-            Self::ConcatByName(config) => joins::concat_by_name(&[left, right], config, limits),
+            Self::ConcatByName(config) => {
+                joins::concat_by_name_verificato(&[left, right], config, limits)
+            }
             Self::CrossJoin(config) => joins::cross_join_verificato(left, right, config, limits),
             Self::TableDiff(config) => reshape::table_diff_verificato(left, right, config, limits),
             Self::SemiJoin(config) => joins::semi_join_verificato(left, right, config),

@@ -581,7 +581,6 @@ pub fn visit_key_ids(
     indices: &[usize],
     visita: impl FnMut(usize, usize, bool) -> Result<()>,
 ) -> Result<()> {
-    plenora_core::valida_arrow::batch(batch)?;
     visit_key_ids_where(batch, indices, |_| true, visita)
 }
 
@@ -598,7 +597,6 @@ pub fn visit_key_ids_where(
     include: impl Fn(usize) -> bool,
     mut visita: impl FnMut(usize, usize, bool) -> Result<()>,
 ) -> Result<()> {
-    plenora_core::valida_arrow::batch(batch)?;
     if let [index] = indices {
         let array = batch.column(*index);
         if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
@@ -871,7 +869,6 @@ pub fn canonical_key_order(
     indices: &[usize],
     representatives: &[usize],
 ) -> Result<Vec<usize>> {
-    plenora_core::valida_arrow::batch(batch)?;
     let order_columns =
         plenora_core::avanzamento::con_iter(indices.iter(), |visite_controllate| {
             visite_controllate

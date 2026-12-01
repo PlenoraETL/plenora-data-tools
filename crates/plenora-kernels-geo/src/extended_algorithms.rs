@@ -275,6 +275,20 @@ pub fn densify(
     max_output_coordinates: u64,
 ) -> Result<Geometry<f64>, ExtendedAlgorithmError> {
     validate_input(geometry)?;
+    densify_validated(geometry, max_segment_length, max_output_coordinates)
+}
+
+/// [`densify`] su una geometria **gia' verificata OGC** dal chiamante (la fase
+/// di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`densify`], senza il rifiuto dell'ingresso.
+pub fn densify_validated(
+    geometry: &Geometry<f64>,
+    max_segment_length: f64,
+    max_output_coordinates: u64,
+) -> Result<Geometry<f64>, ExtendedAlgorithmError> {
     if !max_segment_length.is_finite() || max_segment_length <= 0.0 {
         return Err(ExtendedAlgorithmError::InvalidParameter {
             name: "max_segment_length",
@@ -352,6 +366,19 @@ pub fn snap_to_grid(
     grid_size: f64,
 ) -> Result<Geometry<f64>, ExtendedAlgorithmError> {
     validate_input(geometry)?;
+    snap_to_grid_validated(geometry, grid_size)
+}
+
+/// [`snap_to_grid`] su una geometria **gia' verificata OGC** dal chiamante (la fase
+/// di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`snap_to_grid`], senza il rifiuto dell'ingresso.
+pub fn snap_to_grid_validated(
+    geometry: &Geometry<f64>,
+    grid_size: f64,
+) -> Result<Geometry<f64>, ExtendedAlgorithmError> {
     if !grid_size.is_finite() || grid_size <= 0.0 {
         return Err(ExtendedAlgorithmError::InvalidParameter {
             name: "grid_size",
@@ -418,6 +445,20 @@ pub fn delaunay(
     max_triangles: u64,
 ) -> Result<Vec<Polygon<f64>>, ExtendedAlgorithmError> {
     validate_input(geometry)?;
+    delaunay_validated(geometry, max_input_coordinates, max_triangles)
+}
+
+/// [`delaunay`] su una geometria **gia' verificata OGC** dal chiamante (la fase
+/// di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`delaunay`], senza il rifiuto dell'ingresso.
+pub fn delaunay_validated(
+    geometry: &Geometry<f64>,
+    max_input_coordinates: u64,
+    max_triangles: u64,
+) -> Result<Vec<Polygon<f64>>, ExtendedAlgorithmError> {
     let coordinates = coordinate_count(geometry)?;
     if coordinates > max_input_coordinates {
         return Err(ExtendedAlgorithmError::CoordinateLimit {
@@ -524,8 +565,21 @@ pub fn line_interpolate_point(
     line: &LineString<f64>,
     ratio: f64,
 ) -> Result<Option<Point<f64>>, ExtendedAlgorithmError> {
-    validate_ratio(ratio, "ratio")?;
     validate_input(&Geometry::LineString(line.clone()))?;
+    line_interpolate_point_validated(line, ratio)
+}
+
+/// [`line_interpolate_point`] su una linea **gia' verificata OGC** dal
+/// chiamante (la fase di verifica del runner).
+///
+/// # Errors
+///
+/// Come [`line_interpolate_point`], senza il rifiuto dell'ingresso.
+pub fn line_interpolate_point_validated(
+    line: &LineString<f64>,
+    ratio: f64,
+) -> Result<Option<Point<f64>>, ExtendedAlgorithmError> {
+    validate_ratio(ratio, "ratio")?;
     protetto(|| Euclidean.point_at_ratio_from_start(line, ratio))
 }
 
@@ -555,6 +609,21 @@ pub fn line_substring(
     start_ratio: f64,
     end_ratio: f64,
 ) -> Result<Option<Geometry<f64>>, ExtendedAlgorithmError> {
+    validate_input(&Geometry::LineString(line.clone()))?;
+    line_substring_validated(line, start_ratio, end_ratio)
+}
+
+/// [`line_substring`] su una linea **gia' verificata OGC** dal chiamante (la
+/// fase di verifica del runner).
+///
+/// # Errors
+///
+/// Come [`line_substring`], senza il rifiuto dell'ingresso.
+pub fn line_substring_validated(
+    line: &LineString<f64>,
+    start_ratio: f64,
+    end_ratio: f64,
+) -> Result<Option<Geometry<f64>>, ExtendedAlgorithmError> {
     validate_ratio(start_ratio, "start_ratio")?;
     validate_ratio(end_ratio, "end_ratio")?;
     if start_ratio > end_ratio {
@@ -563,7 +632,6 @@ pub fn line_substring(
             reason: "start_ratio non puo superare end_ratio",
         });
     }
-    validate_input(&Geometry::LineString(line.clone()))?;
     let Some(start) = protetto(|| Euclidean.point_at_ratio_from_start(line, start_ratio))? else {
         return Ok(None);
     };
@@ -1128,6 +1196,20 @@ pub fn line_merge(
     max_output_lines: u64,
 ) -> Result<Vec<LineString<f64>>, ExtendedAlgorithmError> {
     validate_input(geometry)?;
+    line_merge_validated(geometry, max_input_coordinates, max_output_lines)
+}
+
+/// [`line_merge`] su una geometria **gia' verificata OGC** dal chiamante (la fase
+/// di verifica del runner): nessun controllo sull'ingresso.
+///
+/// # Errors
+///
+/// Come [`line_merge`], senza il rifiuto dell'ingresso.
+pub fn line_merge_validated(
+    geometry: &Geometry<f64>,
+    max_input_coordinates: u64,
+    max_output_lines: u64,
+) -> Result<Vec<LineString<f64>>, ExtendedAlgorithmError> {
     let input_coordinates = coordinate_count(geometry)?;
     if input_coordinates > max_input_coordinates {
         return Err(ExtendedAlgorithmError::CoordinateLimit {

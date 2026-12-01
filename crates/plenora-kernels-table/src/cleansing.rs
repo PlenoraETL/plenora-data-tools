@@ -1460,8 +1460,7 @@ crate::kernel_verificato! {
 ///   (nessun tipo Arrow omogeneo garantibile); `decimal128` senza
 ///   `precision`/`scale`; `date_format` con un elemento non riconosciuto.
 pub fn type_cast, type_cast_verificato(batch: &RecordBatch, config: &TypeCast) -> Result<RecordBatch>; [batch] {
-    crate::require_geometry_support(&batch.schema())?;
-    type_cast_with_source_offset(batch, config, 0)
+    type_cast_con_offset_verificato(batch, config, 0)
 
 }
 }
@@ -1478,6 +1477,15 @@ pub fn type_cast_with_source_offset(
     source_offset: u64,
 ) -> Result<RecordBatch> {
     plenora_core::valida_arrow::batch(batch)?;
+    type_cast_con_offset_verificato(batch, config, source_offset)
+}
+
+/// [`type_cast_with_source_offset`] su un batch gia' validato dal chiamante.
+fn type_cast_con_offset_verificato(
+    batch: &RecordBatch,
+    config: &TypeCast,
+    source_offset: u64,
+) -> Result<RecordBatch> {
     crate::require_geometry_support(&batch.schema())?;
     config.verifica_parametri()?;
     // Un formato non riconosciuto non combacia con nessun valore: errore di

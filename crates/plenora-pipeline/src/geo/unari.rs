@@ -357,21 +357,24 @@ impl Trasformazione {
                 .map_err(|e| del_kernel(op, &e))?,
             ),
             Self::Densifica(lunghezza) => Some(
-                extended_algorithms::densify(geometria, *lunghezza, MAX_CELL_COORDINATES)
+                extended_algorithms::densify_validated(geometria, *lunghezza, MAX_CELL_COORDINATES)
                     .map_err(|e| del_kernel(op, &e))?,
             ),
             Self::SuGriglia(passo) => Some(
-                extended_algorithms::snap_to_grid(geometria, *passo)
+                extended_algorithms::snap_to_grid_validated(geometria, *passo)
                     .map_err(|e| del_kernel(op, &e))?,
             ),
             Self::Sottolinea { inizio, fine } => {
-                extended_algorithms::line_substring(linea(op, geometria)?, *inizio, *fine)
+                extended_algorithms::line_substring_validated(linea(op, geometria)?, *inizio, *fine)
                     .map_err(|e| del_kernel(op, &e))?
             }
             Self::PuntoSullaLinea(frazione) => {
-                extended_algorithms::line_interpolate_point(linea(op, geometria)?, *frazione)
-                    .map_err(|e| del_kernel(op, &e))?
-                    .map(Geometry::Point)
+                extended_algorithms::line_interpolate_point_validated(
+                    linea(op, geometria)?,
+                    *frazione,
+                )
+                .map_err(|e| del_kernel(op, &e))?
+                .map(Geometry::Point)
             }
         })
     }

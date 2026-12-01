@@ -308,8 +308,6 @@ impl<'a> CompactRowEncoder<'a> {
 ///
 /// - `Schema`: numero di colonne, nomi o tipi diversi fra i due batch.
 pub fn validate_schema(left: &RecordBatch, right: &RecordBatch) -> Result<()> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
     if left.num_columns() != right.num_columns()
         || left
             .schema()
@@ -354,8 +352,6 @@ pub fn concat_compatible(
     right: &RecordBatch,
     limits: &Limits,
 ) -> Result<RecordBatch> {
-    plenora_core::valida_arrow::batch(left)?;
-    plenora_core::valida_arrow::batch(right)?;
     crate::require_geometry_support(&left.schema())?;
     crate::require_geometry_support(&right.schema())?;
     validate_schema(left, right)?;
