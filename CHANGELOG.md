@@ -10,7 +10,7 @@ voce è «non rilasciata» finché il tag non esiste; prima di pubblicare la
 release si sostituisce con la data, e `release.yml` rifiuta una release
 la cui versione non ha qui una voce datata.
 
-## [8.0.0] - non rilasciata
+## [8.0.0] - 2026-12-02
 
 ### Incompatibile
 
