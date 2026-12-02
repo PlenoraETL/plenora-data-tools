@@ -10,6 +10,25 @@ voce è «non rilasciata» finché il tag non esiste; prima di pubblicare la
 release si sostituisce con la data, e `release.yml` rifiuta una release
 la cui versione non ha qui una voce datata.
 
+## [8.0.1] - non rilasciata
+
+### Pulizia
+
+- Censimento dei doppioni e pulizia, senza cambi di comportamento: gli aiutanti
+  di prodotto hanno una sola casa (`geometry_type_name`, `point_cmp` del noder,
+  `radians` dei certificati); le fixture dei bench stanno in `examples/comune`;
+  gli aiutanti di prova in `test_support`.
+- Oracoli differenziali: le metriche di `fuzzy_join` e l'uguaglianza del
+  percorso 6.1 sono riscritte in forma indipendente dal kernel (prima erano
+  copie letterali, e il confronto non le provava); gli oracoli dei digest, di
+  `extended_algorithms`, dei predicati e della decomposizione esaustiva
+  importano dal prodotto la sola validazione dell'input, dichiarandolo.
+- Tolti cinque test dell'oracolo `arrangement` che ripetevano quelli del
+  prodotto con gli stessi input; i due test delle categorie DE-9IM sono uno.
+  `docs/PROMESSE.md` aggiornato.
+- Nuovo gate `scripts/code_size.py`: tetto delle righe di prodotto alla misura
+  esatta, in `assurance/registries/code-size-budget.json`.
+
 ## [8.0.0] - 2026-12-02
 
 ### Incompatibile

@@ -19,20 +19,18 @@
 #[path = "comune/mod.rs"]
 mod comune;
 
+use comune::bench_limits;
 use comune::fixture::{
-    base_fixture, json_fixture, right_fixture, setop_right_fixture, struct_fixture,
+    asof_fixture, base_fixture, json_fixture, list_fixture, right_fixture, setop_right_fixture,
+    struct_fixture, transpose_fixture,
 };
 
-use comune::rng::Rng;
 use comune::{measure_record, Measurement};
 
 use std::fmt::Write as _;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
-use plenora_core::arrow::array::{
-    types::Int64Type, Array, ArrayRef, Float64Array, Int64Array, ListArray, RecordBatch,
-};
-use plenora_core::arrow::schema::{DataType, Field, Schema};
+use plenora_core::arrow::array::RecordBatch;
 use plenora_kernels_table::aggregation::{
     dedup_advanced, distinct, rolling_window, window_function, DedupAdvanced, Distinct, Keep,
     RollingKind, RollingWindow, WindowFunction, WindowKind,
@@ -66,96 +64,12 @@ use plenora_kernels_table::security::{
 use plenora_kernels_table::setops::{except, intersect, union_distinct, SetOperation};
 use plenora_kernels_table::strings::{string_length, string_pad, PadSide, StringLength, StringPad};
 use plenora_kernels_table::utility::{add_row_number, uuid_generator, AddRowNumber, UuidGenerator};
-use plenora_kernels_table::Limits;
 use serde_json::{json, Value};
 
 const M1: usize = 1_000_000;
 const M10: usize = 10_000_000;
 /// Soglia di escalation: sotto 1s a 1M righe l'op viene rimisurata a 10M.
 const ESCALATION_SECONDS: f64 = 1.0;
-
-/// Limiti allargati per le scale di benchmark (10M righe).
-fn bench_limits() -> Limits {
-    Limits {
-        max_rows: 40_000_000,
-        max_governed_memory_bytes: 6 * 1024 * 1024 * 1024,
-        ..Limits::default()
-    }
-}
-
-/// Fixture asof: timestamp int64 fitti; la destra e' sfasata di +1.
-fn asof_fixture(rows: usize, offset: i64) -> RecordBatch {
-    let ids = (0..rows)
-        .map(|row| Some(2 * i64::try_from(row).unwrap_or(0) + offset))
-        .collect::<Vec<_>>();
-    // Bound evidente: row < rows e rows <= `M10` = 10^7 (scale del bench,
-    // costanti in testa al file) << 2^53: cast esatto in f64.
-    #[allow(clippy::cast_precision_loss)]
-    let vals = (0..rows).map(|row| Some(row as f64)).collect::<Vec<_>>();
-    RecordBatch::try_new(
-        Arc::new(Schema::new(vec![
-            Field::new("ts", DataType::Int64, false),
-            Field::new("val", DataType::Float64, false),
-        ])),
-        vec![
-            Arc::new(Int64Array::from(ids)),
-            Arc::new(Float64Array::from(vals)),
-        ],
-    )
-    .expect("fixture asof")
-}
-
-/// Fixture con colonna List<Int64> (liste corte, 0..5 elementi).
-fn list_fixture(rows: usize) -> RecordBatch {
-    let mut rng = Rng::seeded();
-    let ids = (0..rows)
-        .map(|row| i64::try_from(row).ok())
-        .collect::<Vec<_>>();
-    // Bound evidente: row < rows <= `M10` = 10^7 (scale del bench) e
-    // value < length <= 4 (length = rng.next() % 5): entrambi i cast
-    // entrano in i64 senza wrap.
-    #[allow(clippy::cast_possible_wrap)]
-    let lists = (0..rows)
-        .map(|row| {
-            let length = rng.next() % 5;
-            Some(
-                (0..length)
-                    .map(|value| Some((row as i64) * 10 + value as i64))
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .collect::<Vec<_>>();
-    let list_array = ListArray::from_iter_primitive::<Int64Type, _, _>(lists);
-    RecordBatch::try_new(
-        Arc::new(Schema::new(vec![
-            Field::new("id", DataType::Int64, false),
-            Field::new("items", list_array.data_type().clone(), true),
-        ])),
-        vec![Arc::new(Int64Array::from(ids)), Arc::new(list_array)],
-    )
-    .expect("fixture list")
-}
-
-/// Fixture transpose: 8 colonne Float64 x 4000 righe (il contratto limita
-/// l'output a `max_columns` colonne = righe input + 1).
-fn transpose_fixture(rows: usize) -> RecordBatch {
-    let mut rng = Rng::seeded();
-    // Bound evidente: draw % 1_000_000 <= 999_999 < 2^53, cast esatto in f64.
-    #[allow(clippy::cast_precision_loss)]
-    let columns = (0..8)
-        .map(|_| {
-            Arc::new(Float64Array::from(
-                (0..rows)
-                    .map(|_| Some((rng.next() % 1_000_000) as f64 / 100.0))
-                    .collect::<Vec<_>>(),
-            )) as ArrayRef
-        })
-        .collect::<Vec<_>>();
-    let fields = (0..8)
-        .map(|index| Field::new(format!("m{index}"), DataType::Float64, false))
-        .collect::<Vec<_>>();
-    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).expect("fixture transpose")
-}
 
 static BASE_1M: OnceLock<RecordBatch> = OnceLock::new();
 static BASE_10M: OnceLock<RecordBatch> = OnceLock::new();

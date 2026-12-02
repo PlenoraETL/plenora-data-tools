@@ -1,6 +1,7 @@
 // Snapshot letterale delle funzioni pubblicate in v6.0.0.
 // Blob sorgente: bffc2e47508877056318de4dd9990e27746f2b24.
-// Copiati anche gli helper dello split; barriera e validazione restano comuni.
+// Copiati anche gli helper dello split; barriera e validazione restano comuni:
+// `validate_input`, `validate_output` e `validate_ratio` sono quelli del prodotto.
 // Corpus e provenienza: compatibility_600.rs nello stesso percorso.
 use super::*;
 
@@ -8,53 +9,8 @@ fn protetto<T>(calcolo: impl FnOnce() -> T) -> Result<T, ExtendedAlgorithmError>
     crate::calcolo_protetto(calcolo).map_err(ExtendedAlgorithmError::CalcoloNonConcluso)
 }
 
-fn validate_input(geometry: &Geometry<f64>) -> Result<(), ExtendedAlgorithmError> {
-    if geometry
-        .coords_iter()
-        .any(|coordinate| !coordinate.x.is_finite() || !coordinate.y.is_finite())
-    {
-        return Err(ExtendedAlgorithmError::InvalidInput(
-            "coordinate NaN o infinite".to_owned(),
-        ));
-    }
-    geometry.validazione_protetta().map_err(|esito| {
-        esito.separa(
-            |ragione| ExtendedAlgorithmError::InvalidInput(ragione.to_string()),
-            ExtendedAlgorithmError::ValidazioneNonConclusa,
-        )
-    })
-}
-
-fn validate_output(geometry: Geometry<f64>) -> Result<Geometry<f64>, ExtendedAlgorithmError> {
-    if geometry
-        .coords_iter()
-        .any(|coordinate| !coordinate.x.is_finite() || !coordinate.y.is_finite())
-    {
-        return Err(ExtendedAlgorithmError::InvalidOutput(
-            "coordinate NaN o infinite".to_owned(),
-        ));
-    }
-    geometry.validazione_protetta().map_err(|esito| {
-        esito.separa(
-            |ragione| ExtendedAlgorithmError::InvalidOutput(ragione.to_string()),
-            ExtendedAlgorithmError::ValidazioneNonConclusa,
-        )
-    })?;
-    Ok(geometry)
-}
-
 fn coordinate_count(geometry: &Geometry<f64>) -> Result<u64, ExtendedAlgorithmError> {
     u64::try_from(geometry.coords_count()).map_err(|_| ExtendedAlgorithmError::IndexOverflow)
-}
-
-fn validate_ratio(value: f64, name: &'static str) -> Result<(), ExtendedAlgorithmError> {
-    if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-        return Err(ExtendedAlgorithmError::InvalidParameter {
-            name,
-            reason: "deve essere finito e compreso tra zero e uno",
-        });
-    }
-    Ok(())
 }
 
 pub fn line_substring(

@@ -16,6 +16,7 @@ def comandi():
         ["scripts/check_docs.py"],
         ["scripts/check_comments.py"],
         ["scripts/check_tempo.py"],
+        ["scripts/code_size.py"],
         ["-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"],
     ]
 

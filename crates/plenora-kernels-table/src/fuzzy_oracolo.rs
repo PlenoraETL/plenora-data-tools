@@ -21,91 +21,100 @@ use crate::joins::{combine_horizontal, HorizontalNames};
 use crate::test_support::{assert_batches_identical, casi, nullable_batch, test_lunghi};
 use crate::{utf8_column, Limits};
 
-// -- Riferimento: copia letterale del percorso sequenziale -------------------
+// -- Riferimento: le metriche in forma ingenua, il join come il percorso ----
+// -- sequenziale di prima. Le metriche sono scritte in modo diverso dal   ----
+// -- kernel (elenchi espliciti, matrice piena, conteggio per appartenenza) --
+// -- e danno gli stessi bit: stessa espressione finale, stesso ordine.    ----
 
-/// Jaro con flag di match forniti dal chiamante (riuso buffer nel probe di
-/// `fuzzy_join`, hot path minimale): stessa sequenza di confronti, risultato bit-identico.
+/// Jaro in forma ingenua: coppie abbinate raccolte in un elenco esplicito e
+/// trasposizioni contate confrontando l'ordine di sinistra con l'ordine di
+/// destra. I buffer dei flag restano nella firma, azzerati, per compatibilita'.
 fn jaro_similarity_scratch(
     left: &[char],
     right: &[char],
     left_matched: &mut [bool],
     right_matched: &mut [bool],
 ) -> f64 {
+    left_matched.fill(false);
+    right_matched.fill(false);
     if left.is_empty() && right.is_empty() {
         return 1.0;
     }
     if left.is_empty() || right.is_empty() {
         return 0.0;
     }
-    let window = (left.len().max(right.len()) / 2).saturating_sub(1);
-    let mut matches = 0_usize;
-    for (index, &letter) in left.iter().enumerate() {
-        let start = index.saturating_sub(window);
-        let end = (index + window + 1).min(right.len());
-        for candidate in start..end {
-            if !right_matched[candidate] && right[candidate] == letter {
-                left_matched[index] = true;
-                right_matched[candidate] = true;
-                matches += 1;
-                break;
-            }
+    let finestra = (left.len().max(right.len()) / 2).saturating_sub(1);
+    let mut presa = vec![false; right.len()];
+    let mut coppie: Vec<(usize, usize)> = Vec::new();
+    for (i, &lettera) in left.iter().enumerate() {
+        let inizio = i.saturating_sub(finestra);
+        let fine = (i + finestra + 1).min(right.len());
+        if let Some(j) = (inizio..fine).find(|&j| !presa[j] && right[j] == lettera) {
+            presa[j] = true;
+            coppie.push((i, j));
         }
     }
-    if matches == 0 {
+    if coppie.is_empty() {
         return 0.0;
     }
-    let mut transpositions = 0_usize;
-    let mut cursor = 0_usize;
-    for (index, &letter) in left.iter().enumerate() {
-        if left_matched[index] {
-            while !right_matched[cursor] {
-                cursor += 1;
-            }
-            if letter != right[cursor] {
-                transpositions += 1;
-            }
-            cursor += 1;
-        }
-    }
+    let mut destra: Vec<usize> = coppie.iter().map(|&(_, j)| j).collect();
+    destra.sort_unstable();
+    let trasposizioni = coppie
+        .iter()
+        .zip(&destra)
+        .filter(|(&(i, _), &j)| left[i] != right[j])
+        .count();
     #[allow(clippy::cast_precision_loss)]
-    let matches = matches as f64;
+    let matches = coppie.len() as f64;
     #[allow(clippy::cast_precision_loss)]
     let score = (matches / left.len() as f64
         + matches / right.len() as f64
-        + (matches - transpositions as f64 / 2.0) / matches)
+        + (matches - trasposizioni as f64 / 2.0) / matches)
         / 3.0;
     score
 }
 
-/// DP di Levenshtein con righe fornite dal chiamante (riuso buffer nel
-/// probe di `fuzzy_join`, hot path minimale): stesso ordine di calcolo, risultato identico.
+/// Levenshtein con la matrice piena: nessuna riga riusata. I buffer restano
+/// nella firma, svuotati, per compatibilita'.
 fn levenshtein_distance_scratch(
     left: &[char],
     right: &[char],
     previous: &mut Vec<usize>,
     current: &mut Vec<usize>,
 ) -> usize {
-    if left.is_empty() {
-        return right.len();
-    }
-    if right.is_empty() {
-        return left.len();
-    }
     previous.clear();
-    previous.extend(0..=right.len());
     current.clear();
-    current.resize(right.len() + 1, 0);
-    for (row, &a) in left.iter().enumerate() {
-        current[0] = row + 1;
-        for (col, &b) in right.iter().enumerate() {
-            let substitution = previous[col] + usize::from(a != b);
-            current[col + 1] = (previous[col + 1] + 1)
-                .min(current[col] + 1)
-                .min(substitution);
-        }
-        std::mem::swap(previous, current);
+    let mut matrice = vec![vec![0_usize; right.len() + 1]; left.len() + 1];
+    for (i, riga) in matrice.iter_mut().enumerate() {
+        riga[0] = i;
     }
-    previous[right.len()]
+    for (j, cella) in matrice[0].iter_mut().enumerate() {
+        *cella = j;
+    }
+    for (i, &a) in left.iter().enumerate() {
+        for (j, &b) in right.iter().enumerate() {
+            let sostituzione = matrice[i][j] + usize::from(a != b);
+            matrice[i + 1][j + 1] = (matrice[i][j + 1] + 1)
+                .min(matrice[i + 1][j] + 1)
+                .min(sostituzione);
+        }
+    }
+    matrice[left.len()][right.len()]
+}
+
+/// Jaccard contando per appartenenza, non con `intersection`.
+fn jaccard_sets(
+    left: &std::collections::HashSet<&str>,
+    right: &std::collections::HashSet<&str>,
+) -> f64 {
+    if left.is_empty() && right.is_empty() {
+        return 1.0;
+    }
+    let comuni = left.iter().filter(|token| right.contains(*token)).count();
+    let unione = left.len() + right.len() - comuni;
+    #[allow(clippy::cast_precision_loss)]
+    let score = comuni as f64 / unione as f64;
+    score
 }
 
 /// Buffer riusati per le metriche di coppia nel probe di `fuzzy_join`
@@ -155,22 +164,6 @@ fn levenshtein_normalized_chars(left: &[char], right: &[char], scratch: &mut Fuz
         - levenshtein_distance_scratch(left, right, &mut scratch.previous, &mut scratch.current)
             as f64
             / max_len as f64;
-    score
-}
-
-/// Jaccard su insiemi di token pre-costruiti (nessuna allocazione per
-/// coppia).
-fn jaccard_sets(
-    left: &std::collections::HashSet<&str>,
-    right: &std::collections::HashSet<&str>,
-) -> f64 {
-    if left.is_empty() && right.is_empty() {
-        return 1.0;
-    }
-    let intersection = left.intersection(right).count();
-    let union = left.len() + right.len() - intersection;
-    #[allow(clippy::cast_precision_loss)]
-    let score = intersection as f64 / union as f64;
     score
 }
 

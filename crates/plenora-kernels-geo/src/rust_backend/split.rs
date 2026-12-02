@@ -136,21 +136,6 @@ impl From<PolygonizeError> for SplitError {
     }
 }
 
-const fn geometry_type(geometry: &Geometry<f64>) -> &'static str {
-    match geometry {
-        Geometry::Point(_) => "Point",
-        Geometry::Line(_) => "Line",
-        Geometry::LineString(_) => "LineString",
-        Geometry::Polygon(_) => "Polygon",
-        Geometry::MultiPoint(_) => "MultiPoint",
-        Geometry::MultiLineString(_) => "MultiLineString",
-        Geometry::MultiPolygon(_) => "MultiPolygon",
-        Geometry::GeometryCollection(_) => "GeometryCollection",
-        Geometry::Rect(_) => "Rect",
-        Geometry::Triangle(_) => "Triangle",
-    }
-}
-
 fn collect_splitter(
     geometry: &Geometry<f64>,
     output: &mut Vec<LineString<f64>>,
@@ -173,7 +158,11 @@ fn collect_splitter(
                 collect_splitter(child, output)?;
             }
         }
-        other => return Err(SplitError::UnsupportedSplitter(geometry_type(other))),
+        other => {
+            return Err(SplitError::UnsupportedSplitter(crate::geometry_type_name(
+                other,
+            )))
+        }
     }
     Ok(())
 }
@@ -202,7 +191,11 @@ fn collect_boundaries(
                 add_polygon(polygon)?;
             }
         }
-        other => return Err(SplitError::UnsupportedSource(geometry_type(other))),
+        other => {
+            return Err(SplitError::UnsupportedSource(crate::geometry_type_name(
+                other,
+            )))
+        }
     }
     Ok(())
 }
@@ -757,7 +750,9 @@ pub fn split_polygon_by_linework_rust(
         return Err(SplitError::InvalidPrecision);
     }
     if !matches!(source, Geometry::Polygon(_) | Geometry::MultiPolygon(_)) {
-        return Err(SplitError::UnsupportedSource(geometry_type(source)));
+        return Err(SplitError::UnsupportedSource(crate::geometry_type_name(
+            source,
+        )));
     }
     // Stesso verdetto e stesso errore di `check_validation` di `geo`, senza
     // il suo doppio ciclo quadratico (`validazione_ogc`).

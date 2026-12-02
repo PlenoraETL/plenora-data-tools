@@ -592,6 +592,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::test_support::utf8_batch;
     use crate::test_support::{assert_same_outcome as assert_equivalent, single_column_batch};
 
     /// Percorso generico, indipendente dal fast path: riferimento per
@@ -688,15 +689,6 @@ mod tests {
             DatePart::Minute,
             DatePart::Second,
         ]
-    }
-
-    fn utf8_batch(values: Vec<Option<&str>>) -> RecordBatch {
-        single_column_batch(
-            "ts",
-            Arc::new(StringArray::from(values)),
-            DataType::Utf8,
-            true,
-        )
     }
 
     /// Equivalenza fast/generico dove entrambi devono riuscire: il confronto

@@ -88,6 +88,8 @@ fn il_seme_dichiarato_e_quello_usato() {
 // Le fixture condivise, contro attese scritte a mano
 // ---------------------------------------------------------------------------
 
+// Le fixture dei bench di sweep (asof, list, transpose) qui non servono.
+#[allow(dead_code)]
 #[path = "../examples/comune/fixture.rs"]
 mod fixture;
 

@@ -1,5 +1,5 @@
 //! Facce razionali e provenienza dei lati del noder comune.
-use super::{sorted, CountedVec, Edge, Work, P};
+use super::{point_cmp, sorted, CountedVec, Edge, Work, P};
 use crate::predicates::interval_index::{BoxIndex, IntervalIndex};
 use crate::predicates::PredicateError;
 use std::cmp::Ordering;
@@ -33,7 +33,7 @@ pub fn enumerate(
             work.push(&mut points, p.try_clone()?)?;
         }
     }
-    sorted(&mut points, compare, work)?;
+    sorted(&mut points, point_cmp, work)?;
     points.dedup_by(|a, b| Ok(a == b), work)?;
     let (mut arcs, atoms) = graph(nodes, &points, work)?;
     let rings = rings(&mut arcs, &points, work)?;
@@ -111,15 +111,6 @@ pub fn enumerate(
     })
 }
 
-fn compare(a: &P, b: &P) -> Result<Ordering, PredicateError> {
-    let x = a.x.try_cmp(&b.x)?;
-    if x.is_eq() {
-        a.y.try_cmp(&b.y)
-    } else {
-        Ok(x)
-    }
-}
-
 pub struct ArcSide {
     pub from: usize,
     pub to: usize,
@@ -139,7 +130,7 @@ fn vertex(points: &[P], p: &P, work: &mut Work<'_>) -> Result<usize, PredicateEr
     while lo < hi {
         work.step()?;
         let mid = lo + (hi - lo) / 2;
-        match compare(&points[mid], p)? {
+        match point_cmp(&points[mid], p)? {
             Ordering::Less => lo = mid + 1,
             Ordering::Greater => hi = mid,
             Ordering::Equal => return Ok(mid),

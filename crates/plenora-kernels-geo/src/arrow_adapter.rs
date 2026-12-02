@@ -344,26 +344,8 @@ pub fn accumulate_decoded_cells_native_bytes(
 #[deny(clippy::disallowed_methods)]
 #[cfg(test)]
 mod tests {
-    fn assert_crs<T: std::fmt::Debug>(
-        result: std::result::Result<T, PlenoraError>,
-        code: Option<&str>,
-    ) -> PlenoraError {
-        let error = assert_rifiuto!(
-            result,
-            plenora_core::ErrorCategory::Crs,
-            plenora_core::ErrorPhase::Validate
-        );
-        match (&error, code) {
-            (PlenoraError::Crs(_), None) => {}
-            (PlenoraError::CrsCoded { code: actual, .. }, Some(expected)) => {
-                assert_eq!(actual.as_str(), expected);
-            }
-            _ => panic!("rappresentazione CRS inattesa: {error:?}"),
-        }
-        error
-    }
-
     use super::*;
+    use crate::test_support::assert_crs;
     use crate::test_support::rect;
     use plenora_core::arrow::{DataType, Field, RecordBatch, Schema};
     use plenora_core::contract::{

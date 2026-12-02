@@ -1,12 +1,11 @@
 //! Split per incidenze razionali ordinate lungo la sorgente.
 #![allow(clippy::float_cmp)]
-use crate::noding::{sorted, CountedVec, Edge, Work, P};
+use crate::noding::{point_cmp, sorted, CountedVec, Edge, Work, P};
 use crate::predicates::arrangement_indexed::line_boolean::{
     verify_publication, LineBooleanError, Originals, PublishedEdge,
 };
 use crate::predicates::{PredicateError, RelateLimits};
 use geo::{Coord, Geometry, LineString};
-use std::cmp::Ordering;
 
 /// Taglia la sorgente nei punti esatti di incontro con punti, linee e bordi
 /// di poligoni.
@@ -151,15 +150,6 @@ fn cutters(
     Ok(())
 }
 
-fn compare(a: &P, b: &P) -> Result<Ordering, PredicateError> {
-    let x = a.x.try_cmp(&b.x)?;
-    if x.is_eq() {
-        a.y.try_cmp(&b.y)
-    } else {
-        Ok(x)
-    }
-}
-
 pub(super) fn publication_error(error: LineBooleanError) -> PredicateError {
     match error {
         LineBooleanError::Predicate(error) => error,
@@ -258,10 +248,10 @@ fn split_nodes(
         Ok(())
     })?;
     for (e, path) in edges[..source_count].iter().zip(topology.iter_mut()) {
-        let reverse = compare(&e.a, &e.b)?.is_gt();
+        let reverse = point_cmp(&e.a, &e.b)?.is_gt();
         sorted(
             path,
-            |a, b| compare(a, b).map(|o| if reverse { o.reverse() } else { o }),
+            |a, b| point_cmp(a, b).map(|o| if reverse { o.reverse() } else { o }),
             work,
         )?;
         path.dedup_by(|a, b| Ok(a == b), work)?;
@@ -298,10 +288,10 @@ fn split(
     }
     for (index, points) in cuts.iter_mut().enumerate() {
         let e = &edges[index];
-        let reverse = compare(&e.a, &e.b)?.is_gt();
+        let reverse = point_cmp(&e.a, &e.b)?.is_gt();
         sorted(
             points,
-            |a, b| compare(a, b).map(|order| if reverse { order.reverse() } else { order }),
+            |a, b| point_cmp(a, b).map(|order| if reverse { order.reverse() } else { order }),
             work,
         )?;
         points.dedup_by(|a, b| Ok(a == b), work)?;

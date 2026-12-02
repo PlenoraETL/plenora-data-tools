@@ -3,17 +3,8 @@
 
 use super::lambert::exponential;
 use super::transverse::{arctangent, cosine, square_root};
-use super::{inverse_hyperbolic_tangent, sine, ShapeInterval, ShapeMeasureError};
+use super::{inverse_hyperbolic_tangent, radians, sine, ShapeInterval, ShapeMeasureError};
 use plenora_core::crs::riproiezione::HotineShapeBounds;
-
-fn radians(degrees: f64) -> Result<ShapeInterval, ShapeMeasureError> {
-    if !degrees.is_finite() {
-        return Err(ShapeMeasureError::AccuracyUnproven);
-    }
-    ShapeInterval::exact(degrees)
-        .mul(ShapeInterval::around(std::f64::consts::PI))
-        .div_positive(ShapeInterval::exact(180.0))
-}
 
 fn isometric(
     phi: ShapeInterval,

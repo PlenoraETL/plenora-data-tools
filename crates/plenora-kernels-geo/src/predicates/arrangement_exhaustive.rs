@@ -8,10 +8,13 @@
 // coordinate esatta, non una misura approssimata.
 #![allow(clippy::many_single_char_names, clippy::float_cmp)]
 
+// La validazione dell'input (`validate_structure`) e' quella
+// del prodotto, per dichiarazione: l'oracolo prova la decomposizione.
+use super::arrangement_indexed::validate_structure;
 use super::{De9imMatrix, PredicateError};
 pub(super) use crate::noding::Work;
 use crate::noding::{between, sorted, CountedVec, Edge, P, Q};
-use geo::{Coord, CoordsIter, Geometry, LineString, Polygon};
+use geo::{Coord, Geometry, LineString, Polygon};
 use std::cmp::Ordering;
 
 fn invalid(side: &'static str) -> PredicateError {
@@ -462,134 +465,6 @@ fn ring_contains(
         }
     }
     Ok(inside)
-}
-
-fn finite_geometry(
-    geometry: &Geometry<f64>,
-    side: &'static str,
-    work: &mut Work<'_>,
-) -> Result<(), PredicateError> {
-    fn finite(
-        coords: impl Iterator<Item = Coord<f64>>,
-        side: &'static str,
-        work: &mut Work<'_>,
-    ) -> Result<(), PredicateError> {
-        work.step()?;
-        for c in coords {
-            work.step()?;
-            if !c.x.is_finite() || !c.y.is_finite() {
-                return Err(PredicateError::NonFiniteCoordinate { side });
-            }
-        }
-        Ok(())
-    }
-    fn polygon(
-        p: &Polygon<f64>,
-        side: &'static str,
-        work: &mut Work<'_>,
-    ) -> Result<(), PredicateError> {
-        work.step()?;
-        for ring in std::iter::once(p.exterior()).chain(p.interiors()) {
-            finite(ring.coords_iter(), side, work)?;
-        }
-        Ok(())
-    }
-    match geometry {
-        Geometry::Polygon(p) => polygon(p, side, work)?,
-        Geometry::MultiPolygon(ps) => {
-            for p in &ps.0 {
-                polygon(p, side, work)?;
-            }
-        }
-        Geometry::MultiLineString(ls) => {
-            for l in &ls.0 {
-                finite(l.coords_iter(), side, work)?;
-            }
-        }
-        _ => finite(geometry.coords_iter(), side, work)?,
-    }
-    Ok(())
-}
-
-fn validate_structure(
-    geometry: &Geometry<f64>,
-    side: &'static str,
-    work: &mut Work<'_>,
-) -> Result<(), PredicateError> {
-    let mut pending = CountedVec::new();
-    work.push(&mut pending, geometry)?;
-    while let Some(geometry) = pending.pop() {
-        if let Geometry::GeometryCollection(gs) = geometry {
-            for g in gs.0.iter().rev() {
-                work.push(&mut pending, g)?;
-            }
-            continue;
-        }
-        finite_geometry(geometry, side, work)?;
-        let line_valid =
-            |line: &LineString<f64>, work: &mut Work<'_>| -> Result<(), PredicateError> {
-                work.step()?;
-                if let Some(first) = line.0.first() {
-                    for p in &line.0 {
-                        work.step()?;
-                        if p != first {
-                            return Ok(());
-                        }
-                    }
-                    return Err(invalid(side));
-                }
-                Ok(())
-            };
-        let polygon_valid = |p: &Polygon<f64>, work: &mut Work<'_>| -> Result<(), PredicateError> {
-            work.step()?;
-            if p.exterior().0.is_empty() && p.interiors().is_empty() {
-                return Ok(());
-            }
-            for r in std::iter::once(p.exterior()).chain(p.interiors()) {
-                work.step()?;
-                if r.0.len() < 4 || r.0.first() != r.0.last() {
-                    return Err(invalid(side));
-                }
-                let mut edges = 0;
-                for pair in r.0.windows(2) {
-                    work.step()?;
-                    if pair[0] != pair[1] {
-                        edges += 1;
-                    }
-                }
-                if edges < 3 {
-                    return Err(invalid(side));
-                }
-            }
-            Ok(())
-        };
-        match geometry {
-            Geometry::Line(l) if l.start == l.end => return Err(invalid(side)),
-            Geometry::LineString(l) => line_valid(l, work)?,
-            Geometry::MultiLineString(ls) => {
-                for l in &ls.0 {
-                    line_valid(l, work)?;
-                }
-            }
-            Geometry::Polygon(p) => polygon_valid(p, work)?,
-            Geometry::MultiPolygon(ps) => {
-                for p in &ps.0 {
-                    polygon_valid(p, work)?;
-                }
-            }
-            Geometry::Triangle(t)
-                if point(t.v2(), work)?
-                    .try_sub(&point(t.v1(), work)?)?
-                    .try_cross(&point(t.v3(), work)?.try_sub(&point(t.v1(), work)?)?)?
-                    .sign()
-                    == Ordering::Equal =>
-            {
-                return Err(invalid(side));
-            }
-            _ => {}
-        }
-    }
-    Ok(())
 }
 
 fn samples(

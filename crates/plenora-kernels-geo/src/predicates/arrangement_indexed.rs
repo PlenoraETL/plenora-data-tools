@@ -533,7 +533,7 @@ fn ring_contains(
     Ok(inside)
 }
 
-fn finite_geometry(
+pub(super) fn finite_geometry(
     geometry: &Geometry<f64>,
     side: &'static str,
     work: &mut Work<'_>,
@@ -580,7 +580,7 @@ fn finite_geometry(
     Ok(())
 }
 
-fn validate_structure(
+pub(super) fn validate_structure(
     geometry: &Geometry<f64>,
     side: &'static str,
     work: &mut Work<'_>,

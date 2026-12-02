@@ -214,21 +214,6 @@ impl SegmentKey {
     }
 }
 
-const fn geometry_type(geometry: &Geometry<f64>) -> &'static str {
-    match geometry {
-        Geometry::Point(_) => "Point",
-        Geometry::Line(_) => "Line",
-        Geometry::LineString(_) => "LineString",
-        Geometry::Polygon(_) => "Polygon",
-        Geometry::MultiPoint(_) => "MultiPoint",
-        Geometry::MultiLineString(_) => "MultiLineString",
-        Geometry::MultiPolygon(_) => "MultiPolygon",
-        Geometry::GeometryCollection(_) => "GeometryCollection",
-        Geometry::Rect(_) => "Rect",
-        Geometry::Triangle(_) => "Triangle",
-    }
-}
-
 fn segment_count(geometry: &Geometry<f64>) -> Result<u64, MakeValidError> {
     let line_segments = |line: &LineString<f64>| {
         u64::try_from(line.0.len().saturating_sub(1)).map_err(|_| MakeValidError::IndexOverflow)
@@ -1172,7 +1157,11 @@ fn collect_polygon_elements<'a>(
                 polygons.push(polygon);
             }
         }
-        other => return Err(MakeValidError::UnsupportedGeometry(geometry_type(other))),
+        other => {
+            return Err(MakeValidError::UnsupportedGeometry(
+                crate::geometry_type_name(other),
+            ))
+        }
     }
     Ok(())
 }
@@ -1673,7 +1662,11 @@ fn linework(
         Geometry::LineString(line) => return Ok(fix_line(line, true)),
         Geometry::MultiLineString(_) => return structure(geometry, true, limits, precision),
         Geometry::Polygon(_) | Geometry::MultiPolygon(_) => {}
-        other => return Err(MakeValidError::UnsupportedGeometry(geometry_type(other))),
+        other => {
+            return Err(MakeValidError::UnsupportedGeometry(
+                crate::geometry_type_name(other),
+            ))
+        }
     }
 
     let mut polygons = Vec::new();

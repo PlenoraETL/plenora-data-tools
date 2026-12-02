@@ -12,6 +12,9 @@
 
 use super::{validate_structure, Shape};
 use crate::noding::{CountedVec, Edge, Work, P, Q};
+// Il confronto lessicografico dei punti e' quello del noder: i fratelli lo
+// leggono ancora da qui.
+pub(super) use crate::noding::point_cmp;
 use crate::predicates::interval_index::{sort_ids, IntervalIndex};
 use crate::predicates::{PredicateError, RelateLimits};
 use geo::{
@@ -99,15 +102,6 @@ const fn selected(op: LineBooleanOp, left: bool, right: bool) -> bool {
         LineBooleanOp::Union => left || right,
         LineBooleanOp::Intersection => left && right,
         LineBooleanOp::Difference => left && !right,
-    }
-}
-
-pub(super) fn point_cmp(a: &P, b: &P) -> Result<Ordering, PredicateError> {
-    let x = a.x.try_cmp(&b.x)?;
-    if x.is_eq() {
-        a.y.try_cmp(&b.y)
-    } else {
-        Ok(x)
     }
 }
 

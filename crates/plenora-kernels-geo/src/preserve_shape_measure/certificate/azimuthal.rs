@@ -2,17 +2,8 @@
 //! Dominio e maggioranti della composizione in docs/maggioranti-forma.md.
 
 use super::transverse::{arctangent, cosine, square_root};
-use super::{sine, ShapeInterval, ShapeMeasureError};
+use super::{radians, sine, ShapeInterval, ShapeMeasureError};
 use plenora_core::crs::riproiezione::AzimuthalShapeBounds;
-
-fn radians(degrees: f64) -> Result<ShapeInterval, ShapeMeasureError> {
-    if !degrees.is_finite() {
-        return Err(ShapeMeasureError::AccuracyUnproven);
-    }
-    ShapeInterval::exact(degrees)
-        .mul(ShapeInterval::around(std::f64::consts::PI))
-        .div_positive(ShapeInterval::exact(180.0))
-}
 
 // atanh(e*s)/e = sum q^k*s^(2k+1)/(2k+1); q<=0.008, coda <1e-28.
 fn authalic(s: ShapeInterval, q: ShapeInterval) -> Result<ShapeInterval, ShapeMeasureError> {

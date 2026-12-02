@@ -3,22 +3,24 @@
 //! calcolo a chunk paralleli, copiate alla lettera (solo i nomi pubblici
 //! hanno il suffisso `_riferimento`), e i confronti degli esiti completi
 //! (batch per byte, errori per categoria, messaggio e diagnostica).
+//!
+//! Condivisi con il prodotto, per dichiarazione: `framed_vec`,
+//! `ColumnAccess`/`column_access` e `hmac_sha256_states`. Sono aiutanti di
+//! forma (frame lunghezza+valore, accesso tipizzato alla colonna, stati
+//! ipad/opad): il confronto differenziale copre il calcolo a chunk, non loro.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
 use md5::{Digest, Md5};
-use plenora_core::arrow::array::{
-    builder::StringBuilder, Array, BooleanArray, Float64Array, Int64Array, RecordBatch,
-    StringArray, UInt64Array,
-};
+use plenora_core::arrow::array::{builder::StringBuilder, Array, RecordBatch, StringArray};
 use plenora_core::arrow::schema::DataType;
 use sha2::Sha256;
 
 use super::{
-    FingerprintAlgorithm, HashNullPolicy, HmacNullPolicy, HmacSha256, Md5Hash, Sha256Hash,
-    StableFingerprint,
+    column_access, framed_vec, hmac_sha256_states, ColumnAccess, FingerprintAlgorithm,
+    HashNullPolicy, HmacNullPolicy, HmacSha256, Md5Hash, Sha256Hash, StableFingerprint,
 };
 use crate::{
     column_index, reject_rows, replace_or_append, scalar_as_string, validate_output_name,
@@ -222,53 +224,6 @@ pub fn sha256_hash_riferimento(batch: &RecordBatch, config: &Sha256Hash) -> Resu
     )
 }
 
-/// Frame lunghezza+valore (u64 big-endian) accumulato in un buffer di byte.
-///
-/// Nessuna ambiguita' di concatenazione tra parti adiacenti. Usato per i
-/// frame costanti per colonna (precomputati una volta per batch) e per i
-/// messaggi per riga di `stable_fingerprint`.
-fn framed_vec(message: &mut Vec<u8>, value: &[u8], op: &str) -> Result<()> {
-    let length = u64::try_from(value.len())
-        .map_err(|_| PlenoraError::ResourceLimit(format!("{op}: valore troppo grande")))?;
-    message.extend_from_slice(&length.to_be_bytes());
-    message.extend_from_slice(value);
-    Ok(())
-}
-
-/// Accesso tipizzato a una colonna, risolto una sola volta per batch.
-///
-/// Evita la catena di downcast di `scalar_as_string` a ogni cella e le sue
-/// allocazioni sui tipi piu' comuni (Utf8 in prestito, numerici formattati
-/// in un buffer riusato). Gli altri tipi ricadono su `scalar_as_string`,
-/// invariato. I byte prodotti sono identici in tutti i percorsi.
-enum ColumnAccess<'a> {
-    Utf8(&'a StringArray),
-    Int64(&'a Int64Array),
-    Float64(&'a Float64Array),
-    Boolean(&'a BooleanArray),
-    UInt64(&'a UInt64Array),
-    Scalar(&'a dyn Array),
-}
-
-fn column_access(array: &dyn Array) -> ColumnAccess<'_> {
-    if let Some(values) = array.as_any().downcast_ref::<StringArray>() {
-        return ColumnAccess::Utf8(values);
-    }
-    if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
-        return ColumnAccess::Int64(values);
-    }
-    if let Some(values) = array.as_any().downcast_ref::<Float64Array>() {
-        return ColumnAccess::Float64(values);
-    }
-    if let Some(values) = array.as_any().downcast_ref::<BooleanArray>() {
-        return ColumnAccess::Boolean(values);
-    }
-    if let Some(values) = array.as_any().downcast_ref::<UInt64Array>() {
-        return ColumnAccess::UInt64(values);
-    }
-    ColumnAccess::Scalar(array)
-}
-
 /// Valore testuale canonico della cella, passato in prestito a `consume`
 /// (dall'array o dal buffer `scratch` riusato).
 ///
@@ -448,34 +403,6 @@ pub fn stable_fingerprint_riferimento(
         false,
         Arc::new(values),
     )
-}
-
-/// HMAC-SHA256 (RFC 2104) implementato sopra `sha2` — due round di hash con
-/// ipad/opad su blocco da 64 byte, nessuna dipendenza aggiuntiva.
-///
-/// Gli stati Sha256 dopo l'assorbimento di ipad/opad dipendono SOLO dalla
-/// chiave: sono precomputati una volta per batch e clonati per riga (il
-/// byte stream assorbito e' identico alla versione byte-per-byte).
-fn hmac_sha256_states(key: &[u8]) -> (Sha256, Sha256) {
-    const BLOCK: usize = 64;
-    let mut block = [0_u8; BLOCK];
-    if key.len() > BLOCK {
-        let hashed = Sha256::digest(key);
-        block[..hashed.len()].copy_from_slice(&hashed);
-    } else {
-        block[..key.len()].copy_from_slice(key);
-    }
-    let mut ipad = [0_u8; BLOCK];
-    let mut opad = [0_u8; BLOCK];
-    for (index, byte) in block.iter().enumerate() {
-        ipad[index] = byte ^ 0x36;
-        opad[index] = byte ^ 0x5c;
-    }
-    let mut inner = Sha256::new();
-    inner.update(ipad);
-    let mut outer = Sha256::new();
-    outer.update(opad);
-    (inner, outer)
 }
 
 /// HMAC di un messaggio a partire dagli stati precomputati (clone per riga).

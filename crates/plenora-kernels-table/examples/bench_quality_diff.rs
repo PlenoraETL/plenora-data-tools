@@ -18,6 +18,8 @@
 #[path = "comune/mod.rs"]
 mod comune;
 
+use comune::bench_limits;
+
 use comune::fixture::right_fixture;
 
 use comune::measure;
@@ -30,7 +32,6 @@ use plenora_core::arrow::schema::{DataType, Field, Schema};
 use plenora_kernels_table::governance::{assert_foreign_key, reconcile, ForeignKey, Reconcile};
 use plenora_kernels_table::reshape::{table_diff, IncludeUnchanged, TableDiff};
 use plenora_kernels_table::security::{mask_data, MaskData, MaskType, Masking};
-use plenora_kernels_table::Limits;
 
 /// Fixture base condivisa: identica a `bench_sweep::base_fixture`.
 fn base_fixture(rows: usize) -> RecordBatch {
@@ -87,15 +88,6 @@ fn base_fixture(rows: usize) -> RecordBatch {
         ],
     )
     .expect("fixture base")
-}
-
-/// Limiti allargati per le scale di benchmark (come `bench_sweep`).
-fn bench_limits() -> Limits {
-    Limits {
-        max_rows: 40_000_000,
-        max_governed_memory_bytes: 6 * 1024 * 1024 * 1024,
-        ..Limits::default()
-    }
 }
 
 fn main() {

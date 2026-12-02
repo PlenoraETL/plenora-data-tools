@@ -31,12 +31,14 @@
 pub mod argomenti;
 pub mod fixture;
 pub mod lcg;
+pub mod nomi;
 pub mod rng;
 
 use std::hint::black_box;
 use std::time::Instant;
 
 use plenora_core::arrow::array::RecordBatch;
+use plenora_kernels_table::Limits;
 use serde_json::json;
 
 /// Picco di memoria residente del processo, in KiB.
@@ -178,5 +180,14 @@ pub fn measure_record(
         output_rows,
         peak_rss_kib: peak_rss_kib(),
         note: note.to_owned(),
+    }
+}
+
+/// Limiti allargati per le scale di benchmark (10M righe).
+pub fn bench_limits() -> Limits {
+    Limits {
+        max_rows: 40_000_000,
+        max_governed_memory_bytes: 6 * 1024 * 1024 * 1024,
+        ..Limits::default()
     }
 }

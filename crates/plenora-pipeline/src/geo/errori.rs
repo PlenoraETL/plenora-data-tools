@@ -529,9 +529,10 @@ mod tests {
 
     use super::*;
 
-    /// I rifiuti di risorse e l'annullamento DE-9IM mantengono la categoria.
+    /// Le categorie degli errori DE-9IM: risorse, annullamento, non
+    /// supportato, accuratezza non provata.
     #[test]
-    fn de9im_resource_and_cancellation_categories() {
+    fn de9im_error_categories() {
         for error in [
             PredicateError::WorkLimit,
             PredicateError::ReservationLimit,
@@ -546,11 +547,6 @@ mod tests {
             del_kernel("op", &PredicateError::Cancelled).category(),
             ErrorCategory::Cancelled
         );
-    }
-
-    #[test]
-    #[deny(clippy::disallowed_methods)]
-    fn unsupported_and_accuracy_categories() {
         assert_eq!(
             del_kernel("op", &PredicateError::UnsupportedGeometry).category(),
             ErrorCategory::Unsupported

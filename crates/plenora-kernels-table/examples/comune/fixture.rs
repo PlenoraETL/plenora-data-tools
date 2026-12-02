@@ -6,11 +6,11 @@
 //! ci sarebbe niente a dirlo.
 //!
 //! Cio' che resta nei singoli file: le fixture che esistono in una copia
-//! sola, le tre varianti di `base_fixture` che non coincidono, e
-//! `list_fixture`, che dipende da una costante dichiarata nel suo file.
+//! sola e le tre varianti di `base_fixture` che non coincidono.
 
 use plenora_core::arrow::array::{
-    ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray, StructArray,
+    types::Int64Type, Array, ArrayRef, Float64Array, Int64Array, ListArray, RecordBatch,
+    StringArray, StructArray,
 };
 use plenora_core::arrow::schema::{DataType, Field, Fields, Schema};
 use std::sync::Arc;
@@ -227,4 +227,77 @@ pub fn json_fixture(rows: usize) -> RecordBatch {
         ],
     )
     .expect("fixture json")
+}
+
+/// Fixture asof: timestamp int64 fitti; la destra e' sfasata di +1.
+pub fn asof_fixture(rows: usize, offset: i64) -> RecordBatch {
+    let ids = (0..rows)
+        .map(|row| Some(2 * i64::try_from(row).unwrap_or(0) + offset))
+        .collect::<Vec<_>>();
+    // Bound evidente: row < rows e rows <= 10^7 (la scala massima dei bench) << 2^53: cast esatto in f64.
+    #[allow(clippy::cast_precision_loss)]
+    let vals = (0..rows).map(|row| Some(row as f64)).collect::<Vec<_>>();
+    RecordBatch::try_new(
+        Arc::new(Schema::new(vec![
+            Field::new("ts", DataType::Int64, false),
+            Field::new("val", DataType::Float64, false),
+        ])),
+        vec![
+            Arc::new(Int64Array::from(ids)),
+            Arc::new(Float64Array::from(vals)),
+        ],
+    )
+    .expect("fixture asof")
+}
+
+/// Fixture con colonna List<Int64> (liste corte, 0..5 elementi).
+pub fn list_fixture(rows: usize) -> RecordBatch {
+    let mut rng = Rng::seeded();
+    let ids = (0..rows)
+        .map(|row| i64::try_from(row).ok())
+        .collect::<Vec<_>>();
+    // Bound evidente: row < rows <= 10^7 (la scala massima dei bench) e
+    // value < length <= 4 (length = rng.next() % 5): entrambi i cast
+    // entrano in i64 senza wrap.
+    #[allow(clippy::cast_possible_wrap)]
+    let lists = (0..rows)
+        .map(|row| {
+            let length = rng.next() % 5;
+            Some(
+                (0..length)
+                    .map(|value| Some((row as i64) * 10 + value as i64))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let list_array = ListArray::from_iter_primitive::<Int64Type, _, _>(lists);
+    RecordBatch::try_new(
+        Arc::new(Schema::new(vec![
+            Field::new("id", DataType::Int64, false),
+            Field::new("items", list_array.data_type().clone(), true),
+        ])),
+        vec![Arc::new(Int64Array::from(ids)), Arc::new(list_array)],
+    )
+    .expect("fixture list")
+}
+
+/// Fixture transpose: 8 colonne Float64 x 4000 righe (il contratto limita
+/// l'output a `max_columns` colonne = righe input + 1).
+pub fn transpose_fixture(rows: usize) -> RecordBatch {
+    let mut rng = Rng::seeded();
+    // Bound evidente: draw % 1_000_000 <= 999_999 < 2^53, cast esatto in f64.
+    #[allow(clippy::cast_precision_loss)]
+    let columns = (0..8)
+        .map(|_| {
+            Arc::new(Float64Array::from(
+                (0..rows)
+                    .map(|_| Some((rng.next() % 1_000_000) as f64 / 100.0))
+                    .collect::<Vec<_>>(),
+            )) as ArrayRef
+        })
+        .collect::<Vec<_>>();
+    let fields = (0..8)
+        .map(|index| Field::new(format!("m{index}"), DataType::Float64, false))
+        .collect::<Vec<_>>();
+    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).expect("fixture transpose")
 }

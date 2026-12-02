@@ -4,7 +4,9 @@
 use plenora_core::crs::riproiezione::LambertShapeBounds;
 
 use super::transverse::{arctangent, cosine, square_root};
-use super::{inverse_hyperbolic_tangent, logarithm, sine, ShapeInterval, ShapeMeasureError};
+use super::{
+    inverse_hyperbolic_tangent, logarithm, radians, sine, ShapeInterval, ShapeMeasureError,
+};
 
 fn quotient(x: ShapeInterval, y: ShapeInterval) -> Result<ShapeInterval, ShapeMeasureError> {
     if y.hi < 0.0 {
@@ -12,15 +14,6 @@ fn quotient(x: ShapeInterval, y: ShapeInterval) -> Result<ShapeInterval, ShapeMe
     } else {
         x.div_positive(y)
     }
-}
-
-fn radians(degrees: f64) -> Result<ShapeInterval, ShapeMeasureError> {
-    if !degrees.is_finite() {
-        return Err(ShapeMeasureError::AccuracyUnproven);
-    }
-    ShapeInterval::exact(degrees)
-        .mul(ShapeInterval::around(std::f64::consts::PI))
-        .div_positive(ShapeInterval::exact(180.0))
 }
 
 fn isometric(phi: ShapeInterval, e: ShapeInterval) -> Result<ShapeInterval, ShapeMeasureError> {

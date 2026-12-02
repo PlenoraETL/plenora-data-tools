@@ -14,21 +14,13 @@
 #[path = "comune/mod.rs"]
 mod comune;
 
+use comune::bench_limits;
+
 use comune::fixture::{base_fixture, setop_right_fixture};
 
 use comune::run_scenario;
 
 use plenora_kernels_table::setops::{except, intersect, union_distinct, SetOperation};
-use plenora_kernels_table::Limits;
-
-/// Limiti allargati per le scale di benchmark (come `bench_sweep`).
-fn bench_limits() -> Limits {
-    Limits {
-        max_rows: 40_000_000,
-        max_governed_memory_bytes: 6 * 1024 * 1024 * 1024,
-        ..Limits::default()
-    }
-}
 
 fn main() {
     let rows = comune::argomenti::intero_positivo_arg(1, "rows", 1_000_000);

@@ -304,7 +304,7 @@ fn intersections(
     ])
 }
 
-fn point_cmp(a: &P, b: &P) -> Result<Ordering, PredicateError> {
+pub fn point_cmp(a: &P, b: &P) -> Result<Ordering, PredicateError> {
     let x = a.x.try_cmp(&b.x)?;
     if x.is_eq() {
         a.y.try_cmp(&b.y)

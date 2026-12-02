@@ -961,78 +961,10 @@ fn relate_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geo::line_string;
-    use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
     use wkt::TryFromWkt as _;
 
     fn geometry(text: &str) -> Geometry<f64> {
         Geometry::try_from_wkt_str(text).expect("WKT costruito nella prova")
-    }
-
-    fn assert_named(a: &Geometry<f64>, b: &Geometry<f64>, matrix: &De9imMatrix) {
-        use super::super::{exact_predicate, exact_predicate_validated, SpatialPredicate as S};
-        for predicate in [
-            S::Intersects,
-            S::Disjoint,
-            S::Contains,
-            S::Within,
-            S::EqualsTopo,
-            S::Covers,
-            S::CoveredBy,
-            S::ContainsProperly,
-            S::Touches,
-            S::Crosses,
-            S::Overlaps,
-        ] {
-            assert_eq!(
-                matrix.evaluate(predicate),
-                exact_predicate(a, b, predicate).expect("predicato del corpus")
-            );
-            assert_eq!(
-                matrix.evaluate(predicate),
-                exact_predicate_validated(a, b, predicate).expect("predicato validato del corpus")
-            );
-        }
-    }
-
-    /// SFA 6.1.15.2: due intervalli si incrociano in un punto interno.
-    /// Coordinate razionali, incrocio (1/3,1/3) non rappresentabile f64.
-    #[test]
-    fn rational_intersection_and_full_finite_exponent_range() {
-        let left = geometry("LINESTRING(0 0,1 1)");
-        let right = geometry("LINESTRING(0 1,1 -1)");
-        assert_named(
-            &left,
-            &right,
-            &super::super::relate_matrix(&left, &right).expect("matrice razionale"),
-        );
-        assert_eq!(
-            super::super::relate_matrix(&left, &right)
-                .expect("matrice")
-                .to_string(),
-            "0F1FF0102"
-        );
-        // La stessa costruzione a esponenti estremi; nessun overflow,
-        // sottoflusso o quantizzazione del punto di intersezione.
-        for scale in [f64::from_bits(1), f64::MAX] {
-            let a = Geometry::Line(geo::Line::new((0.0, 0.0), (scale, scale)));
-            let b = Geometry::Line(geo::Line::new((0.0, scale), (scale, -scale)));
-            assert_named(
-                &a,
-                &b,
-                &super::super::relate_matrix(&a, &b).expect("matrice estrema"),
-            );
-            assert_eq!(
-                super::super::relate_matrix(&a, &b)
-                    .expect("matrice estrema")
-                    .to_string(),
-                "0F1FF0102"
-            );
-            assert!(
-                super::super::exact_predicate(&a, &b, super::super::SpatialPredicate::Crosses)
-                    .expect("predicato estremo")
-            );
-        }
     }
 
     /// Contratto delle risorse: nessun rifiuto da maggioranti. Con due
@@ -1088,88 +1020,6 @@ mod tests {
                 .to_string(),
             "0FFFFFFF2"
         );
-    }
-
-    /// Contratto di annullamento: il flag puo' cambiare dopo passi riusciti;
-    /// il prossimo passo rifiuta con la variante tipizzata, senza matrice.
-    #[test]
-    fn cancellation_after_progress_and_at_public_entry() {
-        let flag = AtomicBool::new(false);
-        let mut work = Work::new(RelateLimits::default(), Some(&flag));
-        work.step().expect("passo prima della cancellazione");
-        flag.store(true, AtomicOrdering::Relaxed);
-        assert!(matches!(work.pair(), Err(PredicateError::Cancelled)));
-        let point = geometry("POINT(0 0)");
-        assert!(matches!(
-            super::super::relate_matrix_with_limits(
-                &point,
-                &point,
-                RelateLimits::default(),
-                Some(&flag)
-            ),
-            Err(PredicateError::Cancelled)
-        ));
-    }
-
-    /// Contratto di costo: anche membri e anelli vuoti sono visite reali.
-    #[test]
-    fn empty_members_cannot_bypass_the_work_limit() {
-        let empty = LineString::new(Vec::new());
-        let point = geometry("POINT(0 0)");
-        let values = [
-            Geometry::MultiLineString(geo::MultiLineString(vec![empty.clone(); 100])),
-            Geometry::MultiPolygon(geo::MultiPolygon(vec![Polygon::empty(); 100])),
-            Geometry::Polygon(Polygon::new(
-                geo::line_string![(x:0.0,y:0.0),(x:2.0,y:0.0),(x:0.0,y:2.0),(x:0.0,y:0.0)],
-                vec![empty; 100],
-            )),
-        ];
-        for value in values {
-            let limits = RelateLimits {
-                max_steps: 10,
-                ..RelateLimits::default()
-            };
-            assert!(matches!(
-                super::super::relate_matrix_with_limits(&value, &point, limits, None),
-                Err(PredicateError::WorkLimit)
-            ));
-        }
-    }
-
-    /// SFA 6.1.11.1 e 6.1.14: anelli semplici, buchi contenuti,
-    /// interno connesso, membri `MultiPolygon` senza sovrapposizioni.
-    #[test]
-    fn invalid_polygon_topology_is_not_silently_classified() {
-        let point = geometry("POINT(0 0)");
-        // SFA 6.1.11.1 e geometry_contract::check_polygon: il vuoto
-        // ha zero anelli; ogni anello presente deve essere chiuso e valido.
-        let triangle = line_string![(x:0.0,y:0.0),(x:2.0,y:0.0),(x:0.0,y:2.0),(x:0.0,y:0.0)];
-        for polygon in [
-            Polygon::new(LineString::new(vec![]), vec![triangle.clone()]),
-            Polygon::new(LineString::new(vec![]), vec![LineString::new(vec![])]),
-            Polygon::new(triangle, vec![LineString::new(vec![])]),
-        ] {
-            assert!(matches!(
-                super::super::relate_matrix(&Geometry::Polygon(polygon), &point),
-                Err(PredicateError::InvalidGeometry { side: "left", .. })
-            ));
-        }
-        for text in [
-            "POLYGON((0 0,0 0,0 0,0 0))",
-            "POLYGON((0 0,4 0,4 4,0 4,0 0),(0 2,2 0,4 2,2 4,0 2))",
-            "POLYGON((0 0,4 0,4 4,0 4,0 0),(5 5,6 5,6 6,5 6,5 5))",
-            "POLYGON((0 0,4 0,4 4,0 4,0 0),(1 1,3 1,3 3,1 3,1 1),(2 2,3 2,3 3,2 3,2 2))",
-            "MULTIPOLYGON(((0 0,2 0,2 2,0 2,0 0)),((1 0,3 0,3 2,1 2,1 0)))",
-        ] {
-            let value = geometry(text);
-            assert!(
-                matches!(
-                    super::super::relate_matrix(&value, &point),
-                    Err(PredicateError::InvalidGeometry { side: "left", .. })
-                ),
-                "{text}"
-            );
-        }
     }
 
     /// SFA 6.1.15.2-3: coerenza di ogni predicato su ogni coppia del
@@ -1234,24 +1084,6 @@ mod tests {
                     );
                 }
             }
-        }
-    }
-
-    /// SFA 6.1.3.2: permutazioni e annidamento non cambiano l'insieme.
-    #[test]
-    fn nested_members_and_permutations_preserve_cells() {
-        let a = geometry("GEOMETRYCOLLECTION(POLYGON((0 0,2 0,2 2,0 2,0 0)),POLYGON((1 0,3 0,3 2,1 2,1 0)),POINT(4 4))");
-        let b = geometry("GEOMETRYCOLLECTION(POINT(4 4),GEOMETRYCOLLECTION(POLYGON((1 0,3 0,3 2,1 2,1 0)),POLYGON((0 0,2 0,2 2,0 2,0 0))))");
-        for other in [
-            "POINT(1 1)",
-            "LINESTRING(1 0,1 2)",
-            "POLYGON((0 0,3 0,3 2,0 2,0 0))",
-        ] {
-            let other = geometry(other);
-            assert_eq!(
-                super::super::relate_matrix(&a, &other).expect("prima"),
-                super::super::relate_matrix(&b, &other).expect("permutata")
-            );
         }
     }
 }

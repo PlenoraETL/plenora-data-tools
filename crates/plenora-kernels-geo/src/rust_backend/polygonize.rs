@@ -323,21 +323,6 @@ impl EdgeKey {
     }
 }
 
-const fn geometry_type(geometry: &Geometry<f64>) -> &'static str {
-    match geometry {
-        Geometry::Point(_) => "Point",
-        Geometry::Line(_) => "Line",
-        Geometry::LineString(_) => "LineString",
-        Geometry::Polygon(_) => "Polygon",
-        Geometry::MultiPoint(_) => "MultiPoint",
-        Geometry::MultiLineString(_) => "MultiLineString",
-        Geometry::MultiPolygon(_) => "MultiPolygon",
-        Geometry::GeometryCollection(_) => "GeometryCollection",
-        Geometry::Rect(_) => "Rect",
-        Geometry::Triangle(_) => "Triangle",
-    }
-}
-
 fn collect_lines<'a>(
     geometry: &'a Geometry<f64>,
     lines: &mut Vec<&'a LineString<f64>>,
@@ -362,7 +347,9 @@ fn collect_lines<'a>(
             }
             Ok(())
         }
-        other => Err(PolygonizeError::UnsupportedGeometry(geometry_type(other))),
+        other => Err(PolygonizeError::UnsupportedGeometry(
+            crate::geometry_type_name(other),
+        )),
     }
 }
 

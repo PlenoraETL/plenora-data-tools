@@ -27,7 +27,11 @@ mod comune;
 
 use comune::lcg::Lcg;
 
-use comune::fixture::{right_fixture, struct_fixture};
+use comune::bench_limits;
+use comune::fixture::{
+    asof_fixture, list_fixture, right_fixture, struct_fixture, transpose_fixture,
+};
+use comune::nomi::{name_of, typo};
 
 use comune::rng::Rng;
 use comune::{measure_record, Measurement};
@@ -35,10 +39,7 @@ use comune::{measure_record, Measurement};
 use std::fmt::Write as _;
 use std::sync::{Arc, OnceLock};
 
-use plenora_core::arrow::array::{
-    types::Int64Type, Array, ArrayRef, Float64Array, Int64Array, ListArray, RecordBatch,
-    StringArray,
-};
+use plenora_core::arrow::array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
 use plenora_core::arrow::schema::{DataType, Field, Schema};
 use plenora_kernels_table::aggregation::{top_n, TopN};
 use plenora_kernels_table::analysis::{bin, lookup, sample, Bin, Bins, Lookup, Sample};
@@ -78,15 +79,6 @@ const M10: usize = 10_000_000;
 const ESCALATION_SECONDS: f64 = 1.0;
 /// Variabile d'ambiente con la chiave HMAC del benchmark (impostata in main).
 const HMAC_KEY_ENV: &str = "PLENORA_BENCH_HMAC_KEY";
-
-/// Limiti allargati per le scale di benchmark (10M righe, container 10g).
-fn bench_limits() -> Limits {
-    Limits {
-        max_rows: 40_000_000,
-        max_governed_memory_bytes: 6 * 1024 * 1024 * 1024,
-        ..Limits::default()
-    }
-}
 
 /// Fixture base condivisa: identica a `bench_sweep.rs` (seed 42, 9 draw per
 /// riga) per confrontabilita' con lo sweep precedente.
@@ -219,130 +211,10 @@ fn align_config() -> AlignSchema {
     }
 }
 
-/// Fixture asof: timestamp int64 fitti; la destra e' sfasata di +1.
-fn asof_fixture(rows: usize, offset: i64) -> RecordBatch {
-    let ids = (0..rows)
-        .map(|row| Some(2 * i64::try_from(row).unwrap_or(0) + offset))
-        .collect::<Vec<_>>();
-    // Bound evidente: row < rows e rows <= `M10` = 10^7 (scale del bench,
-    // costanti in testa al file) << 2^53: cast esatto in f64.
-    #[allow(clippy::cast_precision_loss)]
-    let vals = (0..rows).map(|row| Some(row as f64)).collect::<Vec<_>>();
-    RecordBatch::try_new(
-        Arc::new(Schema::new(vec![
-            Field::new("ts", DataType::Int64, false),
-            Field::new("val", DataType::Float64, false),
-        ])),
-        vec![
-            Arc::new(Int64Array::from(ids)),
-            Arc::new(Float64Array::from(vals)),
-        ],
-    )
-    .expect("fixture asof")
-}
-
-/// Fixture con colonna List<Int64> (liste corte, 0..5 elementi).
-fn list_fixture(rows: usize) -> RecordBatch {
-    let mut rng = Rng::seeded();
-    let ids = (0..rows)
-        .map(|row| i64::try_from(row).ok())
-        .collect::<Vec<_>>();
-    // Bound evidente: row < rows <= `M10` = 10^7 (scale del bench) e
-    // value < length <= 4 (length = rng.next() % 5): entrambi i cast
-    // entrano in i64 senza wrap.
-    #[allow(clippy::cast_possible_wrap)]
-    let lists = (0..rows)
-        .map(|row| {
-            let length = rng.next() % 5;
-            Some(
-                (0..length)
-                    .map(|value| Some((row as i64) * 10 + value as i64))
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .collect::<Vec<_>>();
-    let list_array = ListArray::from_iter_primitive::<Int64Type, _, _>(lists);
-    RecordBatch::try_new(
-        Arc::new(Schema::new(vec![
-            Field::new("id", DataType::Int64, false),
-            Field::new("items", list_array.data_type().clone(), true),
-        ])),
-        vec![Arc::new(Int64Array::from(ids)), Arc::new(list_array)],
-    )
-    .expect("fixture list")
-}
-
-/// Fixture transpose: 8 colonne Float64 x 4000 righe (il contratto limita
-/// l'output a `max_columns` colonne = righe input + 1).
-fn transpose_fixture(rows: usize) -> RecordBatch {
-    let mut rng = Rng::seeded();
-    // Bound evidente: draw % 1_000_000 <= 999_999 < 2^53, cast esatto in f64.
-    #[allow(clippy::cast_precision_loss)]
-    let columns = (0..8)
-        .map(|_| {
-            Arc::new(Float64Array::from(
-                (0..rows)
-                    .map(|_| Some((rng.next() % 1_000_000) as f64 / 100.0))
-                    .collect::<Vec<_>>(),
-            )) as ArrayRef
-        })
-        .collect::<Vec<_>>();
-    let fields = (0..8)
-        .map(|index| Field::new(format!("m{index}"), DataType::Float64, false))
-        .collect::<Vec<_>>();
-    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).expect("fixture transpose")
-}
-
 // ---------------------------------------------------------------------------
 // Fixture anagrafica per fuzzy_join (identica a `bench_fuzzy_join.rs`:
 // LCG Knuth MMIX, seed logico 42, sillabe italiane, errori di battitura).
 // ---------------------------------------------------------------------------
-
-const SYLLABLES: &[&str] = &[
-    "mar", "ros", "ber", "lan", "gio", "van", "fer", "col", "ric", "fra", "gal", "ben", "pas",
-    "lom", "tre", "vis", "zan", "qui", "dor", "mel", "nar", "fos", "bru", "car", "sil", "tam",
-    "ver", "oni", "etti", "ini",
-];
-
-/// Nome sintetico da tre sillabe (lettera iniziale maiuscola).
-fn name_of(seed: u64) -> String {
-    let mut lcg = Lcg::con_seme(seed.wrapping_add(1));
-    // Bound evidente: below(n) < n e n = SYLLABLES.len() deriva da usize,
-    // quindi il risultato rientra in usize.
-    #[allow(clippy::cast_possible_truncation)]
-    let pick = |lcg: &mut Lcg| SYLLABLES[lcg.below(SYLLABLES.len() as u64) as usize];
-    let first = pick(&mut lcg);
-    let mut name = String::with_capacity(12);
-    let mut chars = first.chars();
-    if let Some(head) = chars.next() {
-        name.extend(head.to_uppercase());
-    }
-    name.push_str(chars.as_str());
-    name.push_str(pick(&mut lcg));
-    name.push_str(pick(&mut lcg));
-    name
-}
-
-/// Errore di battitura deterministico: trasposizione di due caratteri
-/// adiacenti o sostituzione con una lettera vicina.
-fn typo(name: &str, seed: u64) -> String {
-    let mut lcg = Lcg::con_seme(seed.wrapping_add(7));
-    let mut chars: Vec<char> = name.chars().collect();
-    if chars.len() < 2 {
-        return name.to_owned();
-    }
-    // Bound evidente: below(n) < n e n = chars.len() - 1 deriva da usize,
-    // quindi il risultato rientra in usize.
-    #[allow(clippy::cast_possible_truncation)]
-    let position = lcg.below((chars.len() - 1) as u64) as usize;
-    if lcg.below(2) == 0 {
-        chars.swap(position, position + 1);
-    } else {
-        let replacement = (b'a' + u8::try_from(lcg.below(26)).unwrap_or(0)) as char;
-        chars[position + 1] = replacement;
-    }
-    chars.into_iter().collect()
-}
 
 fn anagrafica(rows: usize, names: &[String], payload_prefix: i64) -> RecordBatch {
     let payload = (0..rows)

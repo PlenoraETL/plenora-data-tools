@@ -540,25 +540,7 @@ fn senza_precisione_ereditata(
 #[deny(clippy::disallowed_methods)]
 #[cfg(test)]
 mod tests {
-    fn assert_crs<T: std::fmt::Debug>(
-        result: std::result::Result<T, PlenoraError>,
-        code: Option<&str>,
-    ) -> PlenoraError {
-        let error = assert_rifiuto!(
-            result,
-            plenora_core::ErrorCategory::Crs,
-            plenora_core::ErrorPhase::Validate
-        );
-        match (&error, code) {
-            (PlenoraError::Crs(_), None) => {}
-            (PlenoraError::CrsCoded { code: actual, .. }, Some(expected)) => {
-                assert_eq!(actual.as_str(), expected);
-            }
-            _ => panic!("rappresentazione CRS inattesa: {error:?}"),
-        }
-        error
-    }
-
+    use crate::test_support::assert_crs;
     use std::collections::{HashMap, HashSet};
     use std::sync::Arc;
 

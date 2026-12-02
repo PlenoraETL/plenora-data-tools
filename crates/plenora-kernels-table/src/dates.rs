@@ -1166,6 +1166,7 @@ mod tests {
     use plenora_core::diagnostics::RowDiagnosticsCompleteness;
 
     use super::*;
+    use crate::test_support::utf8_batch;
     use crate::test_support::{assert_same_outcome as assert_equivalent, single_column_batch};
 
     /// Il limite di `byte_massimi_scritti` e' esatto per ogni specificatore:
@@ -1972,15 +1973,6 @@ mod tests {
             DataType::Utf8,
             true,
             Arc::new(StringArray::from(collect_or_reject(outcomes)?)),
-        )
-    }
-
-    fn utf8_batch(values: Vec<Option<&str>>) -> RecordBatch {
-        single_column_batch(
-            "ts",
-            Arc::new(StringArray::from(values)),
-            DataType::Utf8,
-            true,
         )
     }
 

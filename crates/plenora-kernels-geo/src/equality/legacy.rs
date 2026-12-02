@@ -1,88 +1,106 @@
 //! Percorso 6.1 conservato come oracolo differenziale della voce memoria 14.
+//!
+//! L'uguaglianza e' scritta in forma diversa dal prodotto: ogni geometria si
+//! appiattisce in parti (tipo, conteggio, anelli di coordinate) e le due
+//! liste si confrontano voce per voce. La normalizzazione resta quella del
+//! percorso 6.1.
 use super::*;
-fn scalar_eq(left: f64, right: f64, tolerance: f64) -> bool {
-    if left == right {
-        return true;
+
+/// Due scalari uguali: stessi bit (anche gli infiniti), entrambi NaN, oppure
+/// entro la tolleranza (che copre anche +0 e -0).
+fn vicini(a: f64, b: f64, tolerance: f64) -> bool {
+    a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()) || (a - b).abs() <= tolerance
+}
+
+struct Parte {
+    tipo: u8,
+    conteggio: usize,
+    anelli: Vec<Vec<(f64, f64)>>,
+}
+
+fn anello(line: &LineString<f64>) -> Vec<(f64, f64)> {
+    line.0.iter().map(|c| (c.x, c.y)).collect()
+}
+
+fn anelli_del_poligono(polygon: &Polygon<f64>) -> Vec<Vec<(f64, f64)>> {
+    std::iter::once(polygon.exterior())
+        .chain(polygon.interiors())
+        .map(anello)
+        .collect()
+}
+
+fn parti(geometry: &Geometry<f64>, out: &mut Vec<Parte>) {
+    let parte = |tipo: u8, anelli: Vec<Vec<(f64, f64)>>| Parte {
+        tipo,
+        conteggio: anelli.len(),
+        anelli,
+    };
+    match geometry {
+        Geometry::Point(p) => out.push(parte(1, vec![vec![(p.0.x, p.0.y)]])),
+        Geometry::Line(l) => out.push(parte(
+            2,
+            vec![vec![(l.start.x, l.start.y), (l.end.x, l.end.y)]],
+        )),
+        Geometry::LineString(l) => out.push(parte(3, vec![anello(l)])),
+        Geometry::Polygon(p) => out.push(parte(4, anelli_del_poligono(p))),
+        Geometry::MultiPoint(m) => {
+            out.push(parte(5, vec![m.0.iter().map(|p| (p.0.x, p.0.y)).collect()]));
+        }
+        Geometry::MultiLineString(m) => out.push(parte(6, m.0.iter().map(anello).collect())),
+        Geometry::MultiPolygon(m) => {
+            out.push(Parte {
+                tipo: 7,
+                conteggio: m.0.len(),
+                anelli: Vec::new(),
+            });
+            for p in &m.0 {
+                out.push(parte(4, anelli_del_poligono(p)));
+            }
+        }
+        Geometry::GeometryCollection(c) => {
+            out.push(Parte {
+                tipo: 8,
+                conteggio: c.0.len(),
+                anelli: Vec::new(),
+            });
+            for g in &c.0 {
+                parti(g, out);
+            }
+        }
+        Geometry::Rect(r) => out.push(parte(
+            9,
+            vec![vec![(r.min().x, r.min().y), (r.max().x, r.max().y)]],
+        )),
+        Geometry::Triangle(t) => out.push(parte(
+            10,
+            vec![vec![
+                (t.v1().x, t.v1().y),
+                (t.v2().x, t.v2().y),
+                (t.v3().x, t.v3().y),
+            ]],
+        )),
     }
-    if left.is_nan() && right.is_nan() {
-        return true;
-    }
-    (left - right).abs() <= tolerance
 }
 
-fn coord_eq(left: &Coord<f64>, right: &Coord<f64>, tolerance: f64) -> bool {
-    scalar_eq(left.x, right.x, tolerance) && scalar_eq(left.y, right.y, tolerance)
-}
-
-fn line_string_eq(left: &LineString<f64>, right: &LineString<f64>, tolerance: f64) -> bool {
-    left.0.len() == right.0.len()
-        && left
-            .0
-            .iter()
-            .zip(right.0.iter())
-            .all(|(a, b)| coord_eq(a, b, tolerance))
-}
-
-fn polygon_eq(left: &Polygon<f64>, right: &Polygon<f64>, tolerance: f64) -> bool {
-    line_string_eq(left.exterior(), right.exterior(), tolerance)
-        && left.interiors().len() == right.interiors().len()
-        && left
-            .interiors()
-            .iter()
-            .zip(right.interiors().iter())
-            .all(|(a, b)| line_string_eq(a, b, tolerance))
-}
-
-/// Uguaglianza strutturale per-coordinate: stesso tipo, stessa cardinalita'
-/// dei componenti, coordinate corrispondenti entro la tolleranza.
+/// Uguaglianza per-coordinate: stesse parti nello stesso ordine, stessi
+/// conteggi, coordinate corrispondenti entro la tolleranza.
 fn geometry_eq(left: &Geometry<f64>, right: &Geometry<f64>, tolerance: f64) -> bool {
-    match (left, right) {
-        (Geometry::Point(a), Geometry::Point(b)) => coord_eq(&a.0, &b.0, tolerance),
-        (Geometry::Line(a), Geometry::Line(b)) => {
-            coord_eq(&a.start, &b.start, tolerance) && coord_eq(&a.end, &b.end, tolerance)
-        }
-        (Geometry::LineString(a), Geometry::LineString(b)) => line_string_eq(a, b, tolerance),
-        (Geometry::Polygon(a), Geometry::Polygon(b)) => polygon_eq(a, b, tolerance),
-        (Geometry::MultiPoint(a), Geometry::MultiPoint(b)) => {
-            a.0.len() == b.0.len()
-                && a.0
-                    .iter()
-                    .zip(b.0.iter())
-                    .all(|(p, q)| coord_eq(&p.0, &q.0, tolerance))
-        }
-        (Geometry::MultiLineString(a), Geometry::MultiLineString(b)) => {
-            a.0.len() == b.0.len()
-                && a.0
-                    .iter()
-                    .zip(b.0.iter())
-                    .all(|(p, q)| line_string_eq(p, q, tolerance))
-        }
-        (Geometry::MultiPolygon(a), Geometry::MultiPolygon(b)) => {
-            a.0.len() == b.0.len()
-                && a.0
-                    .iter()
-                    .zip(b.0.iter())
-                    .all(|(p, q)| polygon_eq(p, q, tolerance))
-        }
-        (Geometry::GeometryCollection(a), Geometry::GeometryCollection(b)) => {
-            a.0.len() == b.0.len()
-                && a.0
-                    .iter()
-                    .zip(b.0.iter())
-                    .all(|(p, q)| geometry_eq(p, q, tolerance))
-        }
-        (Geometry::Rect(a), Geometry::Rect(b)) => {
-            coord_eq(&a.min(), &b.min(), tolerance) && coord_eq(&a.max(), &b.max(), tolerance)
-        }
-        (Geometry::Triangle(a), Geometry::Triangle(b)) => {
-            coord_eq(&a.v1(), &b.v1(), tolerance)
-                && coord_eq(&a.v2(), &b.v2(), tolerance)
-                && coord_eq(&a.v3(), &b.v3(), tolerance)
-        }
-        _ => false,
-    }
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    parti(left, &mut a);
+    parti(right, &mut b);
+    a.len() == b.len()
+        && a.iter().zip(&b).all(|(x, y)| {
+            x.tipo == y.tipo
+                && x.conteggio == y.conteggio
+                && x.anelli.len() == y.anelli.len()
+                && x.anelli.iter().zip(&y.anelli).all(|(r, s)| {
+                    r.len() == s.len()
+                        && r.iter().zip(s).all(|(p, q)| {
+                            vicini(p.0, q.0, tolerance) && vicini(p.1, q.1, tolerance)
+                        })
+                })
+        })
 }
-
 /// Chiave canonica di uno scalare per l'ordinamento: `-0.0` e' mappato su
 /// `+0.0`, coerentemente con la semantica di uguaglianza.
 fn canonical_scalar(value: f64) -> f64 {

@@ -279,3 +279,24 @@ pub fn casi(ridotti: u32, pieni: u32) -> u32 {
         ridotti
     }
 }
+
+/// Un rifiuto CRS in fase di validazione: con `code` si pretende la forma
+/// codificata e il suo codice, senza `code` la forma semplice.
+pub fn assert_crs<T: std::fmt::Debug>(
+    result: std::result::Result<T, plenora_core::PlenoraError>,
+    code: Option<&str>,
+) -> plenora_core::PlenoraError {
+    let error = assert_rifiuto!(
+        result,
+        plenora_core::ErrorCategory::Crs,
+        plenora_core::ErrorPhase::Validate
+    );
+    match (&error, code) {
+        (plenora_core::PlenoraError::Crs(_), None) => {}
+        (plenora_core::PlenoraError::CrsCoded { code: actual, .. }, Some(expected)) => {
+            assert_eq!(actual.as_str(), expected);
+        }
+        _ => panic!("rappresentazione CRS inattesa: {error:?}"),
+    }
+    error
+}

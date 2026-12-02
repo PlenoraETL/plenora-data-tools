@@ -230,3 +230,14 @@ pub fn casi(ridotti: u32, pieni: u32) -> u32 {
         ridotti
     }
 }
+
+/// Batch a una colonna `ts` Utf8 nullable: il caso piu' comune dei test
+/// sulle date e sulle utilita'.
+pub fn utf8_batch(values: Vec<Option<&str>>) -> RecordBatch {
+    single_column_batch(
+        "ts",
+        Arc::new(StringArray::from(values)),
+        DataType::Utf8,
+        true,
+    )
+}

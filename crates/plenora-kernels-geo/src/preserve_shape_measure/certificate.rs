@@ -14,6 +14,17 @@ pub(super) use lambert::LambertCertificate;
 mod transverse;
 pub use transverse::TransverseCertificate;
 
+/// Gradi in radianti come intervallo: `pi` e' un intervallo intorno alla
+/// costante, non il suo arrotondamento.
+fn radians(degrees: f64) -> Result<ShapeInterval, ShapeMeasureError> {
+    if !degrees.is_finite() {
+        return Err(ShapeMeasureError::AccuracyUnproven);
+    }
+    ShapeInterval::exact(degrees)
+        .mul(ShapeInterval::around(std::f64::consts::PI))
+        .div_positive(ShapeInterval::exact(180.0))
+}
+
 #[derive(Clone, Copy)]
 struct ShapeInterval {
     lo: f64,

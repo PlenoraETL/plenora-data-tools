@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "descrizione": "Il tetto sulle righe di codice di prodotto, e la ragione del numero.",
+  "che_cosa_conta": "le righe dei file di prodotto sotto crates/*/src, dove prodotto e prove li distingue scripts/perimetro_dei_sorgenti.py leggendo i mod (e gli include!): un file dichiarato sotto #[cfg(test)] e' prove con tutta la sua discendenza; tests/, benches/ ed examples/ non entrano. Restano nel conto le righe dei #[cfg(test)] inline, misurate a parte come prove nei sorgenti.",
+  "tetto": {
+    "righe_di_prodotto": 131657,
+    "perche_questo_numero": "02/12/2026, chiusura di data-tools con la 8.0.1: tetto alla misura esatta dopo la pulizia dei doppioni (aiutanti di prodotto in una sola casa, oracoli che importano la validazione del prodotto). Si alza solo con una decisione scritta qui."
+  },
+  "come_si_alza": "Solo per decisione esplicita del titolare, modificando tetto e motivazione. La misura si calcola a ogni esecuzione, senza snapshot."
+}
