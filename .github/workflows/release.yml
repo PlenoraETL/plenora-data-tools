@@ -72,6 +72,9 @@ jobs:
           cp "$RUNNER_TEMP"/costruito/dist/*.whl dist/
           cp "$RUNNER_TEMP"/costruito/prove/*.whl prove/
           cp "$RUNNER_TEMP/costruito/cli/plenora-data" "dist/${{ matrix.cli }}"
+          chmod +x "dist/${{ matrix.cli }}"
+          file "dist/${{ matrix.cli }}"
+          "dist/${{ matrix.cli }}" --version
       - name: wheel (maturin)
         if: runner.os == 'Windows'
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b

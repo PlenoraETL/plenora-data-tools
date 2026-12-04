@@ -47,8 +47,10 @@ const TESTO: &[&str] = &[
 const TESTO_PER_NOME: &[&str] = &[
     ".gitignore",
     ".gitattributes",
+    ".dockerignore",
     ".python-version",
     "Dockerfile",
+    "Dockerfile.release",
 ];
 /// Prefissi dei testi di licenza, speculari al riconoscitore `NOMI` di
 /// `scripts/avvisi_crate.py`: la LICENSE del prodotto e i testi versionati
