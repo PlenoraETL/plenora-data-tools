@@ -59,7 +59,21 @@ jobs:
       - name: interprete wheel dalla fonte unica
         shell: bash
         run: echo "PYTHON_WHEEL=$(cat .python-version)" >> "$GITHUB_ENV"
+      # Linux: wheel, wheel delle prove e CLI nella stessa immagine fissata per
+      # digest, costruite due volte e confrontate byte per byte
+      # (Dockerfile.release): cio' che si pubblica e' cio' che si e' saputo
+      # ricostruire. Windows resta sul runner, attestato.
+      - name: 'costruzione riproducibile (Linux: due costruzioni, stessi byte)'
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python scripts/costruzione_riproducibile.py --doppia --uscita "$RUNNER_TEMP/costruito"
+          mkdir -p dist prove
+          cp "$RUNNER_TEMP"/costruito/dist/*.whl dist/
+          cp "$RUNNER_TEMP"/costruito/prove/*.whl prove/
+          cp "$RUNNER_TEMP/costruito/cli/plenora-data" "dist/${{ matrix.cli }}"
       - name: wheel (maturin)
+        if: runner.os == 'Windows'
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b
         with:
           maturin-version: 1.16.0
@@ -69,6 +83,7 @@ jobs:
           container: quay.io/pypa/manylinux_2_34_x86_64@sha256:e4ca528d41ab66b3654110295d7a2c7bfa599ddbb6efb269ec21f7f73b88f1b6
           rust-toolchain: 1.98.1
       - name: wheel delle prove (maturin, sonde-di-prova)
+        if: runner.os == 'Windows'
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b
         with:
           maturin-version: 1.16.0
@@ -86,14 +101,11 @@ jobs:
       - name: avvisi dei quattro grafi release
         run: python scripts/avvisi_crate.py
       - name: CLI
+        if: runner.os == 'Windows'
         shell: bash
         run: |
           cargo build --release --locked -p plenora-cli
-          if [ -f target/release/plenora-data.exe ]; then
-            cp target/release/plenora-data.exe "dist/${{ matrix.cli }}"
-          else
-            cp target/release/plenora-data "dist/${{ matrix.cli }}"
-          fi
+          cp target/release/plenora-data.exe "dist/${{ matrix.cli }}"
       - name: Contratti al pin
         run: python scripts/contracts_checkout.py --fresh
       - name: sorgente

@@ -80,6 +80,19 @@ risolto alla release stabile e poi fissato a SHA nella ricevuta.
 sono ritirati; i controlli passano rispettivamente al notturno, al comando
 unico della CI e a `release.yml`.
 
+## Costruzione riproducibile
+
+Gli artefatti Linux di release (wheel manylinux_2_34 cp314, wheel delle prove
+con la feature `sonde-di-prova`, CLI) si costruiscono con `Dockerfile.release`:
+immagine `manylinux_2_34` fissata per digest, compilatore 1.98.1, maturin
+1.16.0, `SOURCE_DATE_EPOCH` dalla data del commit, `--remap-path-prefix` e strip
+dei simboli. `scripts/costruzione_riproducibile.py --doppia` costruisce due
+volte senza cache e pretende gli stessi nomi e gli stessi byte; il job
+`costruzione (ubuntu-latest)` del rilascio lo fa prima di qualificare e
+pubblicare, quindi i byte pubblicati sono quelli che si sono saputi
+ricostruire. Gli artefatti Windows restano costruiti una volta sul runner e
+attestati: non sono dichiarati riproducibili. Regola di famiglia (04/12/2026).
+
 ## Prova a secco del rilascio
 
 `Rilascio dal tag` parte anche a mano (`workflow_dispatch`, dal ramo scelto):
