@@ -79,3 +79,12 @@ risolto alla release stabile e poi fissato a SHA nella ricevuta.
 `fuzz.yml`, `coverage.yml`, `supply-chain.yml`, `sdk-python.yml` e `rilascio.yml`
 sono ritirati; i controlli passano rispettivamente al notturno, al comando
 unico della CI e a `release.yml`.
+
+## Prova a secco del rilascio
+
+`Rilascio dal tag` parte anche a mano (`workflow_dispatch`, dal ramo scelto):
+stessi job di identita', CI, controlli e costruzione, con la versione del
+workspace al posto del tag. Sul dispatch non si attesta e non si pubblica:
+gli asset composti restano nell'artefatto `prova-a-secco-<versione>` del run.
+E' il modo di provare il percorso di rilascio prima di spingere il tag; un
+rosso qui e' un difetto del processo trovato senza bruciare un tag.

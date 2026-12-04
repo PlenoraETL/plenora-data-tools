@@ -22,13 +22,16 @@ def note(tag, version, changelog):
 
 def main():
     version = tomllib.loads((ROOT / 'Cargo.toml').read_text('utf-8'))['workspace']['package']['version']
-    tag = os.environ.get('RELEASE_TAG', '')
+    # Prova a secco (workflow_dispatch): il tag e' v<versione> per costruzione
+    # e non c'e' un riferimento da confrontare; il resto e' identico.
+    prova = os.environ.get('PROVA_A_SECCO') == 'true'
+    tag = 'v' + version if prova else os.environ.get('RELEASE_TAG', '')
     notes = note(tag, version, (ROOT / 'CHANGELOG.md').read_text('utf-8'))
     if os.environ.get('PLENORA_TAG_SOLO_NOTE') != '1':
         def git(*args):
             return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
         revision = git('rev-parse', 'HEAD')
-        if git('rev-parse', 'refs/tags/' + tag + '^{commit}') != revision:
+        if not prova and git('rev-parse', 'refs/tags/' + tag + '^{commit}') != revision:
             raise ValueError('checkout diverso dal commit del tag')
         if git('status', '--porcelain'):
             raise ValueError('checkout non pulito')
