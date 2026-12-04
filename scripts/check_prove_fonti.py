@@ -98,9 +98,13 @@ def verifica_ci(root):
         raise ValueError("gate PR filtrato")
     import yaml
     jobs = yaml.safe_load(ci)['jobs']
-    if set(jobs) != {'qualifica', 'windows', 'equivalenza'}:
-        raise ValueError('job CI diversi da qualifica, windows ed equivalenza')
-    for job in (jobs["qualifica"], jobs["windows"]):
+    # Windows ed equivalenza vivono nel notturno (regola di famiglia 05/12/2026).
+    if set(jobs) != {'qualifica'}:
+        raise ValueError('job CI diversi dalla sola qualifica Linux')
+    notturno = yaml.safe_load((root / ".github/workflows/notturno.yml").read_text("utf-8"))['jobs']
+    if not {'windows', 'equivalenza-linux', 'equivalenza'} <= set(notturno):
+        raise ValueError('notturno senza windows ed equivalenza')
+    for job in (jobs["qualifica"], notturno["windows"]):
         steps = [step for step in job['steps'] if step.get('run') == 'python scripts/qualifica.py --solo-verifica']
         if len(steps) != 1 or 'if' in steps[0]:
             raise ValueError('comando unico non incondizionato')

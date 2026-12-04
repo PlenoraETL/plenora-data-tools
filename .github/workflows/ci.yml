@@ -23,8 +23,6 @@ env:
 jobs:
   qualifica:
     runs-on: ubuntu-latest
-    env:
-      PLENORA_EQUIVALENZA_OUT: target/equivalenza/linux.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -60,70 +58,4 @@ jobs:
           name: qualifica-qualifica
           path: target/qualifica/
           if-no-files-found: error
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: equivalenza-linux
-          path: target/equivalenza/linux.json
-          if-no-files-found: error
-  windows:
-    runs-on: windows-latest
-    env:
-      PLENORA_EQUIVALENZA_OUT: target/equivalenza/windows.json
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ env.CANDIDATE_SHA }}
-          fetch-depth: 0
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
-        with:
-          python-version-file: .python-version
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
-        with:
-          toolchain: 1.98.1
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
-      - name: Contratti al pin
-        run: python scripts/contracts_checkout.py --fresh
-      - name: Dipendenze fissate della qualifica
-        run: |
-          python -m pip install -r requirements-ci-locale.txt -r requirements-sdk-build.txt -r requirements-sdk-tests.txt -r requirements-sdk-typing.txt -r requirements-verifica-contratti.txt
-          cargo fetch --locked
-      - name: actionlint 1.7.12
-        shell: pwsh
-        run: |
-          $dest = Join-Path $env:RUNNER_TEMP 'actionlint'
-          New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          Invoke-WebRequest https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_windows_amd64.zip -OutFile "$dest/tool.zip"
-          Expand-Archive "$dest/tool.zip" -DestinationPath $dest
-          Invoke-WebRequest https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.zip -OutFile "$dest/shellcheck.zip"
-          Expand-Archive "$dest/shellcheck.zip" -DestinationPath "$dest/shellcheck"
-          "$dest/shellcheck" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          $dest | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-      - name: Qualifica
-        run: python scripts/qualifica.py --solo-verifica
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: always()
-        with:
-          name: qualifica-windows
-          path: target/qualifica/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: equivalenza-windows
-          path: target/equivalenza/windows.json
-          if-no-files-found: error
 
-  equivalenza:
-    needs: [qualifica, windows]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ env.CANDIDATE_SHA }}
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          pattern: equivalenza-*
-          path: target/equivalenza
-          merge-multiple: true
-      - name: Confronta esiti canonici
-        run: python scripts/confronta_equivalenza.py target/equivalenza/linux.json target/equivalenza/windows.json
