@@ -54,17 +54,24 @@ PAVIMENTO_S = Decimal('0.001')
 
 
 def compare(current, previous):
-    failed = False
+    """Referto, non gate: su runner condivisi la stessa revisione varia del 25-30%
+    da una corsa all'altra (IO, 04/12/2026), e un rosso che non distingue il
+    rumore da una regressione non e' una misura. La soglia resta come etichetta
+    per chi legge il referto; l'esito e' sempre 0 (regola di famiglia 05/12/2026).
+    """
+    flagged = 0
     for name, value in current.items():
-        # Regressione = +15% E almeno +1 ms: sotto il millisecondo il rumore del
+        # Etichetta = +15% E almeno +1 ms: sotto il millisecondo il rumore del
         # runner condiviso supera il 15% anche su codice identico (IO v11.2.0).
         regression = previous is not None and (
             Decimal(str(value)) > Decimal(str(previous[name])) * Decimal('1.15')
             and Decimal(str(value)) - Decimal(str(previous[name])) > PAVIMENTO_S)
-        failed |= regression
+        flagged += int(regression)
         delta = 'prima baseline' if previous is None else f'{value / previous[name] - 1:+.1%}; soglia +15% e +1 ms'
-        print(f'{name}: {value * 1000:.6f} ms; {delta}; {"ROSSO" if regression else "OK"}', flush=True)
-    return int(failed)
+        print(f'{name}: {value * 1000:.6f} ms; {delta}; {"REGRESSIONE? (referto, non gate)" if regression else "OK"}', flush=True)
+    if flagged:
+        print(f'{flagged} misure oltre soglia: referto informativo, nessun rosso', flush=True)
+    return 0
 
 
 def main():

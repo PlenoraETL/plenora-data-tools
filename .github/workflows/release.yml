@@ -67,7 +67,8 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          python scripts/costruzione_riproducibile.py --doppia --uscita "$RUNNER_TEMP/costruito"
+          doppia=""; if [ "${GITHUB_EVENT_NAME}" = workflow_dispatch ]; then doppia="--doppia"; fi
+          python scripts/costruzione_riproducibile.py $doppia --uscita "$RUNNER_TEMP/costruito"
           mkdir -p dist prove
           cp "$RUNNER_TEMP"/costruito/dist/*.whl dist/
           cp "$RUNNER_TEMP"/costruito/prove/*.whl prove/

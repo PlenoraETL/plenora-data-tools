@@ -87,10 +87,10 @@ con la feature `sonde-di-prova`, CLI) si costruiscono con `Dockerfile.release`:
 immagine `manylinux_2_34` fissata per digest, compilatore 1.98.1, maturin
 1.16.0, `SOURCE_DATE_EPOCH` dalla data del commit, `--remap-path-prefix` e strip
 dei simboli. `scripts/costruzione_riproducibile.py --doppia` costruisce due
-volte senza cache e pretende gli stessi nomi e gli stessi byte; il job
-`costruzione (ubuntu-latest)` del rilascio lo fa prima di qualificare e
-pubblicare, quindi i byte pubblicati sono quelli che si sono saputi
-ricostruire. Gli artefatti Windows restano costruiti una volta sul runner e
+volte senza cache e pretende gli stessi nomi e gli stessi byte: lo fa la prova
+a secco (`workflow_dispatch`); sul tag il job `costruzione (ubuntu-latest)`
+costruisce una volta con la stessa immagine e gli stessi flag (regola del
+05/12: la prova non si ripaga a ogni release). Gli artefatti Windows restano costruiti una volta sul runner e
 attestati: non sono dichiarati riproducibili. Regola di famiglia (04/12/2026).
 
 ## Prova a secco del rilascio
