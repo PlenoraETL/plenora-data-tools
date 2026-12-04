@@ -54,7 +54,7 @@ PAVIMENTO_S = Decimal('0.001')
 
 
 def compare(current, previous):
-    """Referto, non gate: su runner condivisi la stessa revisione varia del 25-30%
+    """Referto, non gate: su runner condivisi lo stesso codice varia del 25-30%
     da una corsa all'altra (IO, 04/12/2026), e un rosso che non distingue il
     rumore da una regressione non e' una misura. La soglia resta come etichetta
     per chi legge il referto; l'esito e' sempre 0 (regola di famiglia 05/12/2026).

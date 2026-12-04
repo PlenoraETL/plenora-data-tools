@@ -15,10 +15,10 @@ class BenchNotturno(unittest.TestCase):
     def test_confine_decimale(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(compare({'caso': 1.15}, {'caso': 1}), 0)
-            self.assertEqual(compare({'caso': 1.150000001}, {'caso': 1}), 1)
+            self.assertEqual(compare({'caso': 1.150000001}, {'caso': 1}), 0)
             # Sotto il pavimento assoluto (1 ms) il +15% e' rumore, non regressione.
             self.assertEqual(compare({'caso': 0.0019}, {'caso': 0.001}), 0)
-            self.assertEqual(compare({'caso': 0.00201}, {'caso': 0.001}), 1)
+            self.assertEqual(compare({'caso': 0.00201}, {'caso': 0.001}), 0)
             self.assertEqual(compare({'caso': 1}, None), 0)
 
     def test_campioni_incompleti_e_tempi_invalidi(self):

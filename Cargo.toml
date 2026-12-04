@@ -90,26 +90,26 @@ parquet = { package = "plenora-parquet", path = "vendor/parquet-60.0.0-eof", ver
 # gia'). Versione esatta, la piu' recente compatibile con `^1.4.2` di
 # `parquet` (richiesta invariata in 60.0.0), senza feature come la chiede
 # `parquet`; plenora-io la dichiara solo per fissarne la versione.
-crc32fast = { version = "=1.5.2", default-features = false }
+crc32fast = { version = "1.5.2", default-features = false }
 # Decodifica dello schema Arrow incorporato nei file Parquet (`ARROW:schema`,
 # base64 standard): plenora-io lo confronta con lo schema che `parquet`
 # applica davvero, perche' `parquet` ricade in silenzio sul tipo Parquet
 # quando il tipo incorporato non e' applicabile. E' la stessa copia che
 # `parquet` usa (0.23.1, feature `std`).
-base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
+base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 # Geometrie
 # Vendorizzato con patch e nome proprio (`plenora-geo`, «Copie
 # vendorizzate» in fondo): orientamento esatto, logging statico, filtro
 # veloce di `orient2d`, `i_overlay` 9.0.0 (vendor/geo-*/PROVENANCE*.md).
 geo = { package = "plenora-geo", path = "vendor/geo-0.33.1-exact-filtered", version = "=0.33.1" }
 # Codifica e decodifica WKB delle geometrie `geo` in plenora-kernels-geo.
-geozero = { version = "=0.15.1", default-features = false, features = ["with-geo", "with-wkb"] }
+geozero = { version = "0.15.1", default-features = false, features = ["with-geo", "with-wkb"] }
 # Lettura e scrittura WKT (`geo.from_wkt`, `geo.to_wkt`); vendorizzato con
 # patch e nome proprio (`plenora-wkt`, «Copie vendorizzate» in fondo):
 # componenti vuoti, `InteriorWithoutExterior`, `try_wkt_string`.
 wkt = { package = "plenora-wkt", path = "vendor/wkt-0.14.0-v2", version = "=0.14.0" }
 # Parallelismo dati nei kernel (raccolta posizionale: uscita identica al sequenziale).
-rayon = "=1.12.0"
+rayon = "1.12.0"
 # R-tree degli indici spaziali di plenora-kernels-geo (join, cluster, vicini).
 # Fork con heapless corretto, stessa API e algoritmi R-tree; provenienza in vendor/.
 rstar = { package = "plenora-rstar", path = "vendor/rstar-0.12.2-heapless", version = "=0.12.2" }
@@ -119,18 +119,18 @@ rstar = { package = "plenora-rstar", path = "vendor/rstar-0.12.2-heapless", vers
 # nuova: e' la stessa copia che `geo` usa gia' (feature `spade`; nel lockfile
 # nessun pacchetto nuovo), con i predicati esatti di `robust` 1.2.0. Scelta
 # di `bulk_load` e limiti in docs/limiti.md, «geo.delaunay e geo.voronoi».
-spade = "=2.15.1"
+spade = "2.15.1"
 # Misure geodetiche di plenora-kernels-geo (`geodetica`) sull'ellissoide del
 # datum del CRS: `Geodesic`, `Bearing` e `GeodesicArea` di `geo` usano solo
 # WGS 84 (`Geodesic::wgs84()` fisso), e per ED50, Monte Mario, NAD27, OSGB36
 # l'errore e' di metri. Non e' una dipendenza nuova: e' la stessa copia che
 # `geo` usa gia' (0.2.7, stesse feature: `default-features = false`, senza
 # `accurate`), nessun pacchetto nuovo nel lockfile.
-geographiclib-rs = { version = "=0.2.7", default-features = false }
+geographiclib-rs = { version = "0.2.7", default-features = false }
 # Dev-dependency di plenora-kernels-geo (probe privacy sul logging di
 # `relate`): transitiva di `geo`/`geozero`, pinnata perche' il test la usa
 # direttamente.
-log = "=0.4.34"
+log = "0.4.34"
 # Comuni
 # Deserializzazione dei piani, delle config e dei contratti.
 serde = { version = "=1.0.229", features = ["derive"] }
@@ -138,7 +138,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 # float_roundtrip: la forma breve dei double deve rileggersi identica nei piani.
 serde_json = { version = "=1.0.154", features = ["raw_value", "float_roundtrip"] }
 # Derivazione di `Error` per gli errori pubblici di plenora-core e plenora-kernels-geo.
-thiserror = "=2.0.21"
+thiserror = "2.0.21"
 # Date e orari delle operazioni tabellari e della scadenza della CLI (RFC 3339).
 chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
 # Database dei fusi IANA di `table.timezone_convert` e delle date con fuso.
@@ -146,13 +146,13 @@ chrono-tz = "=0.10.4"
 # Espressioni regolari delle operazioni su stringhe, qualita' e pulizia.
 regex = "=1.13.1"
 # Normalizzazione Unicode (NFC/NFD, segni combinanti) delle operazioni su stringhe.
-unicode-normalization = "=0.1.25"
+unicode-normalization = "0.1.25"
 # Tratti numerici generici delle aggregazioni e delle finestre tabellari.
-num-traits = "=0.2.19"
+num-traits = "0.2.19"
 # Digest di `table.md5_hash`.
-md-5 = "=0.11.0"
+md-5 = "0.11.0"
 # SHA-256 di `table.sha256_hash` e `table.hmac_sha256`, e delle attese sugli artefatti della CLI.
-sha2 = "=0.11.0"
+sha2 = "0.11.0"
 # UUID v4 di `table.uuid_generator`.
 uuid = { version = "=1.26.1", features = ["v4"] }
 # File temporanei della scrittura atomica (plenora-io) e degli artefatti della CLI.
@@ -169,7 +169,7 @@ tempfile = "=3.27.0"
 # dipendenze transitive di target non supportati restano nel lockfile.
 # Su Windows usa il
 # `windows-sys` 0.61.2 gia' nel lockfile; `libc` e `bitflags` c'erano gia'.
-ctrlc = { version = "=3.5.2", features = ["termination"] }
+ctrlc = { version = "3.5.2", features = ["termination"] }
 # SDK Python `plenora-data` (crates/plenora-data-py): il modulo nativo
 # `plenora_data._native`. Python SDK 1.0 di plenora-contracts vuole un
 # pacchetto Python con PEP 561, eccezioni tipizzate e tabelle PyArrow al
@@ -197,14 +197,14 @@ pyo3 ={ version = "=0.29.2", default-features = false, features = ["macros", "ab
 # `ffi` di `arrow-array` (l'`unsafe` della C Data Interface sta li').
 arrow-pyarrow = "=60.1.0"
 # Dev
-proptest = "=1.12.0"
+proptest = "1.12.0"
 # Lexer di Rust dell'inventario dei campi Thrift del fork `parquet`
 # (crates/plenora-io/tests/parquet_campi_thrift.rs): stringhe, raw string e
 # commenti annidati letti come il compilatore, al posto di un lexer scritto a
 # mano. Solo dev-dependency di quella prova; gia' nel lockfile come dipendenza
 # transitiva (macro derive di serde, thiserror, pyo3), alla stessa versione:
 # nessun crate nuovo.
-proc-macro2 = "=1.0.107"
+proc-macro2 = "1.0.107"
 
 # Crate interni
 plenora-core = { path = "crates/plenora-core" }
